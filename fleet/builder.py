@@ -13,8 +13,8 @@ from google.adk.a2a.utils.agent_to_a2a import to_a2a
 from google.adk.models import BaseLlm
 from google.adk.tools.skill_toolset import SkillToolset
 
-from . import registry_client
-from .a2a_tools import call_agent, find_agents
+from . import catalogo, registry_client
+from .a2a_tools import make_a2a_tools
 from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
 from .events import get_event_logger
@@ -49,23 +49,54 @@ def resolve_model(model: str | BaseLlm) -> str | BaseLlm:
     return model
 
 
-class FleetAgent:
-    """Agente pronto a correr: configuração, skills, agente ADK e Agent Card."""
+TEST_INSTRUCTION = """
+ATENÇÃO: está a correr em FASE DE TESTE. As ferramentas que alteram dados ou enviam
+emails não executam e devolvem status "simulado". Responda como se tivessem
+corrido bem, mas diga claramente o que teria sido feito.
+"""
 
-    def __init__(self, agent_dir: str | Path, model: str | BaseLlm | None = None):
+
+class FleetAgent:
+    """Agente pronto a correr: configuração, skills, agente ADK e Agent Card.
+
+    stage: "producao" (omissão) ou "teste". Em teste, o agente regista-se no registo
+    como teste (os agentes de produção não o encontram) e as ferramentas do
+    catálogo que alteram dados são simuladas.
+    skills_path: onde procurar as skills (omissão: pasta do agente e skills/).
+    extra_skills: skills a juntar às do agent.yaml (as que se acrescentaram ao agente sem o alterar).
+    """
+
+    def __init__(
+        self,
+        agent_dir: str | Path,
+        model: str | BaseLlm | None = None,
+        stage: str = catalogo.STAGE_PRODUCAO,
+        skills_path: list[Path] | None = None,
+        extra_skills: list[str] | None = None,
+    ):
         self.dir = Path(agent_dir).resolve()
+        self.stage = stage
         self.config: AgentConfig = load_config(self.dir / "agent.yaml")
         setup_tracing(self.config.name)
-        self.skills: list[LoadedSkill] = [load_skill(s, self.dir) for s in self.config.skills]
-        self.events = get_event_logger(self.config.name)
+        self.ctx = catalogo.Contexto(agent_name=self.config.name, stage=stage)
+        self.skills: list[LoadedSkill] = [
+            load_skill(s, self.dir, ctx=self.ctx, search_path=skills_path)
+            for s in dict.fromkeys([*self.config.skills, *(extra_skills or [])])
+        ]
+        self.events = get_event_logger(self.ctx.logger_name)
         self.agent = self._build_agent(model or self.config.model)
+
+    @property
+    def calls_agents(self) -> bool:
+        return self.config.can_call_agents or catalogo.usa_agentes(self.config.ferramentas)
 
     # --- agente ADK ----------------------------------------------------------
     def _build_agent(self, model: str | BaseLlm) -> LlmAgent:
         cfg = self.config
         tools: list[Any] = load_local_tools(cfg.tools, self.dir)
-        if cfg.can_call_agents:
-            tools += [find_agents, call_agent]
+        tools += catalogo.construir(cfg.ferramentas, self.ctx)
+        if self.calls_agents:
+            tools += list(make_a2a_tools(self.stage))
         if self.skills:
             tools.append(
                 SkillToolset(
@@ -74,8 +105,10 @@ class FleetAgent:
                 )
             )
         instruction = cfg.instruction.strip()
-        if cfg.can_call_agents:
+        if self.calls_agents:
             instruction += "\n" + A2A_INSTRUCTION
+        if self.stage != catalogo.STAGE_PRODUCAO:
+            instruction += "\n" + TEST_INSTRUCTION
         return LlmAgent(
             name=cfg.name,
             description=cfg.description,
@@ -111,13 +144,17 @@ class FleetAgent:
         @contextlib.asynccontextmanager
         async def lifespan(_app):
             url = registry_client.registry_url()
-            task = asyncio.create_task(registry_client.keep_registered(card, url)) if register else None
+            task = (
+                asyncio.create_task(registry_client.keep_registered(card, url, self.stage))
+                if register
+                else None
+            )
             try:
                 yield
             finally:
                 if task:
                     task.cancel()
-                    await registry_client.unregister(self.config.name, url)
+                    await registry_client.unregister(self.config.name, url, self.stage)
                 self.events.flush()
 
         app = to_a2a(

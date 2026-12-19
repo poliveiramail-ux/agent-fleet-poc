@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Fleet — Portal</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --line: #e3e6ea; --text: #1d2228; --muted: #67707b;
+    --accent: #2f5bd3; --teste: #b7791f; --teste-bg: #fdf4e3; --prod: #2f855a; --prod-bg: #e6f4ec;
+    --alt: #2b6cb0; --alt-bg: #e6eff9; --ret: #718096; --ret-bg: #edf0f3; --erro: #c53030;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--text); background: var(--bg); }
+  header { display: flex; align-items: center; gap: 16px; padding: 10px 20px; background: var(--card); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 16px; margin: 0; }
+  header .sub { color: var(--muted); font-size: 13px; }
+  .layout { display: grid; grid-template-columns: 280px 1fr; height: calc(100vh - 49px); }
+  aside { border-right: 1px solid var(--line); background: var(--card); overflow-y: auto; padding: 12px; }
+  aside h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 16px 6px 6px; }
+  .item { display: block; padding: 8px 10px; border-radius: 8px; color: inherit; text-decoration: none; margin-bottom: 2px; }
+  .item:hover, .item.ativo { background: var(--bg); }
+  .item .nome { font-weight: 600; display: flex; justify-content: space-between; gap: 6px; align-items: center; }
+  .item .desc { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+  .b-teste { color: var(--teste); background: var(--teste-bg); }
+  .b-producao { color: var(--prod); background: var(--prod-bg); }
+  .b-producao_com_alteracoes { color: var(--alt); background: var(--alt-bg); }
+  .b-retirado { color: var(--ret); background: var(--ret-bg); }
+  main { overflow-y: auto; padding: 20px 28px; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+  button { white-space: nowrap; }
+  button.prim { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.ok { color: var(--prod); border-color: var(--prod); }
+  button.nok { color: var(--erro); border-color: var(--erro); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  input, textarea { font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; width: 100%; background: #fff; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 12px 0 16px; }
+  .tab { padding: 8px 14px; border: none; background: none; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); }
+  .tab.ativo { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+  .chat { display: flex; flex-direction: column; height: 520px; }
+  .msgs { flex: 1; overflow-y: auto; padding: 4px; display: flex; flex-direction: column; gap: 10px; }
+  .msg { max-width: 85%; padding: 10px 12px; border-radius: 12px; white-space: pre-wrap; }
+  .msg.eu { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 4px; }
+  .msg.ele { align-self: flex-start; background: var(--bg); border-bottom-left-radius: 4px; }
+  .msg.aviso { align-self: center; color: var(--muted); font-size: 12px; background: none; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  .chip { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: #fff; border: 1px solid var(--line); color: var(--muted); }
+  .chip.sim { border-color: var(--teste); color: var(--teste); }
+  .entrada { display: flex; gap: 8px; margin-top: 10px; }
+  .entrada textarea { resize: none; height: 44px; }
+  .grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+  table { width: 100%; border-collapse: collapse; }
+  td, th { text-align: left; vertical-align: top; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .muted { color: var(--muted); }
+  .erro { color: var(--erro); }
+  .resposta { white-space: pre-wrap; max-height: 160px; overflow-y: auto; font-size: 13px; }
+  pre { background: var(--bg); padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 12px; }
+  .banner { padding: 10px 14px; border-radius: 10px; margin-bottom: 14px; }
+  .banner.teste { background: var(--teste-bg); color: #7a5212; }
+  .legend span { margin-right: 14px; font-size: 12px; color: var(--muted); }
+  svg text { font: 12px system-ui, sans-serif; }
+  ul.motivos li { margin-bottom: 4px; }
+  .vazio { color: var(--muted); padding: 40px; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Agent Fleet</h1>
+  <span class="sub">Agentes e skills da organização</span>
+  <span style="flex:1"></span>
+  <button class="prim" onclick="location.hash='#criar'">+ Criar agente ou skill</button>
+</header>
+<div class="layout">
+  <aside id="lista"></aside>
+  <main id="principal"></main>
+</div>
+<script>
+const ROTULO = { teste: "Em teste", producao: "Em produção", producao_com_alteracoes: "Produção + alterações em teste", retirado: "Retirado" };
+const st = { estado: null, sessoes: {}, conversas: {}, separador: "teste", nome: localStorage.getItem("fleet_nome") || "" };
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const md = s => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+const badge = e => `<span class="badge b-${e}">${ROTULO[e] || e}</span>`;
+
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.detail || r.statusText);
+  return data;
+}
+
+async function carregar() {
+  st.estado = await api("/api/estado");
+  desenharLista();
+}
+
+function desenharLista() {
+  const comps = st.estado.componentes;
+  const sec = (tipo, titulo) => {
+    const items = comps.filter(c => c.tipo === tipo);
+    return `<h2>${titulo}</h2>` + (items.length ? items.map(c => `
+      <a class="item ${location.hash === `#${c.tipo}/${c.nome}` ? "ativo" : ""}" href="#${c.tipo}/${c.nome}">
+        <div class="nome"><span>${esc(c.nome)}</span>${badge(c.estado)}</div>
+        <div class="desc">${esc(c.descricao)}</div>
+      </a>`).join("") : `<div class="muted" style="padding:4px 10px">Ainda não há.</div>`);
+  };
+  document.getElementById("lista").innerHTML = sec("agente", "Agentes") + sec("skill", "Skills");
+}
+
+// --- conversa genérica (criador e sandbox) ---------------------------------------
+function chatHtml(id, placeholder) {
+  return `<div class="chat"><div class="msgs" id="msgs-${id}"></div>
+    <div class="entrada"><textarea id="in-${id}" placeholder="${placeholder}"></textarea>
+    <button class="prim" id="btn-${id}">Enviar</button></div></div>`;
+}
+
+function desenharConversa(id) {
+  const el = document.getElementById(`msgs-${id}`);
+  if (!el) return;
+  el.innerHTML = (st.conversas[id] || []).map(m => {
+    const chips = (m.ferramentas || []).map(f => `<span class="chip ${f.status === "simulado" ? "sim" : ""}" title="${esc(JSON.stringify(f.args))}">${esc(f.nome)}${f.status === "simulado" ? " · simulado" : ""}</span>`).join("");
+    return `<div class="msg ${m.quem}">${md(m.texto)}${chips ? `<div class="chips">${chips}</div>` : ""}</div>`;
+  }).join("");
+  el.scrollTop = el.scrollHeight;
+}
+
+function ligarChat(id, url, depois) {
+  const input = document.getElementById(`in-${id}`), btn = document.getElementById(`btn-${id}`);
+  const enviar = async () => {
+    const texto = input.value.trim();
+    if (!texto) return;
+    input.value = ""; btn.disabled = true;
+    (st.conversas[id] ||= []).push({ quem: "eu", texto });
+    st.conversas[id].push({ quem: "aviso", texto: "a pensar…" });
+    desenharConversa(id);
+    try {
+      const r = await api(url, { texto, sessao: st.sessoes[id] });
+      st.sessoes[id] = r.sessao;
+      st.conversas[id].pop();
+      st.conversas[id].push({ quem: "ele", texto: r.resposta || "(sem resposta)", ferramentas: r.ferramentas });
+      if (depois) await depois(r);
+    } catch (e) {
+      st.conversas[id].pop();
+      st.conversas[id].push({ quem: "aviso", texto: "Erro: " + e.message });
+    }
+    btn.disabled = false;
+    desenharConversa(id);
+  };
+  btn.onclick = enviar;
+  input.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(); } };
+  desenharConversa(id);
+}
+
+// --- vistas ------------------------------------------------------------------------
+function vistaCriar() {
+  if (!st.conversas.criador) st.conversas.criador = [{ quem: "ele", texto: "Olá! Diga-me que agente quer criar, ou o que quer ensinar a um agente que já existe. Por exemplo: \"um agente que trate de justificações de faltas\" ou \"ensina o agente de férias a calcular dias úteis\"." }];
+  document.getElementById("principal").innerHTML = `
+    <h2 style="margin-top:0">Criar agente ou skill</h2>
+    <p class="muted">Descreva o que precisa. O assistente faz perguntas, mostra um resumo e, depois de confirmar, cria-o <b>em fase de teste</b>.</p>
+    <div class="card">${chatHtml("criador", "Escreva aqui…")}</div>`;
+  ligarChat("criador", "/api/criador", async r => {
+    if (r.ferramentas.some(f => f.nome.startsWith("guardar_") && f.status === "ok")) await carregar();
+  });
+}
+
+async function vistaComponente(tipo, nome) {
+  const c = await api(`/api/componente/${tipo}/${nome}`);
+  const alvo = c.agente_de_teste;
+  const testeAtivo = c.instancias && c.instancias.teste;
+  const tabs = [["teste", "Teste"], ["relacoes", "Relações"], ["aprovacao", "Aprovação"], ["definicao", "Definição"], ["historico", "Histórico"]];
+  const p = document.getElementById("principal");
+  p.innerHTML = `
+    <div style="display:flex;align-items:center;gap:10px"><h2 style="margin:0">${esc(c.nome)}</h2>${badge(c.estado)}
+      <span class="muted">${tipo === "skill" ? "skill" : "agente"}${c.dono ? " · dono: " + esc(c.dono) : ""}${c.aprovador ? " · aprova: " + esc(c.aprovador) : ""}</span></div>
+    <p class="muted" style="margin:6px 0 0">${esc(c.descricao)}</p>
+    ${c.erro ? `<p class="erro">${esc(c.erro)}</p>` : ""}
+    <div class="tabs">${tabs.map(([k, t]) => `<button class="tab ${st.separador === k ? "ativo" : ""}" data-k="${k}">${t}</button>`).join("")}</div>
+    <div id="conteudo"></div>`;
+  p.querySelectorAll(".tab").forEach(b => b.onclick = () => { st.separador = b.dataset.k; vistaComponente(tipo, nome); });
+  const el = document.getElementById("conteudo");
+  const chave = `${tipo}/${nome}`;
+
+  if (st.separador === "teste") {
+    const erroTeste = c.instancias && c.instancias.erro_teste;
+    el.innerHTML = `
+      ${c.estado === "producao" ? `<div class="banner teste">Está em produção sem alterações por testar. Para mudar alguma coisa, peça ao assistente de criação; a nova versão aparece aqui em teste.</div>` :
+        `<div class="banner teste"><b>Fase de teste.</b> ${tipo === "skill" ? `Testa-se com a cópia de teste do agente <b>${esc(alvo || "?")}</b>. ` : ""}Os agentes de produção ainda não o encontram, e escrever em Sheets ou enviar emails é <b>simulado</b> (aparece a laranja).</div>`}
+      ${erroTeste ? `<p class="erro">${esc(erroTeste)}</p>` : ""}
+      <div class="grid2">
+        <div class="card"><h3 style="margin-top:0">Conversar com ${esc(alvo || nome)} (teste)</h3>
+          ${testeAtivo ? chatHtml("sb-" + chave, "Faça uma pergunta como um colaborador faria…") : `<p class="muted">Não há cópia de teste a correr.</p>`}</div>
+        <div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">Perguntas de teste</h3>
+          <button class="prim" id="correr-todos" ${testeAtivo ? "" : "disabled"}>Correr todas</button></div>
+          <table><thead><tr><th>Pergunta e resultado esperado</th><th>Resposta</th><th></th></tr></thead><tbody>
+          ${c.testes.map((t, i) => `<tr>
+            <td><b>${esc(t.pergunta)}</b><div class="muted">${esc(t.esperado)}</div></td>
+            <td><div class="resposta">${t.resposta == null ? '<span class="muted">Ainda não correu.</span>' : md(t.resposta)}</div>
+              <div class="chips">${(t.ferramentas || []).map(f => `<span class="chip ${f.includes("simulado") ? "sim" : ""}">${esc(f)}</span>`).join("")}</div></td>
+            <td style="white-space:nowrap">
+              <button data-correr="${i}" ${testeAtivo ? "" : "disabled"}>Correr</button><br>
+              <button class="ok" data-marcar="${i}" data-ok="1" ${t.resposta == null ? "disabled" : ""}>${t.ok === true ? "✓ Certo" : "Certo"}</button>
+              <button class="nok" data-marcar="${i}" data-ok="0" ${t.resposta == null ? "disabled" : ""}>${t.ok === false ? "✗ Errado" : "Errado"}</button>
+            </td></tr>`).join("")}
+          </tbody></table>
+          <p class="muted">${c.testes.filter(t => t.ok === true).length} de ${c.testes.length} certas. Para aprovar, todas têm de estar certas nesta versão.</p>
+        </div>
+      </div>
+      <div class="card"><h3 style="margin-top:0">Com quem se relaciona</h3><ul>${c.relacoes.resumo.map(f => `<li>${esc(f)}</li>`).join("")}</ul>
+        <a href="javascript:void(0)" id="ver-mapa">Ver o mapa</a></div>`;
+    document.getElementById("ver-mapa").onclick = () => { st.separador = "relacoes"; vistaComponente(tipo, nome); };
+    if (testeAtivo) ligarChat("sb-" + chave, `/api/sandbox/${tipo}/${nome}`);
+    const correr = async (indice, btn) => {
+      btn.disabled = true; btn.textContent = "a correr…";
+      try { await api(`/api/testes/${tipo}/${nome}/correr`, { indice }); } catch (e) { alertar(e); }
+      vistaComponente(tipo, nome);
+    };
+    const todos = document.getElementById("correr-todos");
+    todos.onclick = () => correr(null, todos);
+    el.querySelectorAll("[data-correr]").forEach(b => b.onclick = () => correr(Number(b.dataset.correr), b));
+    el.querySelectorAll("[data-marcar]").forEach(b => b.onclick = async () => {
+      let nota = "";
+      if (b.dataset.ok === "0") nota = prompt("O que está errado? (fica registado; depois peça ao assistente para corrigir)") || "";
+      try { await api(`/api/testes/${tipo}/${nome}/marcar`, { indice: Number(b.dataset.marcar), ok: b.dataset.ok === "1", por: st.nome, nota }); } catch (e) { alertar(e); }
+      await carregar(); vistaComponente(tipo, nome);
+    });
+  }
+
+  if (st.separador === "relacoes") {
+    el.innerHTML = `<div class="card"><div class="legend">
+        <span>── declarada</span><span>- - - provável (pelas instruções e palavras-chave)</span><span style="color:var(--prod)">━━ observada nos testes</span></div>
+      <div id="grafo"></div><ul>${c.relacoes.resumo.map(f => `<li>${esc(f)}</li>`).join("")}</ul></div>`;
+    desenharGrafo(document.getElementById("grafo"), c.relacoes);
+  }
+
+  if (st.separador === "aprovacao") {
+    const motivos = c.motivos_para_nao_aprovar;
+    el.innerHTML = `<div class="card">
+      ${c.estado === "producao" ? `<p>Aprovado por <b>${esc(c.aprovado_por)}</b> em ${esc(c.aprovado_em)}. Está em produção.</p>` : ""}
+      ${motivos.length ? `<p><b>Ainda não pode passar a produção:</b></p><ul class="motivos">${motivos.map(m => `<li>${esc(m)}</li>`).join("")}</ul>`
+        : `<p>Todos os testes estão certos. ${esc(c.aprovador || "O aprovador")} pode aprovar.</p>`}
+      <p class="muted">Aprovador definido: <b>${esc(c.aprovador || "(qualquer pessoa)")}</b>. Ao aprovar, ${tipo === "skill" ? `a skill passa para a cópia de produção de ${esc((c.agentes_alvo || []).join(", ") || alvo)}` : "o agente passa a ser encontrado pelos agentes de produção, e as ações deixam de ser simuladas"}.</p>
+      <div style="display:flex;gap:8px;max-width:520px"><input id="nome" placeholder="O seu nome" value="${esc(st.nome)}">
+        <button class="prim" id="aprovar" ${motivos.length ? "disabled" : ""}>Aprovar e passar a produção</button></div>
+      ${["producao", "producao_com_alteracoes"].includes(c.estado) ? `<p style="margin-top:20px"><button class="nok" id="retirar">Retirar de produção</button></p>` : ""}
+    </div>`;
+    const nomeEl = document.getElementById("nome");
+    nomeEl.oninput = () => { st.nome = nomeEl.value; localStorage.setItem("fleet_nome", st.nome); };
+    document.getElementById("aprovar").onclick = async () => {
+      try { await api(`/api/aprovar/${tipo}/${nome}`, { por: nomeEl.value }); } catch (e) { alertar(e); }
+      await carregar(); vistaComponente(tipo, nome);
+    };
+    const ret = document.getElementById("retirar");
+    if (ret) ret.onclick = async () => {
+      const motivo = prompt("Porque é que vai ser retirado?");
+      if (motivo === null) return;
+      try { await api(`/api/retirar/${tipo}/${nome}`, { por: nomeEl.value, motivo }); } catch (e) { alertar(e); }
+      await carregar(); vistaComponente(tipo, nome);
+    };
+  }
+
+  if (st.separador === "definicao") {
+    el.innerHTML = `<div class="card"><p class="muted">Gerado pelo assistente. Para alterar, peça-lhe na conversa de criação.</p><pre>${esc(c.definicao)}</pre></div>`;
+  }
+
+  if (st.separador === "historico") {
+    el.innerHTML = `<div class="card"><table><thead><tr><th>Quando</th><th>O quê</th><th>Quem</th><th>Versão</th></tr></thead><tbody>
+      ${c.historico.slice().reverse().map(h => `<tr><td>${esc(h.em)}</td><td>${esc(h.evento)} ${esc(h.detalhe || "")}</td><td>${esc(h.por)}</td><td class="muted">${esc(h.versao)}</td></tr>`).join("")}
+      </tbody></table></div>`;
+  }
+}
+
+function alertar(e) { alert(e.message); }
+
+// --- grafo radial simples -------------------------------------------------------
+function desenharGrafo(el, rel) {
+  const W = 760, H = 460, cx = W / 2, cy = H / 2;
+  const outros = rel.nos.filter(n => n.id !== rel.centro);
+  const pos = { [rel.centro]: [cx, cy] };
+  outros.forEach((n, i) => {
+    const a = (2 * Math.PI * i) / Math.max(outros.length, 1) - Math.PI / 2;
+    pos[n.id] = [cx + Math.cos(a) * 280, cy + Math.sin(a) * 165];
+  });
+  const cor = { agente: "#2f5bd3", skill: "#805ad5", fonte: "#2c7a7b" };
+  const icone = { agente: "Agente", skill: "Skill", fonte: "Dados" };
+  const largura = n => Math.max(110, n.nome.length * 7.5 + 20);
+  const porId = Object.fromEntries(rel.nos.map(n => [n.id, n]));
+  // Junta ligações entre o mesmo par de nós (ex.: provável e observada) numa só linha.
+  const pares = {};
+  rel.ligacoes.forEach(l => {
+    const k = l.de + ">" + l.para;
+    (pares[k] ||= { de: l.de, para: l.para, rotulos: [], naturezas: new Set() });
+    if (!pares[k].rotulos.includes(l.rotulo)) pares[k].rotulos.push(l.rotulo);
+    pares[k].naturezas.add(l.natureza);
+  });
+  // Corta a linha no limite da caixa, para a seta ficar visível.
+  const borda = (x1, y1, x2, y2, n) => {
+    const hw = largura(n) / 2 + 4, hh = 26, dx = x2 - x1, dy = y2 - y1;
+    const t = Math.min(dx ? hw / Math.abs(dx) : Infinity, dy ? hh / Math.abs(dy) : Infinity);
+    return [x2 - dx * t, y2 - dy * t];
+  };
+  const linhas = Object.values(pares).map(l => {
+    let [x1, y1] = pos[l.de], [x2, y2] = pos[l.para];
+    [x2, y2] = borda(x1, y1, x2, y2, porId[l.para]);
+    [x1, y1] = borda(x2, y2, x1, y1, porId[l.de]);
+    const estilo = l.naturezas.has("observada") ? 'stroke="#2f855a" stroke-width="3"'
+      : l.naturezas.has("declarada") ? 'stroke="#8a94a3"' : 'stroke-dasharray="6 5" stroke="#8a94a3"';
+    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" ${estilo} marker-end="url(#seta)"/>
+      <text x="${(x1 + x2) / 2}" y="${(y1 + y2) / 2 - 6}" text-anchor="middle" fill="#4a5360" paint-order="stroke" stroke="#fff" stroke-width="4">${esc(l.rotulos.join(" · "))}</text>`;
+  }).join("");
+  const nos = rel.nos.map(n => {
+    const [x, y] = pos[n.id], w = largura(n);
+    return `<g><rect x="${x - w / 2}" y="${y - 22}" width="${w}" height="44" rx="10" fill="${n.centro ? cor[n.tipo] : "#fff"}" stroke="${cor[n.tipo]}" stroke-width="1.5"/>
+      <text x="${x}" y="${y - 4}" text-anchor="middle" font-weight="600" fill="${n.centro ? "#fff" : "#1d2228"}">${esc(n.nome)}</text>
+      <text x="${x}" y="${y + 12}" text-anchor="middle" fill="${n.centro ? "#e8edff" : "#67707b"}" font-size="11">${icone[n.tipo] || n.tipo}${n.estado ? " · " + (ROTULO[n.estado] || n.estado) : ""}</text></g>`;
+  }).join("");
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-height:480px">
+    <defs><marker id="seta" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8a94a3"/></marker></defs>
+    ${linhas}${nos}</svg>` + (outros.length ? "" : `<p class="muted">Ainda não tem relações com outros agentes, skills ou dados.</p>`);
+}
+
+// --- navegação ------------------------------------------------------------------
+async function rota() {
+  if (!st.estado) await carregar();
+  desenharLista();
+  const h = location.hash.slice(1);
+  if (!h || h === "criar") return vistaCriar();
+  const [tipo, nome] = h.split("/");
+  if (st.ultimo !== h) { st.separador = "teste"; st.ultimo = h; }
+  try { await vistaComponente(tipo, nome); }
+  catch (e) { document.getElementById("principal").innerHTML = `<div class="vazio">${esc(e.message)}</div>`; }
+}
+window.addEventListener("hashchange", rota);
+rota();
+setInterval(() => carregar().catch(() => {}), 15000);
+</script>
+</body>
+</html>

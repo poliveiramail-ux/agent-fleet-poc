@@ -24,7 +24,7 @@ Prova de conceito de uma plataforma onde várias pessoas da organização podem 
 - **Skill**: capacidade reutilizável (instruções, ferramentas, prompts) que um agente inclui. Não tem endereço próprio; corre dentro do agente que a usa.
 - **Agente**: serviço autónomo, publicado no Agent Runtime, com o seu próprio *Agent Card* no registo A2A. Outros agentes descobrem-no e chamam-no por A2A.
 
-Os utilizadores criam ambos a partir de **templates** neste repositório, via Git (branch + pull request). Ao fazer merge, o agente é publicado e o seu Agent Card é registado.
+Os utilizadores criam ambos **a conversar com o agente criador**, no portal, sem código: escolhem ferramentas de um catálogo pronto e fontes de dados. Tudo passa por uma **fase de teste** (cópia isolada, ações simuladas, perguntas de teste marcadas como certas) e só chega a produção com a aprovação do aprovador definido. Ver [criar sem código](docs/criar-sem-codigo.md).
 
 ## Cenário de teste: serviço de RH
 
@@ -43,28 +43,35 @@ Um utilizador adiciona, a partir dos templates, uma **nova skill** e um **novo a
 ## Estrutura do repositório
 
 ```
-fleet/      Biblioteca comum: Agent Card, auto-registo, tracing, process id, registo de eventos, skills
-registry/   Registo central de Agent Cards (A2A), serviço FastAPI
-templates/  Templates para criar novos agentes (agent/) e skills (skill/)
-agents/     Um diretório por agente (agent.yaml + tools.py)
-skills/     Skills partilhadas (SKILL.md + tools.py)
-docs/       Documentação: criar-agente.md, criar-skill.md
-tests/      Testes, incluindo dois agentes a falar por A2A com um modelo falso
+fleet/      Biblioteca comum: Agent Card, auto-registo, tracing, process id, registo de eventos, skills,
+            catálogo de ferramentas, ciclo de vida, agente criador, portal e plataforma
+registry/   Registo central de Agent Cards (A2A), com fases producao e teste
+templates/  Templates para criar agentes e skills à mão (caminho técnico)
+agents/     Um diretório por agente (agent.yaml, ciclo.json)
+skills/     Skills partilhadas (SKILL.md)
+publicado/  Versões aprovadas, as que correm em produção
+fontes.yaml Fontes de dados que os agentes podem usar (ids no .env)
+docs/       criar-sem-codigo.md, criar-agente.md, criar-skill.md, testar-com-credenciais.md
+tests/      Testes com modelos falsos, sem GCP
 ```
 
 ## Começar
 
-```bash
-python -m venv .venv && source .venv/bin/activate
+```powershell
+python -m venv .venv
+.venv\Scripts\activate            # no Linux/macOS: source .venv/bin/activate
 pip install -e ".[dev]"
-pytest                                   # 9 testes, sem GCP nem modelo real
+pytest                             # sem GCP nem modelo real
 
-uvicorn registry.app:app --port 8000     # registo A2A
-python -m fleet.new agent o_meu_agente   # cria agents/o_meu_agente/
-python agents/o_meu_agente/agent.py      # arranca e regista-se sozinho
+fleet arrancar                     # registo, portal e todos os agentes numa só janela
 ```
 
-Guias: [criar um agente](docs/criar-agente.md) · [criar uma skill](docs/criar-skill.md).
+Depois abra o portal em http://localhost:8080 e carregue em **+ Criar agente ou skill**.
+Cada agente ou skill criado fica **em teste** (não é encontrado pelos agentes de
+produção e as escritas e emails são simulados) até ser testado e aprovado no portal.
+
+Guias: [criar sem código](docs/criar-sem-codigo.md) · caminho técnico:
+[criar um agente](docs/criar-agente.md) · [criar uma skill](docs/criar-skill.md).
 
 ## Plano por fases
 

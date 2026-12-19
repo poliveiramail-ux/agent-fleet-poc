@@ -9,6 +9,10 @@ Formato de uma skill (norma Agent Skills, suportada nativamente pelo ADK):
 
 As funções de tools.py só ficam visíveis ao modelo depois de ele carregar a skill
 (load_skill); a lista está em metadata.adk_additional_tools no SKILL.md.
+
+Uma skill feita sem código usa ferramentas do catálogo (fleet/catalogo.py) em
+metadata.fleet_ferramentas, no mesmo formato do agent.yaml; os nomes dessas
+funções são acrescentados sozinhos a adk_additional_tools.
 """
 
 from __future__ import annotations
@@ -21,7 +25,7 @@ from typing import Any, Callable
 
 from google.adk.skills import Skill, load_skill_from_dir
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+from .paths import REPO_ROOT, skills_dir
 
 
 @dataclass
@@ -53,16 +57,19 @@ def skill_search_path(agent_dir: Path) -> list[Path]:
     extra = os.environ.get("FLEET_SKILLS_PATH")
     if extra:
         paths += [Path(p) for p in extra.split(os.pathsep) if p]
-    paths.append(REPO_ROOT / "skills")
+    paths.append(skills_dir())
+    if skills_dir() != REPO_ROOT / "skills":
+        paths.append(REPO_ROOT / "skills")
     return paths
 
 
-def find_skill_dir(name: str, agent_dir: Path) -> Path:
-    for base in skill_search_path(agent_dir):
+def find_skill_dir(name: str, agent_dir: Path, search_path: list[Path] | None = None) -> Path:
+    paths = search_path if search_path is not None else skill_search_path(agent_dir)
+    for base in paths:
         candidate = base / name
         if (candidate / "SKILL.md").is_file():
             return candidate
-    searched = ", ".join(str(p) for p in skill_search_path(agent_dir))
+    searched = ", ".join(str(p) for p in paths)
     raise FileNotFoundError(f"Skill '{name}' não encontrada em: {searched}")
 
 
@@ -75,11 +82,28 @@ def load_module(path: Path, module_name: str):
     return module
 
 
-def load_skill(name: str, agent_dir: Path) -> LoadedSkill:
-    skill_dir = find_skill_dir(name, agent_dir)
+def load_skill(
+    name: str,
+    agent_dir: Path,
+    ctx: Any = None,
+    search_path: list[Path] | None = None,
+) -> LoadedSkill:
+    """Carrega uma skill. ctx (catalogo.Contexto) diz em que fase correm as ferramentas do catálogo."""
+    from . import catalogo
+
+    skill_dir = find_skill_dir(name, agent_dir, search_path)
     skill = load_skill_from_dir(skill_dir)
-    wanted = skill.frontmatter.metadata.get("adk_additional_tools", []) or []
+    metadata = skill.frontmatter.metadata
+    wanted = list(metadata.get("adk_additional_tools", []) or [])
     tools: list[Callable[..., Any]] = []
+    catalog_cfgs = metadata.get("fleet_ferramentas") or []
+    if catalog_cfgs:
+        ctx = ctx or catalogo.Contexto(agent_name=agent_dir.name)
+        catalog_tools = catalogo.construir(catalog_cfgs, ctx)
+        tools += catalog_tools
+        metadata["adk_additional_tools"] = list(
+            dict.fromkeys([*wanted, *(t.__name__ for t in catalog_tools)])
+        )
     tools_file = skill_dir / "tools.py"
     if wanted:
         if not tools_file.is_file():

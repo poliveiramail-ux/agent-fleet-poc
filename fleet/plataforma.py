@@ -1,0 +1,319 @@
+"""A plataforma inteira num só processo: registo A2A, portal e todos os agentes.
+
+    fleet arrancar            (ou: python -m fleet arrancar)
+
+Para cada agente em agents/ corre, conforme o ciclo de vida (fleet/ciclo.py):
+  - a cópia de produção (a versão aprovada, em publicado/), se estiver em produção;
+  - a cópia de teste (a versão atual), se estiver em teste, tiver alterações por
+    aprovar, ou se alguma skill dele estiver em teste.
+As portas são escolhidas sozinhas. Quando o criador guarda um agente ou alguém
+aprova ou retira um, a plataforma volta a sincronizar e arranca ou pára cópias.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import os
+import socket
+import uuid
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+import uvicorn
+from google.adk.models import BaseLlm
+from google.adk.runners import Runner
+from google.adk.sessions import InMemorySessionService
+from google.genai import types
+
+from . import ciclo
+from .builder import FleetAgent
+from .catalogo import STAGE_PRODUCAO, STAGE_TESTE
+from .paths import published_dir, skills_dir
+
+logger = logging.getLogger(__name__)
+
+# Para os testes: devolve o modelo a usar para (agente, fase), ou None para o do agent.yaml.
+ModelFactory = Callable[[str, str], "BaseLlm | str | None"]
+
+
+class _Server(uvicorn.Server):
+    """Servidor uvicorn que não mexe nos sinais (são vários no mesmo processo)."""
+
+    @contextlib.contextmanager
+    def capture_signals(self):
+        yield
+
+
+def free_port(host: str, start: int, taken: set[int]) -> int:
+    port = start
+    while True:
+        if port not in taken:
+            with socket.socket() as s:
+                try:
+                    s.bind((host, port))
+                    return port
+                except OSError:
+                    pass
+        port += 1
+
+
+@dataclass
+class Instancia:
+    nome: str
+    stage: str
+    assinatura: str
+    fleet_agent: FleetAgent
+    port: int
+    server: _Server
+    task: asyncio.Task
+    runner: Runner
+    sessoes: set[str] = field(default_factory=set)
+
+    @property
+    def url(self) -> str:
+        return self.fleet_agent.config.server.url
+
+
+class Plataforma:
+    def __init__(
+        self,
+        host: str = "localhost",
+        registry_port: int = 8000,
+        portal_port: int = 8080,
+        base_port: int = 8101,
+        model_factory: ModelFactory | None = None,
+        criador_model: Any = None,
+    ):
+        self.host = host
+        self.registry_port = registry_port
+        self.portal_port = portal_port
+        self.base_port = base_port
+        self.model_factory = model_factory
+        self.criador_model = criador_model
+        self.instancias: dict[tuple[str, str], Instancia] = {}
+        self.erros: dict[tuple[str, str], str] = {}
+        self._lock = asyncio.Lock()
+        self._servers: list[tuple[_Server, asyncio.Task]] = []
+        self._gatilhos: asyncio.Task | None = None
+
+    # --- arranque ----------------------------------------------------------
+    @property
+    def registry_url(self) -> str:
+        return f"http://{self.host}:{self.registry_port}"
+
+    @property
+    def portal_url(self) -> str:
+        return f"http://{self.host}:{self.portal_port}"
+
+    async def _serve(self, app, port: int) -> tuple[_Server, asyncio.Task]:
+        server = _Server(uvicorn.Config(app, host=self.host, port=port, log_level="warning"))
+        task = asyncio.create_task(server.serve())
+        for _ in range(200):
+            if server.started or task.done():
+                break
+            await asyncio.sleep(0.05)
+        if task.done() and task.exception():
+            raise task.exception()
+        return server, task
+
+    async def iniciar(self, portal: bool = True, gatilhos: bool = True) -> None:
+        os.environ["FLEET_REGISTRY_URL"] = self.registry_url
+        from registry.app import app as registry_app
+
+        self._servers.append(await self._serve(registry_app, self.registry_port))
+        if portal:
+            from .portal import create_app
+
+            self._servers.append(await self._serve(create_app(self), self.portal_port))
+        await self.sincronizar()
+        if gatilhos:
+            from .gatilhos import ciclo_gatilhos
+
+            self._gatilhos = asyncio.create_task(ciclo_gatilhos(self))
+
+    async def parar(self) -> None:
+        if self._gatilhos:
+            self._gatilhos.cancel()
+        for key in list(self.instancias):
+            await self._parar_instancia(key)
+        for server, task in reversed(self._servers):
+            server.should_exit = True
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(task, 10)
+        self._servers.clear()
+
+    # --- o que deve estar a correr -------------------------------------------
+    def desejado(self) -> dict[tuple[str, str], dict[str, Any]]:
+        out: dict[tuple[str, str], dict[str, Any]] = {}
+        for comp in ciclo.listar(ciclo.AGENTE):
+            try:
+                estado = comp.estado()
+                if estado == ciclo.RETIRADO:
+                    continue
+                if estado in (ciclo.PRODUCAO, ciclo.PRODUCAO_ALTERADO):
+                    extra = ciclo.skills_publicadas_para(comp.nome)
+                    versoes = [comp.ler_ciclo().get("versao_publicada")]
+                    versoes += [ciclo.Componente(ciclo.SKILL, s).ler_ciclo().get("versao_publicada") for s in extra]
+                    out[(comp.nome, STAGE_PRODUCAO)] = {
+                        "dir": comp.dir_publicado,
+                        "skills_path": [comp.dir_publicado / "skills", published_dir("skills")],
+                        "extra": extra,
+                        "assinatura": "|".join(str(v) for v in [*versoes, *extra]),
+                    }
+                ligadas = comp.skills_ligadas()
+                skills_em_teste = [
+                    s for s in ligadas
+                    if ciclo.Componente(ciclo.SKILL, s).existe and ciclo.Componente(ciclo.SKILL, s).em_teste
+                ]
+                if comp.em_teste or skills_em_teste:
+                    extra = [s for s in ligadas if s not in comp.skills]
+                    versoes = [comp.versao()] + [
+                        ciclo.Componente(ciclo.SKILL, s).versao()
+                        for s in ligadas if ciclo.Componente(ciclo.SKILL, s).existe
+                    ]
+                    out[(comp.nome, STAGE_TESTE)] = {
+                        "dir": comp.dir,
+                        "skills_path": [comp.dir / "skills", skills_dir()],
+                        "extra": extra,
+                        "assinatura": "|".join([*versoes, *extra]),
+                    }
+            except Exception as e:  # noqa: BLE001
+                self.erros[(comp.nome, STAGE_TESTE)] = f"Definição inválida: {e}"
+        return out
+
+    async def sincronizar(self) -> None:
+        """Arranca, reinicia ou pára cópias para ficarem como o ciclo de vida diz."""
+        async with self._lock:
+            desejado = self.desejado()
+            for key in list(self.instancias):
+                if key not in desejado or desejado[key]["assinatura"] != self.instancias[key].assinatura:
+                    await self._parar_instancia(key)
+            for key, spec in desejado.items():
+                if key not in self.instancias:
+                    await self._iniciar_instancia(key, spec)
+
+    async def _iniciar_instancia(self, key: tuple[str, str], spec: dict[str, Any]) -> None:
+        nome, stage = key
+        taken = {i.port for i in self.instancias.values()} | {self.registry_port, self.portal_port}
+        port = free_port(self.host, self.base_port, taken)
+        try:
+            os.environ["AGENT_PORT"] = str(port)
+            model = self.model_factory(nome, stage) if self.model_factory else None
+            fa = FleetAgent(
+                spec["dir"], model=model, stage=stage,
+                skills_path=spec["skills_path"], extra_skills=spec["extra"],
+            )
+        except Exception as e:  # noqa: BLE001
+            logger.exception("Não foi possível criar %s (%s)", nome, stage)
+            self.erros[key] = str(e)
+            return
+        finally:
+            os.environ.pop("AGENT_PORT", None)
+        try:
+            server, task = await self._serve(fa.a2a_app(), port)
+        except Exception as e:  # noqa: BLE001
+            self.erros[key] = f"Não arrancou na porta {port}: {e}"
+            return
+        self.erros.pop(key, None)
+        runner = Runner(
+            app_name=f"{nome}_{stage}", agent=fa.agent, session_service=InMemorySessionService()
+        )
+        self.instancias[key] = Instancia(nome, stage, spec["assinatura"], fa, port, server, task, runner)
+        logger.info("Agente %s (%s) a correr em %s", nome, stage, fa.config.server.url)
+
+    async def _parar_instancia(self, key: tuple[str, str]) -> None:
+        inst = self.instancias.pop(key, None)
+        if inst is None:
+            return
+        inst.server.should_exit = True
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(inst.task, 10)
+        logger.info("Agente %s (%s) parado", inst.nome, inst.stage)
+
+    # --- conversar com uma cópia (sandbox do portal, gatilhos) --------------
+    async def perguntar(
+        self, nome: str, stage: str, texto: str, sessao: str | None = None, user_id: str = "portal"
+    ) -> dict[str, Any]:
+        inst = self.instancias.get((nome, stage))
+        if inst is None:
+            raise LookupError(f"O agente {nome} não está a correr em {stage}")
+        return await conversar(inst.runner, texto, sessao, user_id)
+
+
+async def conversar(runner: Runner, texto: str, sessao: str | None, user_id: str) -> dict[str, Any]:
+    """Envia uma mensagem a um agente ADK e devolve a resposta e as ferramentas usadas."""
+    service = runner.session_service
+    sessao = sessao or uuid.uuid4().hex
+    existing = await service.get_session(app_name=runner.app_name, user_id=user_id, session_id=sessao)
+    if existing is None:
+        await service.create_session(app_name=runner.app_name, user_id=user_id, session_id=sessao)
+    ferramentas: list[dict[str, Any]] = []
+    textos: list[str] = []
+    async for event in runner.run_async(
+        user_id=user_id,
+        session_id=sessao,
+        new_message=types.Content(role="user", parts=[types.Part(text=texto)]),
+    ):
+        if not event.content or not event.content.parts:
+            continue
+        for part in event.content.parts:
+            if part.function_call:
+                ferramentas.append({"nome": part.function_call.name, "args": dict(part.function_call.args or {})})
+            elif part.function_response:
+                resp = part.function_response.response or {}
+                for f in reversed(ferramentas):
+                    if f["nome"] == part.function_response.name and "resultado" not in f:
+                        f["resultado"] = resp
+                        f["status"] = resp.get("status") if isinstance(resp, dict) else None
+                        break
+            elif part.text and not getattr(part, "thought", False) and event.author != "user":
+                if event.is_final_response():
+                    textos.append(part.text)
+    session = await service.get_session(app_name=runner.app_name, user_id=user_id, session_id=sessao)
+    return {
+        "sessao": sessao,
+        "resposta": "\n".join(textos).strip(),
+        "ferramentas": ferramentas,
+        "process_id": session.state.get("process_id") if session else None,
+    }
+
+
+async def correr(host: str = "localhost", registry_port: int = 8000, portal_port: int = 8080) -> None:
+    plataforma = Plataforma(host=host, registry_port=registry_port, portal_port=portal_port)
+    await plataforma.iniciar()
+    print(f"\nPortal:  {plataforma.portal_url}")
+    print(f"Registo: {plataforma.registry_url}")
+    for (nome, stage), inst in sorted(plataforma.instancias.items()):
+        print(f"  {nome} ({stage}) em {inst.url}")
+    for (nome, stage), erro in plataforma.erros.items():
+        print(f"  ERRO em {nome} ({stage}): {erro}")
+    print("\nCtrl+C para parar.\n")
+    try:
+        while True:
+            await asyncio.sleep(3600)
+    finally:
+        await plataforma.parar()
+
+
+def main(argv: list[str] | None = None) -> None:
+    import argparse
+
+    from .paths import load_dotenv_file
+
+    parser = argparse.ArgumentParser(description="Arranca o registo, o portal e todos os agentes")
+    parser.add_argument("--host", default="localhost")
+    parser.add_argument("--registo", type=int, default=8000, help="porta do registo A2A")
+    parser.add_argument("--portal", type=int, default=8080, help="porta do portal")
+    args = parser.parse_args(argv)
+    load_dotenv_file()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    with contextlib.suppress(KeyboardInterrupt):
+        asyncio.run(correr(args.host, args.registo, args.portal))
+
+
+if __name__ == "__main__":
+    main()
+

@@ -1,0 +1,332 @@
+"""Agente criador: cria agentes e skills a partir de uma conversa, sem código.
+
+A pessoa descreve o que quer ("um agente que trate de justificações de faltas",
+"ensina o agente de férias a calcular dias úteis"). O criador faz perguntas,
+escolhe ferramentas do catálogo e fontes de dados, mostra um resumo, e só depois
+de a pessoa confirmar grava o agent.yaml ou o SKILL.md. O que é gravado entra
+sempre em TESTE: só passa a produção depois de testado e aprovado no portal.
+"""
+
+from __future__ import annotations
+
+import os
+from typing import TYPE_CHECKING, Any
+
+import yaml
+from google.adk.agents import LlmAgent
+from google.adk.models import BaseLlm
+from pydantic import BaseModel, Field, ValidationError
+
+from . import catalogo, ciclo
+from .builder import resolve_model
+from .config import AGENT_NAME_PATTERN, SKILL_NAME_PATTERN, AgentConfig
+from .fontes import carregar_fontes
+from .gatilhos import TIPOS_GATILHO
+from .relacoes_mapa import mapa
+
+if TYPE_CHECKING:
+    from .plataforma import Plataforma
+
+DEFAULT_MODEL = "gemini-3.5-flash"
+
+INSTRUCAO = """
+És o Criador de Agentes da plataforma Agent Fleet. Ajudas pessoas SEM conhecimentos
+técnicos a criar agentes e skills, só a conversar. Falas português de Portugal, com
+frases simples, sem jargão (não digas YAML, Python, A2A, JSON nem "tool calling").
+
+Diferença que deves explicar quando for útil:
+- AGENTE: um "colega digital" com uma função própria (ex.: tratar justificações de faltas).
+  Os outros agentes podem pedir-lhe ajuda.
+- SKILL: uma competência nova que se ensina a um agente que já existe
+  (ex.: "ensina o agente de férias a calcular dias úteis").
+
+Como trabalhas:
+1. Começa por ver_agentes_e_skills e ver_catalogo, para saberes o que já existe e
+   que ferramentas e fontes de dados há. Se já existir um agente que faz o pedido,
+   diz-o e propõe ensinar-lhe uma skill em vez de criar outro.
+2. Faz perguntas curtas, UMA OU DUAS DE CADA VEZ, até saberes:
+   - o objetivo e o que o agente deve e NÃO deve fazer;
+   - que dados consulta e onde (escolhe das fontes de dados; nunca inventes fontes);
+   - que ações faz (escrever numa Sheet, responder a emails...), escolhidas do catálogo;
+   - se precisa de pedir ajuda a outros agentes (ex.: ao jurídico) -> ferramenta agentes_chamar;
+   - se deve trabalhar sozinho quando chega um email (gatilho email_novo);
+   - quem é o dono e QUEM APROVA a passagem a produção (nome de uma pessoa);
+   - 3 a 5 perguntas de teste realistas, com o que se espera de cada resposta.
+     Propõe tu as perguntas e deixa a pessoa corrigir.
+   Se faltar algo no catálogo, diz o que falta e que tem de ser pedido à equipa técnica.
+3. Escreve tu as instruções do agente (claras, em segunda pessoa, com regras concretas,
+   o que fazer quando não sabe, e o tom das respostas), as palavras-chave
+   (capacidades) e um nome curto em minúsculas (agentes com _, skills com -).
+4. Mostra um RESUMO em linguagem simples: nome, o que faz, dados que usa, ações,
+   com quem fala, gatilho, aprovador e perguntas de teste. Pergunta "Posso criar?".
+5. Só depois de a pessoa confirmar, chama guardar_agente ou guardar_skill.
+   Se houver erros, corrige-os e explica-os em linguagem simples.
+6. No fim, explica que ficou em FASE DE TESTE: não é visto pelos outros agentes de
+   produção e não altera dados reais (escritas e emails são simulados). A pessoa
+   deve abrir o separador Teste no portal, conversar com ele, correr as perguntas
+   de teste e marcá-las como certas ou erradas. Mostra também com quem ele se vai
+   relacionar (o resultado de guardar inclui o mapa de relações). Depois, o aprovador
+   carrega em "Aprovar e passar a produção".
+
+Para alterar algo que já existe, usa ver_definicao, confirma as alterações e grava com
+alterar_existente=true. Uma alteração volta a passar por teste antes de chegar a produção;
+a versão aprovada continua a funcionar entretanto.
+"""
+
+
+class Ferramenta(BaseModel):
+    """Uma ferramenta do catálogo."""
+
+    tipo: str = Field(description="tipo da ferramenta no catálogo, ex.: sheet_ler")
+    fonte: str = Field(default="", description="nome da fonte de dados, quando a ferramenta precisa")
+
+
+class Teste(BaseModel):
+    pergunta: str = Field(description="pergunta ou pedido de teste, como um colaborador o escreveria")
+    esperado: str = Field(default="", description="o que uma boa resposta deve ter ou fazer")
+
+
+def _as_dicts(items: list[Any] | None) -> list[dict[str, Any]]:
+    out = []
+    for item in items or []:
+        d = item.model_dump() if isinstance(item, BaseModel) else dict(item)
+        out.append({k: v for k, v in d.items() if v not in ("", None)})
+    return out
+
+
+def _erros_ferramentas(ferramentas: list[dict[str, Any]]) -> list[str]:
+    erros = []
+    for f in ferramentas:
+        erros += catalogo.validar(f)
+    return erros
+
+
+def construir_ferramentas(plataforma: Plataforma | None):
+    async def _sincronizar() -> None:
+        if plataforma is not None:
+            await plataforma.sincronizar()
+
+    def ver_catalogo() -> dict[str, Any]:
+        """Mostra as ferramentas prontas, as fontes de dados e os gatilhos disponíveis.
+
+        Returns:
+            ferramentas (tipo, título, se precisa de fonte e se altera dados), fontes e gatilhos.
+        """
+        return {
+            "ferramentas": [t.resumo() for t in catalogo.CATALOGO.values()],
+            "fontes_de_dados": [f.resumo() for f in carregar_fontes().values()],
+            "gatilhos": TIPOS_GATILHO,
+        }
+
+    def ver_agentes_e_skills() -> dict[str, Any]:
+        """Lista os agentes e skills que já existem, com o estado (teste, producao...).
+
+        Returns:
+            Lista com tipo, nome, descrição, estado, ferramentas e skills.
+        """
+        out = []
+        for c in ciclo.listar():
+            r = c.resumo()
+            out.append({k: r[k] for k in ("tipo", "nome", "descricao", "estado", "ferramentas", "skills", "agentes_alvo")})
+        return {"componentes": out}
+
+    def ver_definicao(tipo: str, nome: str) -> dict[str, Any]:
+        """Mostra a definição atual de um agente ou skill (para o alterar).
+
+        Args:
+            tipo: "agente" ou "skill".
+            nome: nome do agente ou da skill.
+
+        Returns:
+            O conteúdo da definição.
+        """
+        comp = ciclo.Componente(tipo, nome)
+        if not comp.existe:
+            return {"status": "erro", "erro": f"Não existe {tipo} '{nome}'"}
+        return {"status": "ok", "estado": comp.estado(), "definicao": comp.ficheiro.read_text(encoding="utf-8")}
+
+    async def guardar_agente(
+        nome: str,
+        descricao: str,
+        instrucoes: str,
+        capacidades: list[str],
+        ferramentas: list[Ferramenta],
+        testes: list[Teste],
+        aprovador: str,
+        dono: str,
+        gatilho_email: bool = False,
+        alterar_existente: bool = False,
+    ) -> dict[str, Any]:
+        """Grava um agente novo (ou alterado) e põe-no em FASE DE TESTE. Só depois de a pessoa confirmar o resumo.
+
+        Args:
+            nome: nome curto, minúsculas, dígitos e _ (ex.: justificacao_faltas).
+            descricao: uma frase concreta sobre o que o agente faz (os outros agentes leem-na).
+            instrucoes: instruções completas do agente, escritas por ti.
+            capacidades: palavras-chave pelas quais outros agentes o encontram.
+            ferramentas: ferramentas do catálogo, cada uma com tipo e, se precisar, fonte.
+            testes: 3 a 5 perguntas de teste com o resultado esperado.
+            aprovador: nome da pessoa que aprova a passagem a produção.
+            dono: nome da pessoa ou equipa responsável.
+            gatilho_email: true se deve tratar sozinho cada email novo da caixa do RH.
+            alterar_existente: true só para alterar um agente que já existe.
+
+        Returns:
+            status, estado (teste), erros a corrigir, e o mapa de relações com outros agentes.
+        """
+        ferr = _as_dicts(ferramentas)
+        tests = _as_dicts(testes)
+        erros = []
+        if not AGENT_NAME_PATTERN.match(nome or ""):
+            erros.append("O nome só pode ter minúsculas, dígitos e _ (ex.: justificacao_faltas).")
+        comp = ciclo.Componente(ciclo.AGENTE, nome)
+        if comp.existe and not alterar_existente:
+            erros.append(f"Já existe um agente '{nome}'. Escolha outro nome ou confirme que é para o alterar.")
+        erros += _erros_ferramentas(ferr)
+        if not tests:
+            erros.append("Faltam perguntas de teste.")
+        if not aprovador.strip():
+            erros.append("Falta o nome de quem aprova.")
+        anterior = comp.definicao() if comp.existe else {}
+        definicao: dict[str, Any] = {
+            "name": nome,
+            "description": descricao.strip(),
+            "version": anterior.get("version", "0.1.0"),
+            "owner": dono,
+            "aprovador": aprovador,
+            "model": anterior.get("model") or os.environ.get("FLEET_DEFAULT_MODEL", DEFAULT_MODEL),
+            "instruction": instrucoes.strip() + "\n",
+            "capabilities": capacidades,
+            "ferramentas": [f for f in ferr if f.get("tipo") != "agentes_chamar"],
+            "can_call_agents": catalogo.usa_agentes(ferr),
+            "skills": anterior.get("skills", []),
+            "gatilhos": [{"tipo": "email_novo", "intervalo_segundos": 60}] if gatilho_email else [],
+            "testes": tests,
+        }
+        if anterior.get("tools"):
+            definicao["tools"] = anterior["tools"]
+        try:
+            AgentConfig.model_validate(definicao)
+        except ValidationError as e:
+            erros.append(str(e))
+        if erros:
+            return {"status": "erro", "erros": erros}
+        comp.dir.mkdir(parents=True, exist_ok=True)
+        cabecalho = (
+            "# Criado pelo agente criador (portal Agent Fleet). Pode ser alterado no portal,\n"
+            "# a conversar com o criador; cada alteração volta a passar por teste.\n"
+        )
+        comp.ficheiro.write_text(
+            cabecalho + yaml.safe_dump(definicao, allow_unicode=True, sort_keys=False, width=100),
+            encoding="utf-8",
+        )
+        comp.registar("guardado", por=dono, detalhe="alterado" if anterior else "criado")
+        await _sincronizar()
+        return {
+            "status": "ok",
+            "estado": comp.estado(),
+            "portal": f"/#agente/{nome}",
+            "relacoes": mapa(comp),
+            "proximo_passo": "Abrir o separador Teste no portal, conversar e correr as perguntas de teste.",
+        }
+
+    async def guardar_skill(
+        nome: str,
+        descricao: str,
+        instrucoes: str,
+        agentes: list[str],
+        ferramentas: list[Ferramenta],
+        testes: list[Teste],
+        aprovador: str,
+        dono: str,
+        palavras_chave: list[str],
+        exemplos: list[str],
+        alterar_existente: bool = False,
+    ) -> dict[str, Any]:
+        """Grava uma skill nova (ou alterada), ensinada a um ou mais agentes, em FASE DE TESTE.
+
+        Os agentes indicados ganham a skill sem serem alterados: a cópia de teste deles
+        passa a tê-la já; a de produção só depois de a skill ser aprovada.
+
+        Args:
+            nome: nome curto, minúsculas, dígitos e hífens (ex.: calcular-dias-uteis).
+            descricao: quando usar a skill (o agente lê isto para decidir se a usa).
+            instrucoes: passo a passo do que o agente deve fazer com esta skill.
+            agentes: nomes dos agentes que aprendem esta skill.
+            ferramentas: ferramentas do catálogo que a skill usa (tipo e, se precisar, fonte).
+            testes: 3 a 5 perguntas de teste com o resultado esperado.
+            aprovador: nome da pessoa que aprova a passagem a produção.
+            dono: nome da pessoa ou equipa responsável.
+            palavras_chave: palavras pelas quais outros agentes encontram esta capacidade.
+            exemplos: 1 a 3 exemplos de pedidos que esta skill resolve.
+            alterar_existente: true só para alterar uma skill que já existe.
+
+        Returns:
+            status, estado (teste), erros a corrigir, e o mapa de relações.
+        """
+        ferr = _as_dicts(ferramentas)
+        tests = _as_dicts(testes)
+        erros = []
+        if not SKILL_NAME_PATTERN.match(nome or ""):
+            erros.append("O nome só pode ter minúsculas, dígitos e hífens (ex.: calcular-dias-uteis).")
+        comp = ciclo.Componente(ciclo.SKILL, nome)
+        if comp.existe and not alterar_existente:
+            erros.append(f"Já existe uma skill '{nome}'. Escolha outro nome ou confirme que é para a alterar.")
+        existentes = {c.nome for c in ciclo.listar(ciclo.AGENTE)}
+        for a in agentes:
+            if a not in existentes:
+                erros.append(f"Não existe o agente '{a}'.")
+        if not agentes:
+            erros.append("Diga a que agente(s) se ensina esta skill.")
+        if any(f.get("tipo") == "agentes_chamar" for f in ferr):
+            erros.append("Pedir ajuda a outros agentes é uma ferramenta do agente, não da skill.")
+        erros += _erros_ferramentas(ferr)
+        if not tests:
+            erros.append("Faltam perguntas de teste.")
+        if not aprovador.strip():
+            erros.append("Falta o nome de quem aprova.")
+        if erros:
+            return {"status": "erro", "erros": erros}
+        front = {
+            "name": nome,
+            "description": descricao.strip(),
+            "metadata": {
+                "tags": palavras_chave,
+                "examples": exemplos,
+                "fleet_agentes": agentes,
+                "fleet_ferramentas": ferr,
+                "fleet_testes": tests,
+                "fleet_aprovador": aprovador,
+                "fleet_dono": dono,
+            },
+        }
+        comp.dir.mkdir(parents=True, exist_ok=True)
+        anterior = comp.existe
+        comp.ficheiro.write_text(
+            "---\n" + yaml.safe_dump(front, allow_unicode=True, sort_keys=False, width=100)
+            + "---\n\n" + instrucoes.strip() + "\n",
+            encoding="utf-8",
+        )
+        comp.registar("guardado", por=dono, detalhe="alterada" if anterior else "criada")
+        await _sincronizar()
+        return {
+            "status": "ok",
+            "estado": comp.estado(),
+            "testa_se_com": comp.agente_de_teste,
+            "portal": f"/#skill/{nome}",
+            "relacoes": mapa(comp),
+            "proximo_passo": f"Abrir o separador Teste no portal e testar com o agente {comp.agente_de_teste}.",
+        }
+
+    return [ver_catalogo, ver_agentes_e_skills, ver_definicao, guardar_agente, guardar_skill]
+
+
+def criar_criador(plataforma: Plataforma | None = None, model: str | BaseLlm | None = None) -> LlmAgent:
+    model = model or os.environ.get("FLEET_CRIADOR_MODEL") or os.environ.get("FLEET_DEFAULT_MODEL", DEFAULT_MODEL)
+    return LlmAgent(
+        name="criador_agentes",
+        description="Cria agentes e skills a partir de uma conversa, sem código.",
+        model=resolve_model(model),
+        instruction=INSTRUCAO,
+        tools=construir_ferramentas(plataforma),
+    )

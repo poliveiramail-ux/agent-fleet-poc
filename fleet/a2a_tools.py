@@ -16,11 +16,14 @@ from a2a.types import Role, SendMessageRequest
 from google.adk.tools import ToolContext
 from google.protobuf.struct_pb2 import Struct
 
-from . import registry_client
+from . import registry_client, relacoes
 from .events import get_event_logger
 from .process import PROCESS_ID_KEY, current_process_id
 
 CALL_TIMEOUT = float(os.environ.get("FLEET_A2A_TIMEOUT", "120"))
+# Metadado A2A com o nome de quem chama (para o mapa de relações do portal).
+CALLER_KEY = "caller"
+PRODUCAO = "producao"
 
 
 def _summary(entry: dict[str, Any]) -> dict[str, Any]:
@@ -35,76 +38,92 @@ def _summary(entry: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-async def find_agents(capability: str, tool_context: ToolContext) -> dict[str, Any]:
-    """Procura no registo agentes que tenham uma capacidade.
+def make_a2a_tools(stage: str = PRODUCAO):
+    """find_agents e call_agent para um agente numa fase.
 
-    Args:
-        capability: palavra-chave ou frase curta que descreve o que é preciso
-            (ex.: "férias", "código do trabalho").
-
-    Returns:
-        Lista de agentes encontrados, com nome, descrição e skills.
+    Em produção só se veem agentes de produção. Numa cópia de teste veem-se
+    também os agentes em teste (preferidos aos de produção com o mesmo nome).
     """
-    try:
-        results = await registry_client.search(capability)
-    except Exception as e:  # noqa: BLE001
-        return {"status": "error", "error": f"Registo indisponível: {e}"}
-    me = tool_context.agent_name
-    agents = [_summary(r) for r in results if r["card"]["name"] != me]
-    return {"status": "ok", "agents": agents}
+    stages = PRODUCAO if stage == PRODUCAO else f"{stage},{PRODUCAO}"
 
+    async def find_agents(capability: str, tool_context: ToolContext) -> dict[str, Any]:
+        """Procura no registo agentes que tenham uma capacidade.
 
-async def call_agent(agent_name: str, message: str, tool_context: ToolContext) -> dict[str, Any]:
-    """Envia um pedido a outro agente (por A2A) e devolve a resposta dele.
+        Args:
+            capability: palavra-chave ou frase curta que descreve o que é preciso
+                (ex.: "férias", "código do trabalho").
 
-    Use find_agents antes, para saber que agentes existem.
+        Returns:
+            Lista de agentes encontrados, com nome, descrição e skills.
+        """
+        try:
+            results = await registry_client.search(capability, stages)
+        except Exception as e:  # noqa: BLE001
+            return {"status": "error", "error": f"Registo indisponível: {e}"}
+        me = tool_context.agent_name
+        agents = [_summary(r) for r in results if r["card"]["name"] != me]
+        return {"status": "ok", "agents": agents}
 
-    Args:
-        agent_name: nome do agente, tal como devolvido por find_agents.
-        message: o pedido, em linguagem natural e com todo o contexto necessário.
+    async def call_agent(agent_name: str, message: str, tool_context: ToolContext) -> dict[str, Any]:
+        """Envia um pedido a outro agente (por A2A) e devolve a resposta dele.
 
-    Returns:
-        A resposta em texto do outro agente.
-    """
-    events = get_event_logger(tool_context.agent_name)
-    card_json = await registry_client.get_card(agent_name)
-    if card_json is None:
-        return {"status": "error", "error": f"Agente '{agent_name}' não está no registo"}
+        Use find_agents antes, para saber que agentes existem.
 
-    process_id = current_process_id(tool_context)
-    context_key = f"a2a_context:{agent_name}"
-    msg = new_text_message(
-        message, role=Role.ROLE_USER, context_id=tool_context.state.get(context_key)
-    )
-    metadata = Struct()
-    if process_id:
-        metadata.update({PROCESS_ID_KEY: process_id})
-        msg.metadata.update({PROCESS_ID_KEY: process_id})
-    request = SendMessageRequest(message=msg, metadata=metadata)
+        Args:
+            agent_name: nome do agente, tal como devolvido por find_agents.
+            message: o pedido, em linguagem natural e com todo o contexto necessário.
 
-    events.log("chamada_agente", f"{agent_name}: {message}", process_id=process_id)
-    texts: list[str] = []
-    context_id = None
-    try:
-        client = await create_client(
-            parse_agent_card(card_json), client_config=ClientConfig(streaming=False)
+        Returns:
+            A resposta em texto do outro agente.
+        """
+        me = tool_context.agent_name
+        events = get_event_logger(me if stage == PRODUCAO else f"{me}@{stage}")
+        card_json = await registry_client.get_card(agent_name, stages)
+        if card_json is None:
+            return {"status": "error", "error": f"Agente '{agent_name}' não está no registo"}
+
+        process_id = current_process_id(tool_context)
+        context_key = f"a2a_context:{agent_name}"
+        msg = new_text_message(
+            message, role=Role.ROLE_USER, context_id=tool_context.state.get(context_key)
         )
-        async with client:
-            async for response in client.send_message(request):
-                if response.HasField("task"):
-                    context_id = response.task.context_id or context_id
-                elif response.HasField("message"):
-                    context_id = response.message.context_id or context_id
-                text = get_stream_response_text(response)
-                if text:
-                    texts.append(text)
-    except Exception as e:  # noqa: BLE001
-        events.log("erro_chamada_agente", f"{agent_name}: {e}", process_id=process_id)
-        return {"status": "error", "error": f"Falha ao chamar '{agent_name}': {e}"}
+        metadata = Struct()
+        meta: dict[str, Any] = {CALLER_KEY: me}
+        if process_id:
+            meta[PROCESS_ID_KEY] = process_id
+        metadata.update(meta)
+        msg.metadata.update(meta)
+        relacoes.registar(me, agent_name, stage, message)
+        request = SendMessageRequest(message=msg, metadata=metadata)
 
-    if context_id:
-        # Próximas chamadas ao mesmo agente continuam a mesma conversa.
-        tool_context.state[context_key] = context_id
-    answer = "\n".join(texts)
-    events.log("resposta_agente", f"{agent_name}: {answer}", process_id=process_id)
-    return {"status": "ok", "agent": agent_name, "response": answer}
+        events.log("chamada_agente", f"{agent_name}: {message}", process_id=process_id)
+        texts: list[str] = []
+        context_id = None
+        try:
+            client = await create_client(
+                parse_agent_card(card_json), client_config=ClientConfig(streaming=False)
+            )
+            async with client:
+                async for response in client.send_message(request):
+                    if response.HasField("task"):
+                        context_id = response.task.context_id or context_id
+                    elif response.HasField("message"):
+                        context_id = response.message.context_id or context_id
+                    text = get_stream_response_text(response)
+                    if text:
+                        texts.append(text)
+        except Exception as e:  # noqa: BLE001
+            events.log("erro_chamada_agente", f"{agent_name}: {e}", process_id=process_id)
+            return {"status": "error", "error": f"Falha ao chamar '{agent_name}': {e}"}
+
+        if context_id:
+            # Próximas chamadas ao mesmo agente continuam a mesma conversa.
+            tool_context.state[context_key] = context_id
+        answer = "\n".join(texts)
+        events.log("resposta_agente", f"{agent_name}: {answer}", process_id=process_id)
+        return {"status": "ok", "agent": agent_name, "response": answer}
+
+    return find_agents, call_agent
+
+
+find_agents, call_agent = make_a2a_tools(PRODUCAO)

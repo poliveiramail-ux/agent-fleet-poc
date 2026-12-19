@@ -1,0 +1,331 @@
+"""Ciclo de vida de agentes e skills: teste -> aprovação -> produção.
+
+Cada agente (agents/<nome>/) ou skill (skills/<nome>/) tem um ciclo.json ao lado
+da definição, com o histórico, os resultados dos testes e a versão aprovada.
+
+Estados:
+  teste                      ainda não aprovado. Corre só como cópia de teste: os
+                             agentes de produção não o encontram e as ações
+                             que alteram dados são simuladas.
+  producao                   aprovado e sem alterações desde a aprovação.
+  producao_com_alteracoes    a versão aprovada continua em produção, e a versão
+                             alterada corre ao lado, em teste, até ser aprovada.
+  retirado                   tirado de produção; não corre.
+
+Aprovar exige: pelo menos uma pergunta de teste, todas marcadas como certas na
+versão atual, o nome de quem aprova igual ao aprovador definido e, num agente,
+todas as skills que ele usa já em produção. Aprovar copia a definição para
+publicado/<agents|skills>/<nome>/, que é o que corre em produção.
+Qualquer alteração à definição muda a versão e apaga os resultados dos testes.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from .paths import agents_dir, published_dir, skills_dir
+from .texto import normalize
+
+AGENTE, SKILL = "agente", "skill"
+TESTE, PRODUCAO, PRODUCAO_ALTERADO, RETIRADO = (
+    "teste",
+    "producao",
+    "producao_com_alteracoes",
+    "retirado",
+)
+CICLO_FILE = "ciclo.json"
+IGNORAR = {CICLO_FILE, "__pycache__"}
+
+
+def agora() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def ler_skill_md(path: Path) -> tuple[dict[str, Any], str]:
+    """Frontmatter (dict) e corpo de um SKILL.md."""
+    text = path.read_text(encoding="utf-8")
+    if text.startswith("---"):
+        _, front, body = text.split("---", 2)
+        return yaml.safe_load(front) or {}, body.strip()
+    return {}, text
+
+
+@dataclass(frozen=True)
+class Componente:
+    tipo: str  # agente | skill
+    nome: str
+
+    # --- localização -------------------------------------------------------
+    @property
+    def dir(self) -> Path:
+        return (agents_dir() if self.tipo == AGENTE else skills_dir()) / self.nome
+
+    @property
+    def dir_publicado(self) -> Path:
+        return published_dir("agents" if self.tipo == AGENTE else "skills") / self.nome
+
+    @property
+    def ficheiro(self) -> Path:
+        return self.dir / ("agent.yaml" if self.tipo == AGENTE else "SKILL.md")
+
+    @property
+    def existe(self) -> bool:
+        return self.ficheiro.is_file()
+
+    # --- definição ---------------------------------------------------------
+    def definicao(self) -> dict[str, Any]:
+        """agent.yaml como dict; numa skill, o frontmatter com o corpo em 'instrucoes'."""
+        if self.tipo == AGENTE:
+            return yaml.safe_load(self.ficheiro.read_text(encoding="utf-8")) or {}
+        front, body = ler_skill_md(self.ficheiro)
+        return {**front, "instrucoes": body}
+
+    def _meta(self) -> dict[str, Any]:
+        d = self.definicao()
+        return d if self.tipo == AGENTE else (d.get("metadata") or {})
+
+    @property
+    def descricao(self) -> str:
+        return str(self.definicao().get("description", ""))
+
+    @property
+    def aprovador(self) -> str:
+        m = self._meta()
+        return str(m.get("aprovador" if self.tipo == AGENTE else "fleet_aprovador", "") or "")
+
+    @property
+    def dono(self) -> str:
+        m = self._meta()
+        return str(m.get("owner" if self.tipo == AGENTE else "fleet_dono", "") or "")
+
+    @property
+    def testes(self) -> list[dict[str, str]]:
+        m = self._meta()
+        raw = m.get("testes" if self.tipo == AGENTE else "fleet_testes") or []
+        return [{"pergunta": str(t.get("pergunta", "")), "esperado": str(t.get("esperado", ""))} for t in raw]
+
+    @property
+    def ferramentas(self) -> list[dict[str, Any]]:
+        m = self._meta()
+        return list(m.get("ferramentas" if self.tipo == AGENTE else "fleet_ferramentas") or [])
+
+    @property
+    def skills(self) -> list[str]:
+        return list(self.definicao().get("skills") or []) if self.tipo == AGENTE else []
+
+    @property
+    def agentes_alvo(self) -> list[str]:
+        """Numa skill sem código: os agentes a que ela foi acrescentada (metadata.fleet_agentes)."""
+        if self.tipo != SKILL:
+            return []
+        return [str(a) for a in (self._meta().get("fleet_agentes") or [])]
+
+    def skills_ligadas(self) -> list[str]:
+        """Num agente: skills do agent.yaml e skills que se acrescentaram a ele (fleet_agentes)."""
+        if self.tipo != AGENTE:
+            return []
+        ligadas = [c.nome for c in listar(SKILL) if self.nome in c.agentes_alvo]
+        return list(dict.fromkeys([*self.skills, *ligadas]))
+
+    @property
+    def agente_de_teste(self) -> str | None:
+        """Agente com que se testa: o próprio, ou (numa skill) o agente indicado ou o primeiro que a usa."""
+        if self.tipo == AGENTE:
+            return self.nome
+        if self.agentes_alvo:
+            return self.agentes_alvo[0]
+        usam = agentes_que_usam(self.nome)
+        return usam[0] if usam else None
+
+    def versao(self) -> str:
+        """Hash do conteúdo da definição (todos os ficheiros menos ciclo.json)."""
+        h = hashlib.sha256()
+        for path in sorted(p for p in self.dir.rglob("*") if p.is_file()):
+            if IGNORAR & set(path.relative_to(self.dir).parts):
+                continue
+            h.update(path.relative_to(self.dir).as_posix().encode())
+            h.update(path.read_bytes().replace(b"\r\n", b"\n"))
+        return h.hexdigest()[:12]
+
+    # --- ciclo.json --------------------------------------------------------
+    def ler_ciclo(self) -> dict[str, Any]:
+        path = self.dir / CICLO_FILE
+        if path.is_file():
+            return json.loads(path.read_text(encoding="utf-8"))
+        return {"historico": [], "testes": {}, "versao_publicada": None, "retirado": False}
+
+    def _gravar(self, ciclo: dict[str, Any]) -> None:
+        (self.dir / CICLO_FILE).write_text(
+            json.dumps(ciclo, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+
+    def registar(self, evento: str, por: str = "", detalhe: str = "") -> None:
+        ciclo = self.ler_ciclo()
+        ciclo["historico"].append(
+            {"em": agora(), "evento": evento, "por": por, "detalhe": detalhe, "versao": self.versao()}
+        )
+        if evento == "guardado":
+            ciclo["retirado"] = False
+        self._gravar(ciclo)
+
+    def estado(self) -> str:
+        ciclo = self.ler_ciclo()
+        if ciclo.get("retirado"):
+            return RETIRADO
+        publicada = ciclo.get("versao_publicada")
+        if publicada and self.dir_publicado.is_dir():
+            return PRODUCAO if publicada == self.versao() else PRODUCAO_ALTERADO
+        return TESTE
+
+    @property
+    def em_producao(self) -> bool:
+        return self.estado() in (PRODUCAO, PRODUCAO_ALTERADO)
+
+    @property
+    def em_teste(self) -> bool:
+        return self.estado() in (TESTE, PRODUCAO_ALTERADO)
+
+    # --- testes ------------------------------------------------------------
+    def resultados(self) -> list[dict[str, Any]]:
+        """Um resultado por pergunta de teste, na versão atual (vazio se a versão mudou)."""
+        guardados = self.ler_ciclo().get("testes", {})
+        anteriores = guardados.get("resultados", []) if guardados.get("versao") == self.versao() else []
+        out = []
+        for i, t in enumerate(self.testes):
+            r = anteriores[i] if i < len(anteriores) else {}
+            if r.get("pergunta") != t["pergunta"]:
+                r = {}
+            out.append({**t, "resposta": r.get("resposta"), "ferramentas": r.get("ferramentas", []),
+                        "ok": r.get("ok"), "nota": r.get("nota", ""), "por": r.get("por", ""),
+                        "em": r.get("em")})
+        return out
+
+    def _gravar_resultados(self, resultados: list[dict[str, Any]]) -> None:
+        ciclo = self.ler_ciclo()
+        ciclo["testes"] = {"versao": self.versao(), "resultados": resultados}
+        self._gravar(ciclo)
+
+    def guardar_resposta(self, indice: int, resposta: str, ferramentas: list[str] | None = None) -> None:
+        res = self.resultados()
+        res[indice].update(resposta=resposta, ferramentas=ferramentas or [], ok=None, nota="", em=agora())
+        self._gravar_resultados(res)
+
+    def marcar(self, indice: int, ok: bool, por: str = "", nota: str = "") -> None:
+        res = self.resultados()
+        if res[indice].get("resposta") is None:
+            raise ValueError("Corra o teste antes de o marcar")
+        res[indice].update(ok=ok, nota=nota, por=por, em=agora())
+        self._gravar_resultados(res)
+
+    # --- aprovação ---------------------------------------------------------
+    def motivos_para_nao_aprovar(self, por: str | None = None) -> list[str]:
+        motivos = []
+        estado = self.estado()
+        if estado == PRODUCAO:
+            return ["Já está em produção, sem alterações por aprovar."]
+        res = self.resultados()
+        if not res:
+            motivos.append("Não tem perguntas de teste.")
+        elif not all(r["ok"] is True for r in res):
+            feitos = sum(1 for r in res if r["ok"] is True)
+            motivos.append(f"Testes certos: {feitos} de {len(res)}. Todos têm de estar certos.")
+        if por is not None:
+            if not por.strip():
+                motivos.append("Indique o nome de quem aprova.")
+            elif self.aprovador and normalize(por).strip() != normalize(self.aprovador).strip():
+                motivos.append(f"Só {self.aprovador} pode aprovar.")
+        for skill in self.skills:
+            s = Componente(SKILL, skill)
+            if not s.existe:
+                continue  # skill de outra pasta (ex.: dentro do agente); vai com o agente
+            if s.estado() != PRODUCAO:
+                motivos.append(f"A skill '{skill}' tem de ser aprovada primeiro.")
+        return motivos
+
+    def aprovar(self, por: str) -> None:
+        motivos = self.motivos_para_nao_aprovar(por)
+        if motivos:
+            raise PermissionError(" ".join(motivos))
+        destino = self.dir_publicado
+        if destino.exists():
+            shutil.rmtree(destino)
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(self.dir, destino, ignore=shutil.ignore_patterns(*IGNORAR))
+        ciclo = self.ler_ciclo()
+        versao = self.versao()
+        ciclo.update(versao_publicada=versao, retirado=False, aprovado_por=por, aprovado_em=agora())
+        ciclo["historico"].append({"em": agora(), "evento": "aprovado", "por": por, "detalhe": "", "versao": versao})
+        self._gravar(ciclo)
+
+    def retirar(self, por: str, motivo: str = "") -> None:
+        if self.dir_publicado.exists():
+            shutil.rmtree(self.dir_publicado)
+        ciclo = self.ler_ciclo()
+        ciclo.update(retirado=True, versao_publicada=None)
+        ciclo["historico"].append({"em": agora(), "evento": "retirado", "por": por, "detalhe": motivo, "versao": self.versao()})
+        self._gravar(ciclo)
+
+    # --- resumo para o portal ---------------------------------------------
+    def resumo(self) -> dict[str, Any]:
+        ciclo = self.ler_ciclo()
+        try:
+            d = self.definicao()
+            erro = None
+        except Exception as e:  # noqa: BLE001
+            d, erro = {}, str(e)
+        return {
+            "tipo": self.tipo,
+            "nome": self.nome,
+            "descricao": d.get("description", ""),
+            "estado": self.estado(),
+            "versao": self.versao(),
+            "aprovador": self.aprovador,
+            "dono": self.dono,
+            "aprovado_por": ciclo.get("aprovado_por"),
+            "aprovado_em": ciclo.get("aprovado_em"),
+            "ferramentas": self.ferramentas,
+            "skills": self.skills_ligadas(),
+            "agentes_alvo": self.agentes_alvo,
+            "agente_de_teste": self.agente_de_teste,
+            "testes": self.resultados(),
+            "motivos_para_nao_aprovar": self.motivos_para_nao_aprovar(),
+            "historico": ciclo.get("historico", [])[-20:],
+            "erro": erro,
+        }
+
+
+def listar(tipo: str | None = None) -> list[Componente]:
+    out: list[Componente] = []
+    for t, base, fname in ((AGENTE, agents_dir(), "agent.yaml"), (SKILL, skills_dir(), "SKILL.md")):
+        if tipo and t != tipo:
+            continue
+        if base.is_dir():
+            out += [Componente(t, p.name) for p in sorted(base.iterdir()) if (p / fname).is_file()]
+    return out
+
+
+def agentes_que_usam(skill: str) -> list[str]:
+    alvo = Componente(SKILL, skill)
+    declarados = alvo.agentes_alvo if alvo.existe else []
+    return list(dict.fromkeys([*declarados, *(c.nome for c in listar(AGENTE) if skill in c.skills)]))
+
+
+def skills_publicadas_para(agente: str) -> list[str]:
+    """Skills em produção que se acrescentaram a um agente (pela versão publicada)."""
+    base = published_dir("skills")
+    out = []
+    if base.is_dir():
+        for p in sorted(base.iterdir()):
+            if (p / "SKILL.md").is_file():
+                front, _ = ler_skill_md(p / "SKILL.md")
+                if agente in ((front.get("metadata") or {}).get("fleet_agentes") or []):
+                    out.append(p.name)
+    return out
