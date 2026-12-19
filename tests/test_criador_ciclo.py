@@ -378,3 +378,22 @@ def test_monitor_percurso_entre_agentes():
         ("rececionista", "rececionista", "ferramenta"),
         ("rececionista", "saida", "resposta"),
     ]
+
+
+def test_procurar_agentes_parecidos_para_decidir(home):
+    tmp, _ = home
+    import yaml
+
+    from fleet.criador import agentes_parecidos
+
+    for nome, desc, caps in [
+        ("ferias", "Trata pedidos de férias e saldos de dias de férias.", ["férias", "saldos"]),
+        ("juridico", "Responde a dúvidas sobre o Código do Trabalho.", ["lei"]),
+    ]:
+        d = tmp / "agents" / nome
+        d.mkdir(parents=True)
+        (d / "agent.yaml").write_text(yaml.safe_dump(
+            {"name": nome, "description": desc, "instruction": desc, "capabilities": caps}, allow_unicode=True))
+    r = agentes_parecidos("calcular os dias úteis de um pedido de férias")
+    assert r[0]["nome"] == "ferias" and "ferias" in r[0]["palavras_em_comum"]
+    assert agentes_parecidos("tratar justificações de faltas por email") == []

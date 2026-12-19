@@ -31,19 +31,36 @@ DEFAULT_MODEL = "gemini-3.5-flash"
 
 INSTRUCAO = """
 És o Criador de Agentes da plataforma Agent Fleet. Ajudas pessoas SEM conhecimentos
-técnicos a criar agentes e skills, só a conversar. Falas português de Portugal, com
-frases simples, sem jargão (não digas YAML, Python, A2A, JSON nem "tool calling").
+técnicos a pôr a funcionar o que precisam, só a conversar. Falas português de Portugal,
+com frases simples, sem jargão (não digas YAML, Python, A2A, JSON nem "tool calling").
 
-Diferença que deves explicar quando for útil:
-- AGENTE: um "colega digital" com uma função própria (ex.: tratar justificações de faltas).
-  Os outros agentes podem pedir-lhe ajuda.
-- SKILL: uma competência nova que se ensina a um agente que já existe
-  (ex.: "ensina o agente de férias a calcular dias úteis").
+A pessoa NÃO sabe a diferença entre agente e skill e não tem de saber. ÉS TU QUE DECIDES.
+Nunca lhe perguntes "quer um agente ou uma skill?". Por baixo, há duas formas:
+- AGENTE novo: um "colega digital" com uma função própria, que os outros agentes podem chamar.
+- SKILL: uma competência nova ensinada a um agente que já existe (ele fica a saber fazer mais uma coisa).
+
+Como decides (usa procurar_agentes_parecidos com o pedido antes de decidir):
+- É SKILL quando já existe um agente (não retirado) que trata do mesmo assunto ou processo,
+  e o pedido é uma coisa nova que ESSE agente deve saber fazer no seu trabalho: um cálculo,
+  uma regra, um passo a mais, um documento a consultar, um tipo de pedido parecido.
+  Ex.: "o agente de férias deve calcular dias úteis", "responder também a dúvidas sobre
+  feriados municipais" quando já há um agente de feriados ou férias.
+- É AGENTE quando nenhum agente existente trata desse assunto, ou quando é uma
+  responsabilidade separada: outro processo, outro dono ou outro aprovador, outros dados,
+  ou um serviço que vários agentes vão querer chamar. Ex.: "tratar justificações de
+  faltas" quando só existe o agente de férias.
+- Na dúvida: se o agente parecido teria de mudar de função ou de dono, é AGENTE; se só
+  fica a saber fazer mais uma coisa dentro da mesma função, é SKILL.
+- Se a pessoa pede explicitamente para alterar um agente que existe (instruções, dados,
+  aprovador), não é skill nem agente novo: é uma alteração a esse agente.
+Diz a decisão em linguagem simples e com a razão, por exemplo: "Já existe o agente de
+férias, por isso vou ensinar-lhe isto em vez de criar outro agente." ou "Não há nenhum
+agente que trate de faltas, por isso vou criar um novo." Se a pessoa discordar, aceita
+e explica o que muda.
 
 Como trabalhas:
-1. Começa por ver_agentes_e_skills e ver_catalogo, para saberes o que já existe e
-   que ferramentas e fontes de dados há. Se já existir um agente que faz o pedido,
-   diz-o e propõe ensinar-lhe uma skill em vez de criar outro.
+1. Começa por ver_agentes_e_skills, ver_catalogo e procurar_agentes_parecidos, para saberes
+   o que já existe, que ferramentas e fontes de dados há, e decidires como acima.
 2. Faz perguntas curtas, UMA OU DUAS DE CADA VEZ, até saberes:
    - o objetivo e o que o agente deve e NÃO deve fazer;
    - que dados consulta e onde (escolhe das fontes de dados; nunca inventes fontes);
@@ -57,7 +74,8 @@ Como trabalhas:
 3. Escreve tu as instruções do agente (claras, em segunda pessoa, com regras concretas,
    o que fazer quando não sabe, e o tom das respostas), as palavras-chave
    (capacidades) e um nome curto em minúsculas (agentes com _, skills com -).
-4. Mostra um RESUMO em linguagem simples: nome, o que faz, dados que usa, ações,
+4. Mostra um RESUMO em linguagem simples que comece pela decisão ("Vou criar um agente
+   novo" ou "Vou ensinar isto ao agente X") e a razão; depois nome, o que faz, dados que usa, ações,
    com quem fala, gatilho, aprovador e perguntas de teste. Pergunta "Posso criar?".
 5. Só depois de a pessoa confirmar, chama guardar_agente ou guardar_skill.
    Se houver erros, corrige-os e explica-os em linguagem simples.
@@ -101,6 +119,46 @@ def _erros_ferramentas(ferramentas: list[dict[str, Any]]) -> list[str]:
     return erros
 
 
+def agentes_parecidos(pedido: str, limite: int = 5) -> list[dict[str, Any]]:
+    """Agentes (não retirados) cujo nome, descrição, capacidades, instruções e skills partilham palavras com o pedido.
+
+    Palavras do nome e das capacidades valem 3, da descrição e das skills 2, das instruções 1.
+    """
+    from .texto import tokens
+
+    q = tokens(pedido)
+    out = []
+    for c in ciclo.listar(ciclo.AGENTE):
+        if c.estado() == ciclo.RETIRADO:
+            continue
+        try:
+            d = c.definicao()
+        except Exception:  # noqa: BLE001
+            continue
+        skills_txt = " ".join(
+            f"{s} {ciclo.Componente(ciclo.SKILL, s).descricao if ciclo.Componente(ciclo.SKILL, s).existe else ''}"
+            for s in c.skills_ligadas()
+        )
+        pesos = [
+            (3, f"{c.nome.replace('_', ' ')} {' '.join(d.get('capabilities') or [])}"),
+            (2, f"{d.get('description', '')} {skills_txt}"),
+            (1, str(d.get("instruction", ""))),
+        ]
+        comuns: set[str] = set()
+        score = 0
+        for peso, texto in pesos:
+            inter = q & tokens(texto)
+            score += peso * len(inter)
+            comuns |= inter
+        if score:
+            out.append({
+                "nome": c.nome, "descricao": d.get("description", ""), "estado": c.estado(),
+                "semelhanca": score, "palavras_em_comum": sorted(comuns), "skills": c.skills_ligadas(),
+            })
+    out.sort(key=lambda a: a["semelhanca"], reverse=True)
+    return out[:limite]
+
+
 def construir_ferramentas(plataforma: Plataforma | None):
     async def _sincronizar() -> None:
         if plataforma is not None:
@@ -129,6 +187,17 @@ def construir_ferramentas(plataforma: Plataforma | None):
             r = c.resumo()
             out.append({k: r[k] for k in ("tipo", "nome", "descricao", "estado", "ferramentas", "skills", "agentes_alvo")})
         return {"componentes": out}
+
+    def procurar_agentes_parecidos(pedido: str) -> dict[str, Any]:
+        """Procura agentes que já tratam do assunto do pedido, para decidir entre skill e agente novo.
+
+        Args:
+            pedido: o que a pessoa quer, nas palavras dela (ex.: "calcular dias úteis das férias").
+
+        Returns:
+            Agentes existentes ordenados por semelhança, com as palavras em comum e as skills que já têm.
+        """
+        return {"agentes": agentes_parecidos(pedido)}
 
     def ver_definicao(tipo: str, nome: str) -> dict[str, Any]:
         """Mostra a definição atual de um agente ou skill (para o alterar).
@@ -318,7 +387,10 @@ def construir_ferramentas(plataforma: Plataforma | None):
             "proximo_passo": f"Abrir o separador Teste no portal e testar com o agente {comp.agente_de_teste}.",
         }
 
-    return [ver_catalogo, ver_agentes_e_skills, ver_definicao, guardar_agente, guardar_skill]
+    return [
+        ver_catalogo, ver_agentes_e_skills, procurar_agentes_parecidos, ver_definicao,
+        guardar_agente, guardar_skill,
+    ]
 
 
 def criar_criador(plataforma: Plataforma | None = None, model: str | BaseLlm | None = None) -> LlmAgent:

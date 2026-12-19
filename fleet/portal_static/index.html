@@ -74,7 +74,7 @@
   <span class="sub">Agentes e skills da organização</span>
   <span style="flex:1"></span>
   <button onclick="location.hash='#monitor'">Monitorização</button>
-  <button class="prim" onclick="location.hash='#criar'">+ Criar agente ou skill</button>
+  <button class="prim" onclick="location.hash='#criar'">+ Criar</button>
 </header>
 <div class="layout">
   <aside id="lista"></aside>
@@ -159,10 +159,10 @@ function ligarChat(id, url, depois) {
 
 // --- vistas ------------------------------------------------------------------------
 function vistaCriar() {
-  if (!st.conversas.criador) st.conversas.criador = [{ quem: "ele", texto: "Olá! Diga-me que agente quer criar, ou o que quer ensinar a um agente que já existe. Por exemplo: \"um agente que trate de justificações de faltas\" ou \"ensina o agente de férias a calcular dias úteis\"." }];
+  if (!st.conversas.criador) st.conversas.criador = [{ quem: "ele", texto: "Olá! Diga-me o que precisa que passe a ser feito, por exemplo: \"tratar as justificações de faltas que chegam por email\" ou \"calcular os dias úteis de um pedido de férias\". Eu vejo o que já existe e decido se crio um agente novo ou se ensino um agente que já existe." }];
   document.getElementById("principal").innerHTML = `
-    <h2 style="margin-top:0">Criar agente ou skill</h2>
-    <p class="muted">Descreva o que precisa. O assistente faz perguntas, mostra um resumo e, depois de confirmar, cria-o <b>em fase de teste</b>.</p>
+    <h2 style="margin-top:0">Criar</h2>
+    <p class="muted">Descreva o que precisa, por palavras suas. O assistente decide se cria um agente novo ou se ensina um agente que já existe, faz perguntas, mostra um resumo e, depois de confirmar, cria-o <b>em fase de teste</b>.</p>
     <div class="card">${chatHtml("criador", "Escreva aqui…")}</div>`;
   ligarChat("criador", "/api/criador", async r => {
     if (r.ferramentas.some(f => f.nome.startsWith("guardar_") && f.status === "ok")) await carregar();
