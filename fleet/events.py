@@ -34,8 +34,6 @@ from .telemetry import current_trace_id
 logger = logging.getLogger(__name__)
 
 HEADER = ["timestamp", "process_id", "trace_id", "agente", "evento", "detalhe"]
-SHEETS_SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
-DEFAULT_TOKEN = Path.home() / ".config" / "agent-fleet" / "google-token.json"
 
 
 class EventLogger:
@@ -100,22 +98,12 @@ class EventLogger:
 
 def open_worksheet():
     """Abre o separador da Sheet de registo com o token OAuth guardado."""
-    import gspread
-    from google.auth.transport.requests import Request
-    from google.oauth2.credentials import Credentials
+    from .google_workspace import open_spreadsheet
 
     sheet_id = os.environ.get("FLEET_EVENTS_SHEET_ID")
     if not sheet_id:
         raise RuntimeError("FLEET_EVENTS_SHEET_ID não está definido")
-    token_path = Path(os.environ.get("FLEET_GOOGLE_TOKEN", DEFAULT_TOKEN)).expanduser()
-    if not token_path.is_file():
-        raise RuntimeError(
-            f"Token OAuth em falta ({token_path}). Corra: python -m fleet.google_auth"
-        )
-    creds = Credentials.from_authorized_user_file(str(token_path), SHEETS_SCOPES)
-    if not creds.valid and creds.refresh_token:
-        creds.refresh(Request())
-    spreadsheet = gspread.authorize(creds).open_by_key(sheet_id)
+    spreadsheet = open_spreadsheet(sheet_id)
     name = os.environ.get("FLEET_EVENTS_WORKSHEET")
     return spreadsheet.worksheet(name) if name else spreadsheet.sheet1
 
