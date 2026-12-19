@@ -2,7 +2,7 @@
 
 Prova de conceito de uma plataforma onde várias pessoas da organização podem criar **skills** e **agentes** de forma descentralizada, e esses agentes conseguem **coordenar-se entre si**.
 
-> Estado: arquitetura em discussão. Ainda não há código de agentes neste repositório.
+> Estado: templates de agente e de skill, biblioteca comum e registo A2A prontos e testados localmente. Os agentes de RH ainda não foram criados.
 
 ## Arquitetura planeada
 
@@ -43,12 +43,28 @@ Um utilizador adiciona, a partir dos templates, uma **nova skill** e um **novo a
 ## Estrutura do repositório
 
 ```
-agents/     Um diretório por agente (código ADK + Agent Card)
-skills/     Skills reutilizáveis incluídas pelos agentes
-templates/  Templates para criar novos agentes e skills
-registry/   Registo central de Agent Cards (A2A)
-docs/       Decisões de arquitetura e documentação
+fleet/      Biblioteca comum: Agent Card, auto-registo, tracing, process id, registo de eventos, skills
+registry/   Registo central de Agent Cards (A2A), serviço FastAPI
+templates/  Templates para criar novos agentes (agent/) e skills (skill/)
+agents/     Um diretório por agente (agent.yaml + tools.py)
+skills/     Skills partilhadas (SKILL.md + tools.py)
+docs/       Documentação: criar-agente.md, criar-skill.md
+tests/      Testes, incluindo dois agentes a falar por A2A com um modelo falso
 ```
+
+## Começar
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+pytest                                   # 9 testes, sem GCP nem modelo real
+
+uvicorn registry.app:app --port 8000     # registo A2A
+python -m fleet.new agent o_meu_agente   # cria agents/o_meu_agente/
+python agents/o_meu_agente/agent.py      # arranca e regista-se sozinho
+```
+
+Guias: [criar um agente](docs/criar-agente.md) · [criar uma skill](docs/criar-skill.md).
 
 ## Plano por fases
 
