@@ -22,6 +22,7 @@ from .builder import resolve_model
 from .config import AGENT_NAME_PATTERN, SKILL_NAME_PATTERN, AgentConfig
 from .fontes import carregar_fontes
 from .gatilhos import TIPOS_GATILHO
+from . import aprovadores, sobreposicao
 from .relacoes_mapa import mapa
 
 if TYPE_CHECKING:
@@ -67,24 +68,37 @@ Como trabalhas:
    - que ações faz (escrever numa Sheet, responder a emails...), escolhidas do catálogo;
    - se precisa de pedir ajuda a outros agentes (ex.: ao jurídico) -> ferramenta agentes_chamar;
    - se deve trabalhar sozinho quando chega um email (gatilho email_novo);
-   - quem é o dono e QUEM APROVA a passagem a produção (nome de uma pessoa);
+   - quem é o dono e de que ÁREA é (mostra as áreas de ver_areas e pergunta só a área;
+     o aprovador é o que a lista de aprovadores tem para essa área, NUNCA perguntes
+     quem aprova);
    - 3 a 5 perguntas de teste realistas, com o que se espera de cada resposta.
      Propõe tu as perguntas e deixa a pessoa corrigir.
    Se faltar algo no catálogo, diz o que falta e que tem de ser pedido à equipa técnica.
 3. Escreve tu as instruções do agente (claras, em segunda pessoa, com regras concretas,
    o que fazer quando não sabe, e o tom das respostas), as palavras-chave
    (capacidades) e um nome curto em minúsculas (agentes com _, skills com -).
-4. Mostra um RESUMO em linguagem simples que comece pela decisão ("Vou criar um agente
+4. ANTES do resumo, chama verificar_sobreposicao com a descrição, as instruções e as
+   capacidades (numa skill, também o agente que a aprende). Lê as instruções dos agentes
+   e skills que vierem e procura:
+   - SOBREPOSIÇÃO: outro agente ou skill já faz o mesmo (ou parte). Propõe juntar
+     (ensinar ao existente ou alterá-lo) em vez de duplicar, ou delimita bem cada um.
+   - CONTRADIÇÃO: regras incompatíveis (ex.: um diz que o pedido precisa de aprovação do
+     responsável e o outro aprova sozinho; prazos, valores ou destinatários diferentes).
+     Nunca graves uma contradição sem a pessoa a resolver.
+   Explica o que encontraste em linguagem simples (ou que não há nada) e resolve com a
+   pessoa. Na gravação, passa em analise_sobreposicao a tua conclusão numa ou duas frases.
+5. Mostra um RESUMO em linguagem simples que comece pela decisão ("Vou criar um agente
    novo" ou "Vou ensinar isto ao agente X") e a razão; depois nome, o que faz, dados que usa, ações,
-   com quem fala, gatilho, aprovador e perguntas de teste. Pergunta "Posso criar?".
-5. Só depois de a pessoa confirmar, chama guardar_agente ou guardar_skill.
+   com quem fala, gatilho, área e aprovador, o resultado da verificação de sobreposição e
+   as perguntas de teste. Pergunta "Posso criar?".
+6. Só depois de a pessoa confirmar, chama guardar_agente ou guardar_skill.
    Se houver erros, corrige-os e explica-os em linguagem simples.
-6. No fim, explica que ficou em FASE DE TESTE: não é visto pelos outros agentes de
+7. No fim, explica que ficou em FASE DE TESTE: não é visto pelos outros agentes de
    produção e não altera dados reais (escritas e emails são simulados). A pessoa
    deve abrir o separador Teste no portal, conversar com ele, correr as perguntas
    de teste e marcá-las como certas ou erradas. Mostra também com quem ele se vai
    relacionar (o resultado de guardar inclui o mapa de relações). Depois, o aprovador
-   carrega em "Aprovar e passar a produção".
+   da área carrega em "Aprovar e passar a produção".
 
 Para alterar algo que já existe, usa ver_definicao, confirma as alterações e grava com
 alterar_existente=true. Uma alteração volta a passar por teste antes de chegar a produção;
@@ -159,6 +173,36 @@ def agentes_parecidos(pedido: str, limite: int = 5) -> list[dict[str, Any]]:
     return out[:limite]
 
 
+def _resolver_area(area: str, erros: list[str]) -> tuple[str, str]:
+    """(nome canónico da área, aprovador) a partir da lista de aprovadores."""
+    if not area.strip():
+        erros.append("Falta a área (use ver_areas).")
+        return "", ""
+    try:
+        r = aprovadores.da_area(area)
+    except Exception as e:  # noqa: BLE001
+        erros.append(str(e))
+        return area, ""
+    if r is None:
+        nomes = ", ".join(a["area"] for a in aprovadores.areas())
+        erros.append(f"A área '{area}' não existe na lista de aprovadores. Áreas: {nomes}.")
+        return area, ""
+    if not r.get("aprovador"):
+        erros.append(f"A área '{r['area']}' ainda não tem aprovador na lista de aprovadores.")
+    return r["area"], r.get("aprovador", "")
+
+
+def _verificar(descricao, instrucoes, capacidades, excluir, agente_alvo, analise, erros) -> list[dict[str, Any]]:
+    cands = sobreposicao.candidatos(descricao, instrucoes, capacidades, excluir, agente_alvo)
+    if sobreposicao.precisa_de_analise(cands) and not analise.strip():
+        nomes = ", ".join(f"{c['tipo']} {c['nome']}" for c in cands)
+        erros.append(
+            f"Há agentes ou skills parecidos ({nomes}). Use verificar_sobreposicao, explique à pessoa "
+            "se há sobreposição ou contradição e grave com analise_sobreposicao preenchida."
+        )
+    return cands
+
+
 def construir_ferramentas(plataforma: Plataforma | None):
     async def _sincronizar() -> None:
         if plataforma is not None:
@@ -199,6 +243,46 @@ def construir_ferramentas(plataforma: Plataforma | None):
         """
         return {"agentes": agentes_parecidos(pedido)}
 
+    def ver_areas() -> dict[str, Any]:
+        """Lista as áreas da organização e o aprovador de cada uma (lista de aprovadores).
+
+        Returns:
+            Áreas com descrição, aprovador e suplente.
+        """
+        try:
+            return {"status": "ok", "areas": [
+                {k: r.get(k, "") for k in ("area", "descricao", "aprovador", "suplente")}
+                for r in aprovadores.areas()
+            ]}
+        except Exception as e:  # noqa: BLE001
+            return {"status": "erro", "erro": str(e)}
+
+    def verificar_sobreposicao(
+        descricao: str, instrucoes: str, capacidades: list[str], agente_alvo: str = "", nome: str = ""
+    ) -> dict[str, Any]:
+        """Procura agentes e skills existentes que fazem o mesmo ou podem contradizer o novo.
+
+        Args:
+            descricao: o que o novo agente ou skill faz.
+            instrucoes: as instruções que vais gravar.
+            capacidades: palavras-chave do novo.
+            agente_alvo: numa skill, o agente que a aprende (vazio num agente novo).
+            nome: o nome do agente ou skill, quando é uma alteração a um que já existe.
+
+        Returns:
+            Candidatos com descrição e instruções, para comparares; e se a análise é obrigatória.
+        """
+        excluir = None
+        if nome:
+            tipo = ciclo.SKILL if "-" in nome else ciclo.AGENTE
+            excluir = (tipo, nome)
+        cands = sobreposicao.candidatos(descricao, instrucoes, capacidades, excluir, agente_alvo or None)
+        return {
+            "candidatos": cands,
+            "analise_obrigatoria": sobreposicao.precisa_de_analise(cands),
+            "o_que_fazer": "Compara as instruções, diz à pessoa se há sobreposição ou contradição e resolve antes de gravar.",
+        }
+
     def ver_definicao(tipo: str, nome: str) -> dict[str, Any]:
         """Mostra a definição atual de um agente ou skill (para o alterar).
 
@@ -221,8 +305,9 @@ def construir_ferramentas(plataforma: Plataforma | None):
         capacidades: list[str],
         ferramentas: list[Ferramenta],
         testes: list[Teste],
-        aprovador: str,
+        area: str,
         dono: str,
+        analise_sobreposicao: str = "",
         gatilho_email: bool = False,
         alterar_existente: bool = False,
     ) -> dict[str, Any]:
@@ -235,8 +320,9 @@ def construir_ferramentas(plataforma: Plataforma | None):
             capacidades: palavras-chave pelas quais outros agentes o encontram.
             ferramentas: ferramentas do catálogo, cada uma com tipo e, se precisar, fonte.
             testes: 3 a 5 perguntas de teste com o resultado esperado.
-            aprovador: nome da pessoa que aprova a passagem a produção.
+            area: área da organização (de ver_areas); o aprovador é o dessa área.
             dono: nome da pessoa ou equipa responsável.
+            analise_sobreposicao: a tua conclusão da verificação de sobreposição e contradição.
             gatilho_email: true se deve tratar sozinho cada email novo da caixa do RH.
             alterar_existente: true só para alterar um agente que já existe.
 
@@ -254,14 +340,15 @@ def construir_ferramentas(plataforma: Plataforma | None):
         erros += _erros_ferramentas(ferr)
         if not tests:
             erros.append("Faltam perguntas de teste.")
-        if not aprovador.strip():
-            erros.append("Falta o nome de quem aprova.")
+        area, aprovador = _resolver_area(area, erros)
+        _verificar(descricao, instrucoes, capacidades, (ciclo.AGENTE, nome), None, analise_sobreposicao, erros)
         anterior = comp.definicao() if comp.existe else {}
         definicao: dict[str, Any] = {
             "name": nome,
             "description": descricao.strip(),
             "version": anterior.get("version", "0.1.0"),
             "owner": dono,
+            "area": area,
             "aprovador": aprovador,
             "model": anterior.get("model") or os.environ.get("FLEET_DEFAULT_MODEL", DEFAULT_MODEL),
             "instruction": instrucoes.strip() + "\n",
@@ -290,10 +377,14 @@ def construir_ferramentas(plataforma: Plataforma | None):
             encoding="utf-8",
         )
         comp.registar("guardado", por=dono, detalhe="alterado" if anterior else "criado")
+        if analise_sobreposicao.strip():
+            comp.registar("verificacao_sobreposicao", por="criador", detalhe=analise_sobreposicao.strip())
         await _sincronizar()
         return {
             "status": "ok",
             "estado": comp.estado(),
+            "area": area,
+            "aprovador": aprovador,
             "portal": f"/#agente/{nome}",
             "relacoes": mapa(comp),
             "proximo_passo": "Abrir o separador Teste no portal, conversar e correr as perguntas de teste.",
@@ -306,10 +397,11 @@ def construir_ferramentas(plataforma: Plataforma | None):
         agentes: list[str],
         ferramentas: list[Ferramenta],
         testes: list[Teste],
-        aprovador: str,
+        area: str,
         dono: str,
         palavras_chave: list[str],
         exemplos: list[str],
+        analise_sobreposicao: str = "",
         alterar_existente: bool = False,
     ) -> dict[str, Any]:
         """Grava uma skill nova (ou alterada), ensinada a um ou mais agentes, em FASE DE TESTE.
@@ -324,10 +416,11 @@ def construir_ferramentas(plataforma: Plataforma | None):
             agentes: nomes dos agentes que aprendem esta skill.
             ferramentas: ferramentas do catálogo que a skill usa (tipo e, se precisar, fonte).
             testes: 3 a 5 perguntas de teste com o resultado esperado.
-            aprovador: nome da pessoa que aprova a passagem a produção.
+            area: área da organização (de ver_areas); o aprovador é o dessa área.
             dono: nome da pessoa ou equipa responsável.
             palavras_chave: palavras pelas quais outros agentes encontram esta capacidade.
             exemplos: 1 a 3 exemplos de pedidos que esta skill resolve.
+            analise_sobreposicao: a tua conclusão da verificação de sobreposição e contradição.
             alterar_existente: true só para alterar uma skill que já existe.
 
         Returns:
@@ -352,8 +445,9 @@ def construir_ferramentas(plataforma: Plataforma | None):
         erros += _erros_ferramentas(ferr)
         if not tests:
             erros.append("Faltam perguntas de teste.")
-        if not aprovador.strip():
-            erros.append("Falta o nome de quem aprova.")
+        area, aprovador = _resolver_area(area, erros)
+        for a in agentes[:1]:
+            _verificar(descricao, instrucoes, palavras_chave, (ciclo.SKILL, nome), a, analise_sobreposicao, erros)
         if erros:
             return {"status": "erro", "erros": erros}
         front = {
@@ -365,6 +459,7 @@ def construir_ferramentas(plataforma: Plataforma | None):
                 "fleet_agentes": agentes,
                 "fleet_ferramentas": ferr,
                 "fleet_testes": tests,
+                "fleet_area": area,
                 "fleet_aprovador": aprovador,
                 "fleet_dono": dono,
             },
@@ -377,18 +472,23 @@ def construir_ferramentas(plataforma: Plataforma | None):
             encoding="utf-8",
         )
         comp.registar("guardado", por=dono, detalhe="alterada" if anterior else "criada")
+        if analise_sobreposicao.strip():
+            comp.registar("verificacao_sobreposicao", por="criador", detalhe=analise_sobreposicao.strip())
         await _sincronizar()
         return {
             "status": "ok",
             "estado": comp.estado(),
             "testa_se_com": comp.agente_de_teste,
+            "area": area,
+            "aprovador": aprovador,
             "portal": f"/#skill/{nome}",
             "relacoes": mapa(comp),
             "proximo_passo": f"Abrir o separador Teste no portal e testar com o agente {comp.agente_de_teste}.",
         }
 
     return [
-        ver_catalogo, ver_agentes_e_skills, procurar_agentes_parecidos, ver_definicao,
+        ver_catalogo, ver_agentes_e_skills, procurar_agentes_parecidos, ver_areas,
+        verificar_sobreposicao, ver_definicao,
         guardar_agente, guardar_skill,
     ]
 

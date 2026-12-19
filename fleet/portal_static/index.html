@@ -177,7 +177,7 @@ async function vistaComponente(tipo, nome) {
   const p = document.getElementById("principal");
   p.innerHTML = `
     <div style="display:flex;align-items:center;gap:10px"><h2 style="margin:0">${esc(c.nome)}</h2>${badge(c.estado)}
-      <span class="muted">${tipo === "skill" ? "skill" : "agente"}${c.dono ? " · dono: " + esc(c.dono) : ""}${c.aprovador ? " · aprova: " + esc(c.aprovador) : ""}</span></div>
+      <span class="muted">${tipo === "skill" ? "skill" : "agente"}${c.dono ? " · dono: " + esc(c.dono) : ""}${c.area ? " · área: " + esc(c.area) : ""}${c.aprovador ? " · aprova: " + esc(c.aprovador) : ""}</span></div>
     <p class="muted" style="margin:6px 0 0">${esc(c.descricao)}</p>
     ${c.erro ? `<p class="erro">${esc(c.erro)}</p>` : ""}
     <div class="tabs">${tabs.map(([k, t]) => `<button class="tab ${st.separador === k ? "ativo" : ""}" data-k="${k}">${t}</button>`).join("")}</div>
@@ -248,7 +248,7 @@ async function vistaComponente(tipo, nome) {
       ${c.estado === "producao" ? `<p>Aprovado por <b>${esc(c.aprovado_por)}</b> em ${esc(c.aprovado_em)}. Está em produção.</p>` : ""}
       ${motivos.length ? `<p><b>Ainda não pode passar a produção:</b></p><ul class="motivos">${motivos.map(m => `<li>${esc(m)}</li>`).join("")}</ul>`
         : `<p>Todos os testes estão certos. ${esc(c.aprovador || "O aprovador")} pode aprovar.</p>`}
-      <p class="muted">Aprovador definido: <b>${esc(c.aprovador || "(qualquer pessoa)")}</b>. Ao aprovar, ${tipo === "skill" ? `a skill passa para a cópia de produção de ${esc((c.agentes_alvo || []).join(", ") || alvo)}` : "o agente passa a ser encontrado pelos agentes de produção, e as ações deixam de ser simuladas"}.</p>
+      <p class="muted">${c.area ? `Área: <b>${esc(c.area)}</b>. O aprovador é o que a lista de aprovadores tem para esta área: ` : "Aprovador definido: "}<b>${esc(c.aprovador || "(qualquer pessoa)")}</b>. Ao aprovar, ${tipo === "skill" ? `a skill passa para a cópia de produção de ${esc((c.agentes_alvo || []).join(", ") || alvo)}` : "o agente passa a ser encontrado pelos agentes de produção, e as ações deixam de ser simuladas"}.</p>
       <div style="display:flex;gap:8px;max-width:520px"><input id="nome" placeholder="O seu nome" value="${esc(st.nome)}">
         <button class="prim" id="aprovar" ${motivos.length ? "disabled" : ""}>Aprovar e passar a produção</button></div>
       ${["producao", "producao_com_alteracoes"].includes(c.estado) ? `<p style="margin-top:20px"><button class="nok" id="retirar">Retirar de produção</button></p>` : ""}
