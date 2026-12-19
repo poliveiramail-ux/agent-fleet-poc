@@ -106,6 +106,26 @@ Alterar um agente em produção não o tira de produção: a versão aprovada co
 funcionar e a nova corre ao lado, em teste, até ser aprovada. **Retirar de produção**
 pára-o.
 
+## Monitorização: o que aconteceu a cada pedido
+
+No portal, o botão **Monitorização** mostra o que está no registo de eventos (o CSV
+local ou a Sheet Registo-Processos, conforme `FLEET_EVENTS_BACKEND`):
+
+- **Pedidos recebidos por agente**: um gráfico de barras e uma tabela com os pedidos
+  recebidos, quantos vieram de outros agentes, as chamadas a outros agentes, as
+  ferramentas usadas, as ações simuladas e os erros. Pode filtrar-se por Produção ou Teste.
+- **Pedidos**: a lista dos pedidos, com a entrada (portal, teste, caixa de email ou
+  outro agente), os agentes envolvidos e o estado. Ao clicar num pedido, aparece o
+  **percurso do pedido**: um diagrama com uma coluna para a entrada, uma para cada agente
+  e uma para a saída, com o pedido, as chamadas entre agentes e as respostas, cada
+  ferramenta usada (a laranja se foi simulada, a vermelho se deu erro) e a resposta
+  final. Por baixo aparecem todos os eventos, e no topo o trace id, para procurar o
+  mesmo pedido no Cloud Trace.
+
+Cada pedido que entra pelo portal ou pelo email é um processo novo (um process id).
+Quando um agente chama outro, o process id segue com o pedido, por isso o percurso
+junta todos os agentes.
+
 ## Onde fica cada coisa
 
 ```

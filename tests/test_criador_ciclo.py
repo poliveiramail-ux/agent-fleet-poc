@@ -215,6 +215,20 @@ async def test_percurso_completo_criar_testar_aprovar(home):
             assert set(plat.instancias) == {("justificacao_faltas", "producao"), ("justificacao_faltas", "teste")}
             assert all(t["ok"] is None for t in comp.resultados())  # testes voltam a zero
 
+            # 7b. Monitorização: chamadas por agente e percurso de um pedido.
+            for inst in plat.instancias.values():
+                inst.fleet_agent.events.flush()
+            mon = (await portal.get("/api/monitor")).json()
+            faltas = {(a["agente"], a["stage"]): a for a in mon["agentes"]}
+            assert faltas[("justificacao_faltas", "teste")]["simuladas"] >= 1
+            assert faltas[("justificacao_faltas", "producao")]["pedidos"] >= 1
+            sandbox_proc = next(p for p in mon["processos"] if p["entrada"] == "portal (teste)")
+            perc = (await portal.get(f"/api/monitor/{sandbox_proc['process_id']}")).json()
+            tipos = [x["tipo"] for x in perc["passos"]]
+            assert tipos[0] == "pedido" and tipos[-1] == "resposta" and "ferramenta" in tipos
+            assert perc["passos"][-1]["texto"] == "Feito (simulado)."
+            assert (await portal.get("/api/monitor/proc-nao-existe")).status_code == 404
+
             # 8. Retirar.
             await portal.post("/api/retirar/agente/justificacao_faltas", json={"por": "Pedro", "motivo": "fim"})
             assert comp.estado() == ciclo.RETIRADO and plat.instancias == {}
@@ -323,3 +337,44 @@ def test_fluxo_entradas_consultas_e_saidas(home):
 
     s = fluxo(ciclo.Componente(ciclo.SKILL, "dias-uteis"))
     assert [x["agente"]["nome"] for x in s] == ["faltas"] and s[0]["skills"][0]["destaque"]
+
+
+def test_monitor_percurso_entre_agentes():
+    from fleet import monitor
+
+    def ev(t, ag, e, d, pid="proc-1"):
+        return {"timestamp": f"2026-12-19T10:00:0{t}.000+00:00", "process_id": pid, "trace_id": "t",
+                "agente": ag, "evento": e, "detalhe": d}
+
+    eventos = [
+        ev(0, "rececionista", "pedido_recebido", "via caixa de email: Posso faltar dia 3?"),
+        ev(1, "rececionista", "chamada_agente", "faltas: Posso faltar dia 3?"),
+        ev(2, "faltas", "pedido_recebido", "via agente rececionista: Posso faltar dia 3?"),
+        ev(3, "faltas", "ferramenta", "ler_ferias [ok] separador=Saldos"),
+        ev(4, "faltas", "resposta_enviada", "Pode."),
+        ev(5, "rececionista", "resposta_agente", "faltas: Pode."),
+        ev(6, "rececionista", "ferramenta", "responder_email [ok] email_id=1"),
+        ev(7, "rececionista", "resposta_enviada", "Respondi."),
+        ev(8, "faltas@teste", "pedido_recebido", "via portal (teste): ola", pid="proc-2"),
+    ]
+    r = monitor.resumo(eventos)
+    por = {(a["agente"], a["stage"]): a for a in r["agentes"]}
+    assert por[("faltas", "producao")]["pedidos"] == 1
+    assert por[("faltas", "producao")]["de_outros_agentes"] == 1
+    assert por[("rececionista", "producao")]["chamadas_a_outros"] == 1
+    assert por[("faltas", "teste")]["pedidos"] == 1
+    p1 = next(p for p in r["processos"] if p["process_id"] == "proc-1")
+    assert p1["entrada"] == "caixa de email" and p1["agentes"] == ["rececionista", "faltas"]
+    assert p1["estado"] == "respondido" and p1["duracao_s"] == 7.0
+    assert monitor.resumo(eventos, "teste")["total_processos"] == 1
+
+    perc = monitor.percurso(eventos, "proc-1")
+    assert perc["raias"] == ["entrada", "rececionista", "faltas", "saida"]
+    assert [(x["de"], x["para"], x["tipo"]) for x in perc["passos"]] == [
+        ("entrada", "rececionista", "pedido"),
+        ("rececionista", "faltas", "chamada"),
+        ("faltas", "faltas", "ferramenta"),
+        ("faltas", "rececionista", "resposta_agente"),
+        ("rececionista", "rececionista", "ferramenta"),
+        ("rececionista", "saida", "resposta"),
+    ]
