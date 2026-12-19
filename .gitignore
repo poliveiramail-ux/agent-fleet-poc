@@ -3,3 +3,9 @@
 service-account*.json
 __pycache__/
 .venv/
+*.egg-info/
+.pytest_cache/
+process-events.csv
+client_secret*.json
+*token*.json
+registry/data/

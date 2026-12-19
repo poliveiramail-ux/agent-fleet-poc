@@ -1,0 +1,49 @@
+# Configuração do agente. Copie esta pasta com:
+#   python -m fleet.new agent <nome_do_agente>
+# e ajuste os campos abaixo.
+
+# Identificador único na organização: minúsculas, dígitos e _ (igual ao nome da pasta).
+name: agente_exemplo
+
+# O que o agente faz. Os outros agentes leem isto para decidir se o chamam,
+# por isso seja concreto.
+description: Agente de exemplo que diz a hora atual e responde a perguntas simples.
+
+version: 0.1.0
+owner: equipa-exemplo
+
+# Modelo, via Gemini Enterprise Agent Platform (ex-Vertex AI):
+#   gemini-3.5-flash     Gemini (omissão)
+#   claude-sonnet-5-5    Claude, pelo Model Garden (confirme o id exato do modelo
+#                        no Model Garden e se está ativo no projeto Agentes-POC)
+model: gemini-3.5-flash
+
+# Instruções de sistema do agente.
+instruction: |
+  És um agente de exemplo da plataforma Agent Fleet. Responde em português de
+  Portugal, de forma curta. Usa a ferramenta hora_atual quando te perguntarem
+  as horas.
+
+# Palavras-chave pelas quais outros agentes o encontram no registo A2A.
+capabilities:
+  - exemplo
+  - hora
+
+# Skills a incluir: nomes de pastas em skills/ (na raiz do repositório ou
+# dentro da pasta deste agente). Exemplo:
+#   skills:
+#     - consultar-calendario
+skills: []
+
+# Ferramentas próprias do agente, no formato ficheiro.py:funcao.
+tools:
+  - tools.py:hora_atual
+
+# true: o agente pode procurar e chamar outros agentes (find_agents, call_agent).
+can_call_agents: true
+
+server:
+  host: localhost
+  port: 8001
+  # URL público, se for diferente de http://host:port/ (ex.: no Agent Runtime).
+  # public_url: https://...
