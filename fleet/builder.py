@@ -18,7 +18,7 @@ from .a2a_tools import make_a2a_tools
 from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
 from .events import get_event_logger
-from .process import ensure_process_id
+from .process import caller_from_a2a_metadata, ensure_process_id
 from .skills import LoadedSkill, load_local_tools, load_skill
 from .telemetry import instrument_app, setup_tracing
 
@@ -33,6 +33,13 @@ Se nenhum agente servir, diga-o claramente em vez de inventar uma resposta.
 
 
 ANTHROPIC_PREFIX = "anthropic/"
+LAST_ANSWER_KEY = "temp:fleet_ultima_resposta"
+CANAIS = {"portal": "portal", "sandbox": "portal (teste)", "testes": "perguntas de teste", "gatilho": "caixa de email"}
+
+
+def canal_de(user_id: str) -> str:
+    """Por onde entrou o pedido, a partir do user_id da sessão ADK."""
+    return CANAIS.get(user_id or "", user_id or "desconhecido")
 
 
 def resolve_model(model: str | BaseLlm) -> str | BaseLlm:
@@ -117,19 +124,41 @@ class FleetAgent:
             tools=tools,
             before_agent_callback=self._before_agent,
             after_agent_callback=self._after_agent,
+            after_model_callback=self._after_model,
+            after_tool_callback=self._after_tool,
         )
 
     def _before_agent(self, callback_context):
         ensure_process_id(callback_context)
+        callback_context.state[LAST_ANSWER_KEY] = ""
         text = ""
         content = callback_context.user_content
         if content and content.parts:
             text = " ".join(p.text for p in content.parts if p.text)
-        self.events.log("pedido_recebido", text, tool_context=callback_context)
+        caller = caller_from_a2a_metadata(callback_context.run_config)
+        canal = f"agente {caller}" if caller else canal_de(getattr(callback_context, "user_id", ""))
+        self.events.log("pedido_recebido", f"via {canal}: {text}", tool_context=callback_context)
+        return None
+
+    def _after_model(self, callback_context, llm_response):
+        """Guarda o último texto do modelo, para registar a resposta enviada."""
+        content = getattr(llm_response, "content", None)
+        if content and content.parts:
+            text = " ".join(p.text for p in content.parts if p.text and not getattr(p, "thought", False))
+            if text.strip():
+                callback_context.state[LAST_ANSWER_KEY] = text.strip()
+        return None
+
+    def _after_tool(self, tool, args, tool_context, tool_response):
+        """Regista cada ferramenta usada e o resultado (ok, erro, simulado)."""
+        status = tool_response.get("status", "ok") if isinstance(tool_response, dict) else "ok"
+        resumo = ", ".join(f"{k}={str(v)[:60]}" for k, v in (args or {}).items())
+        self.events.log("ferramenta", f"{tool.name} [{status}] {resumo}", tool_context=tool_context)
         return None
 
     def _after_agent(self, callback_context):
-        self.events.log("resposta_enviada", tool_context=callback_context)
+        resposta = callback_context.state.get(LAST_ANSWER_KEY, "")
+        self.events.log("resposta_enviada", resposta, tool_context=callback_context)
         return None
 
     # --- Agent Card e app A2A ------------------------------------------------

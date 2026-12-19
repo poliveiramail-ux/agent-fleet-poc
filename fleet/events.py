@@ -55,7 +55,7 @@ class EventLogger:
         if self.backend == "none":
             return
         row = [
-            datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
             process_id or current_process_id(tool_context) or "",
             current_trace_id(),
             self.agent_name,

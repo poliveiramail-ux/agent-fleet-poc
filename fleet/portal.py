@@ -16,7 +16,7 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from pydantic import BaseModel
 
-from . import catalogo, ciclo
+from . import catalogo, ciclo, monitor
 from .catalogo import STAGE_PRODUCAO, STAGE_TESTE
 from .criador import criar_criador
 from .fontes import carregar_fontes
@@ -168,5 +168,24 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
         comp.retirar(d.por, d.motivo)
         await plataforma.sincronizar()
         return resumo(comp)
+
+    @app.get("/api/monitor")
+    def monitorizacao(stage: str | None = None) -> dict[str, Any]:
+        try:
+            eventos = monitor.ler_eventos()
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(503, f"Não foi possível ler o registo de eventos: {e}") from e
+        return monitor.resumo(eventos, stage or None)
+
+    @app.get("/api/monitor/{process_id}")
+    def percurso(process_id: str) -> dict[str, Any]:
+        try:
+            eventos = monitor.ler_eventos(force=True)
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(503, f"Não foi possível ler o registo de eventos: {e}") from e
+        r = monitor.percurso(eventos, process_id)
+        if not r["eventos"]:
+            raise HTTPException(404, f"Não há eventos do processo {process_id}")
+        return r
 
     return app

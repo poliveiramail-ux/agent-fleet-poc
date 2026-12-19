@@ -34,21 +34,28 @@ def process_id_from_a2a_metadata(run_config: Any) -> str | None:
     return str(value) if value else None
 
 
-def ensure_process_id(callback_context: Any) -> None:
-    """before_agent_callback: garante que a sessão tem um process id.
+def ensure_process_id(callback_context: Any) -> str:
+    """before_agent_callback: dá um process id a cada pedido.
 
-    Ordem: o que já está na sessão > o que veio por A2A > um novo.
+    Se o pedido veio de outro agente (A2A), continua o process id dele; senão
+    (portal, email, utilizador), cada pedido é um processo novo. Fica no estado
+    da sessão para as ferramentas e as chamadas A2A o usarem.
     """
     state = callback_context.state
-    pid = state.get(PROCESS_ID_KEY) or process_id_from_a2a_metadata(
-        callback_context.run_config
-    )
-    if not pid:
-        pid = new_process_id()
+    pid = process_id_from_a2a_metadata(callback_context.run_config) or new_process_id()
     if state.get(PROCESS_ID_KEY) != pid:
         state[PROCESS_ID_KEY] = pid
     trace.get_current_span().set_attribute(PROCESS_ID_ATTRIBUTE, pid)
-    return None
+    return pid
+
+
+def caller_from_a2a_metadata(run_config: Any) -> str | None:
+    """Nome do agente que fez o pedido por A2A (metadado "caller"), se houver."""
+    if run_config is None:
+        return None
+    custom = getattr(run_config, "custom_metadata", None) or {}
+    value = (custom.get("a2a_metadata") or {}).get("caller")
+    return str(value) if value else None
 
 
 def current_process_id(tool_context: Any) -> str | None:

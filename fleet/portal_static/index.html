@@ -27,6 +27,8 @@
   .b-producao { color: var(--prod); background: var(--prod-bg); }
   .b-producao_com_alteracoes { color: var(--alt); background: var(--alt-bg); }
   .b-retirado { color: var(--ret); background: var(--ret-bg); }
+  .b-erro { color: var(--erro); background: #fdecec; }
+  tr.linha-proc:hover { background: var(--bg); }
   main { overflow-y: auto; padding: 20px 28px; }
   button { font: inherit; border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
   button { white-space: nowrap; }
@@ -71,6 +73,7 @@
   <h1>Agent Fleet</h1>
   <span class="sub">Agentes e skills da organização</span>
   <span style="flex:1"></span>
+  <button onclick="location.hash='#monitor'">Monitorização</button>
   <button class="prim" onclick="location.hash='#criar'">+ Criar agente ou skill</button>
 </header>
 <div class="layout">
@@ -278,6 +281,116 @@ async function vistaComponente(tipo, nome) {
 
 function alertar(e) { alert(e.message); }
 
+// --- monitorização ----------------------------------------------------------------
+const ESTADO_PROC = { respondido: "b-producao", erro: "b-erro", "em curso": "b-teste" };
+const fmtHora = t => { const d = new Date(t); return isNaN(d) ? t : d.toLocaleString("pt-PT", { dateStyle: "short", timeStyle: "medium" }); };
+
+async function vistaMonitor() {
+  st.filtroStage ??= "";
+  const p = document.getElementById("principal");
+  p.innerHTML = `<h2 style="margin-top:0">Monitorização</h2><p class="muted">A carregar o registo de eventos…</p>`;
+  let r;
+  try { r = await api("/api/monitor" + (st.filtroStage ? "?stage=" + st.filtroStage : "")); }
+  catch (e) { p.innerHTML = `<h2 style="margin-top:0">Monitorização</h2><p class="erro">${esc(e.message)}</p>`; return; }
+  const filtros = [["", "Tudo"], ["producao", "Produção"], ["teste", "Teste"]];
+  const rotAg = a => a.agente + (a.stage === "teste" ? " (teste)" : "");
+  p.innerHTML = `
+    <div style="display:flex;align-items:center;gap:12px"><h2 style="margin:0">Monitorização</h2>
+      <div style="display:flex;gap:4px">${filtros.map(([k, t]) => `<button class="${st.filtroStage === k ? "prim" : ""}" data-f="${k}">${t}</button>`).join("")}</div>
+      <span style="flex:1"></span><button id="atualizar">Atualizar</button></div>
+    <p class="muted">Lido do registo de eventos dos agentes. ${r.total_processos} pedidos registados.</p>
+    <div class="card"><h3 style="margin-top:0">Pedidos recebidos por agente</h3>
+      ${r.agentes.length ? `<div id="barras"></div>` : `<p class="muted">Ainda não há eventos.</p>`}
+      <table style="margin-top:12px"><thead><tr><th>Agente</th><th>Pedidos recebidos</th><th>dos quais de outros agentes</th><th>Chamadas a outros agentes</th><th>Ferramentas usadas</th><th>Ações simuladas</th><th>Erros</th><th>Último</th></tr></thead><tbody>
+      ${r.agentes.map(a => `<tr><td><a href="#agente/${esc(a.agente)}">${esc(rotAg(a))}</a></td><td>${a.pedidos}</td><td>${a.de_outros_agentes}</td><td>${a.chamadas_a_outros}</td><td>${a.ferramentas}</td><td>${a.simuladas}</td><td class="${a.erros ? "erro" : ""}">${a.erros}</td><td class="muted">${esc(fmtHora(a.ultimo))}</td></tr>`).join("")}
+      </tbody></table></div>
+    <div class="card"><h3 style="margin-top:0">Pedidos</h3><p class="muted" style="margin-top:0">Clique num pedido para ver o percurso.</p>
+      <table><thead><tr><th>Quando</th><th>Entrada</th><th>Agente</th><th>Pedido</th><th>Agentes envolvidos</th><th>Passos</th><th>Estado</th></tr></thead><tbody>
+      ${r.processos.map(x => `<tr class="linha-proc" data-pid="${esc(x.process_id)}" style="cursor:pointer">
+        <td class="muted" style="white-space:nowrap">${esc(fmtHora(x.inicio))}</td><td>${esc(x.entrada)}</td>
+        <td>${esc(x.agente)}${x.stage === "teste" ? ' <span class="badge b-teste">teste</span>' : ""}</td>
+        <td>${esc(x.pergunta)}</td><td>${esc(x.agentes.join(" → "))}</td><td>${x.passos}</td>
+        <td><span class="badge ${ESTADO_PROC[x.estado] || ""}">${esc(x.estado)}</span></td></tr>`).join("") || `<tr><td colspan="7" class="muted">Ainda não há pedidos.</td></tr>`}
+      </tbody></table></div>`;
+  p.querySelectorAll("[data-f]").forEach(b => b.onclick = () => { st.filtroStage = b.dataset.f; vistaMonitor(); });
+  document.getElementById("atualizar").onclick = vistaMonitor;
+  p.querySelectorAll(".linha-proc").forEach(tr => tr.onclick = () => location.hash = "#processo/" + tr.dataset.pid);
+  if (r.agentes.length) desenharBarras(document.getElementById("barras"), r.agentes.map(a => ({ rotulo: rotAg(a), valor: a.pedidos, extra: a })));
+}
+
+function desenharBarras(el, dados) {
+  // Uma série: uma cor, sem legenda; rótulo do valor na ponta de cada barra.
+  const W = 760, LBL = 200, BH = 18, GAP = 10, max = Math.max(1, ...dados.map(d => d.valor));
+  const H = dados.length * (BH + GAP) + 24, plotW = W - LBL - 60;
+  const passo = max <= 5 ? 1 : Math.ceil(max / 5);
+  let grade = "";
+  for (let v = 0; v <= max; v += passo) {
+    const x = LBL + (v / max) * plotW;
+    grade += `<line x1="${x}" y1="0" x2="${x}" y2="${H - 20}" stroke="#eef0f3"/><text x="${x}" y="${H - 6}" text-anchor="middle" font-size="11" fill="#67707b">${v}</text>`;
+  }
+  const barras = dados.map((d, i) => {
+    const y = i * (BH + GAP) + 4, w = Math.max(2, (d.valor / max) * plotW);
+    const dica = `${d.rotulo}: ${d.valor} pedidos (${d.extra.de_outros_agentes} de outros agentes), ${d.extra.chamadas_a_outros} chamadas a outros agentes, ${d.extra.erros} erros`;
+    return `<g><title>${esc(dica)}</title>
+      <rect x="0" y="${y - 3}" width="${W}" height="${BH + 6}" fill="transparent"/>
+      <text x="${LBL - 10}" y="${y + BH / 2 + 4}" text-anchor="end" fill="#1d2228">${esc(d.rotulo)}</text>
+      <path d="M${LBL},${y} h${w - 4} a4,4 0 0 1 4,4 v${BH - 8} a4,4 0 0 1 -4,4 h${-(w - 4)} z" fill="#2f5bd3"/>
+      <text x="${LBL + w + 6}" y="${y + BH / 2 + 4}" fill="#1d2228" font-weight="600">${d.valor}</text></g>`;
+  }).join("");
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px">${grade}${barras}</svg>`;
+}
+
+async function vistaProcesso(pid) {
+  const p = document.getElementById("principal");
+  let r;
+  try { r = await api("/api/monitor/" + encodeURIComponent(pid)); }
+  catch (e) { p.innerHTML = `<p><a href="#monitor">← Monitorização</a></p><p class="erro">${esc(e.message)}</p>`; return; }
+  const ev = r.eventos;
+  const dur = ((new Date(ev[ev.length - 1].timestamp) - new Date(ev[0].timestamp)) / 1000).toFixed(1);
+  p.innerHTML = `<p style="margin-top:0"><a href="#monitor">← Monitorização</a></p>
+    <h2 style="margin:0">Percurso do pedido</h2>
+    <p class="muted">${esc(pid)} · ${esc(fmtHora(ev[0].timestamp))} · ${dur} s · trace ${esc(ev[0].trace_id || "—")}</p>
+    <div class="card"><div id="sequencia"></div>
+      <div class="legend"><span>→ pedido ou chamada</span><span>⇢ resposta</span><span style="color:#2c7a7b">▭ ferramenta</span><span style="color:#b7791f">▭ simulada (teste)</span><span style="color:#c53030">▭ erro</span></div></div>
+    <div class="card"><h3 style="margin-top:0">Eventos</h3><table><thead><tr><th>Quando</th><th>Agente</th><th>Evento</th><th>Detalhe</th></tr></thead><tbody>
+      ${ev.map(e => `<tr><td class="muted" style="white-space:nowrap">${esc(fmtHora(e.timestamp))}</td><td>${esc(e.agente)}</td><td>${esc(e.evento)}</td><td><div class="resposta">${esc(e.detalhe)}</div></td></tr>`).join("")}
+    </tbody></table></div>`;
+  desenharSequencia(document.getElementById("sequencia"), r);
+}
+
+function desenharSequencia(el, r) {
+  const raias = r.raias, LW = 190, TOP = 56, ROW = 54;
+  const W = Math.max(700, raias.length * LW), H = TOP + r.passos.length * ROW + 20;
+  const xr = n => (raias.indexOf(n) + 0.5) * (W / raias.length);
+  const nomeRaia = n => n === "entrada" ? "Entrada" : n === "saida" ? "Saída" : n;
+  let svg = raias.map(n => {
+    const x = xr(n), canal = n === "entrada" || n === "saida";
+    return `<line x1="${x}" y1="${TOP - 10}" x2="${x}" y2="${H - 10}" stroke="#d5dae0" stroke-dasharray="4 4"/>
+      <rect x="${x - 80}" y="6" width="160" height="34" rx="9" fill="${canal ? "#fff" : "#2f5bd3"}" stroke="${canal ? "#2c7a7b" : "#2f5bd3"}" stroke-width="1.5"/>
+      <text x="${x}" y="28" text-anchor="middle" font-weight="600" fill="${canal ? "#2c7a7b" : "#fff"}">${esc(nomeRaia(n))}</text>`;
+  }).join("");
+  r.passos.forEach((s, i) => {
+    const y = TOP + i * ROW + ROW / 2, dica = `<title>${esc(s.titulo + "\n" + (s.texto || ""))}</title>`;
+    if (s.de === s.para) {
+      const cor = s.tipo === "erro" || s.estado === "erro" || s.estado === "error" ? "#c53030" : s.estado === "simulado" ? "#b7791f" : "#2c7a7b";
+      const rot = s.titulo + (s.estado && s.estado !== "ok" ? " · " + s.estado : "");
+      const x = xr(s.de), w = Math.max(120, rot.length * 7.2 + 24);
+      svg += `<g>${dica}<rect x="${x - w / 2}" y="${y - 15}" width="${w}" height="30" rx="8" fill="#fff" stroke="${cor}" stroke-width="1.5"/>
+        <text x="${x}" y="${y + 4}" text-anchor="middle" font-size="12" fill="${cor}">${esc(s.titulo)}${s.estado && s.estado !== "ok" ? " · " + esc(s.estado) : ""}</text></g>`;
+    } else {
+      const x1 = xr(s.de), x2 = xr(s.para), resp = s.tipo.startsWith("resposta");
+      const cor = s.tipo === "resposta" ? "#2f855a" : "#4a5360";
+      const texto = (s.texto || "").replace(/\s+/g, " ");
+      const curto = texto.length > 42 ? texto.slice(0, 40) + "…" : texto;
+      svg += `<g>${dica}<line x1="${x1}" y1="${y}" x2="${x2 + (x2 > x1 ? -4 : 4)}" y2="${y}" stroke="${cor}" stroke-width="2" ${resp ? 'stroke-dasharray="7 5"' : ""} marker-end="url(#sseta)"/>
+        <text x="${(x1 + x2) / 2}" y="${y - 8}" text-anchor="middle" font-size="12" font-weight="600" fill="#1d2228">${esc(s.titulo)}</text>
+        <text x="${(x1 + x2) / 2}" y="${y + 16}" text-anchor="middle" font-size="11" fill="#67707b">${esc(curto)}</text></g>`;
+    }
+  });
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%">
+    <defs><marker id="sseta" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#4a5360"/></marker></defs>${svg}</svg>`;
+}
+
 // --- diagrama de fluxo: entradas -> agente (skills) -> saídas, consultas por baixo ------
 function linhasTexto(t, max) {
   const out = []; let cur = "";
@@ -414,6 +527,8 @@ async function rota() {
   desenharLista();
   const h = location.hash.slice(1);
   if (!h || h === "criar") return vistaCriar();
+  if (h === "monitor") return vistaMonitor();
+  if (h.startsWith("processo/")) return vistaProcesso(h.slice(9));
   const [tipo, nome] = h.split("/");
   if (st.ultimo !== h) { st.separador = "teste"; st.ultimo = h; }
   try { await vistaComponente(tipo, nome); }
