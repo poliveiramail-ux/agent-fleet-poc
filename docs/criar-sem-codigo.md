@@ -76,7 +76,12 @@ versão nova e apaga os resultados dos testes, que têm de ser corridos outra ve
 
 ### Com quem se relaciona
 
-O separador **Relações** (e o resumo no separador Teste) mostra:
+O separador **Relações** começa com o **fluxo do pedido**: um diagrama com as
+entradas do pedido (portal, caixa do RH se tiver o gatilho de email, outros agentes
+que o chamam), o agente e as suas skills, o que consulta pelo caminho (dados e outros
+agentes) e as saídas da resposta (resposta a quem pediu, emails, escritas em Sheets,
+estas marcadas como simuladas em teste). Numa skill, mostra o fluxo de cada agente
+que a aprende, com a skill em destaque. Depois vem o mapa de relações, que mostra:
 
 - **declaradas**: skills que usa, agentes que aprendem a skill, fontes de dados, e
   outros agentes ou skills que usam as mesmas fontes;

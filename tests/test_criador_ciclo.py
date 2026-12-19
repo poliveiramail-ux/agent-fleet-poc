@@ -280,3 +280,46 @@ def test_criador_valida_antes_de_gravar(home):
     assert "minúsculas" in texto and "nao_existe" in texto and "inexistente" in texto
     assert "perguntas de teste" in texto and "aprova" in texto
     assert ciclo.listar() == []
+
+
+def test_fluxo_entradas_consultas_e_saidas(home):
+    tmp, _ = home
+    import yaml
+
+    from fleet.relacoes_mapa import fluxo
+
+    def escrever(path, data):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+
+    escrever(tmp / "agents" / "juridico" / "agent.yaml", {
+        "name": "juridico", "description": "lei", "instruction": "lei", "capabilities": ["jurídico"], "can_call_agents": False})
+    escrever(tmp / "agents" / "rececionista" / "agent.yaml", {
+        "name": "rececionista", "description": "encaminha", "instruction": "Encaminha pedidos de faltas.",
+        "capabilities": ["email"], "can_call_agents": True, "gatilhos": [{"tipo": "email_novo"}],
+        "ferramentas": [{"tipo": "email_ler"}, {"tipo": "email_responder"}]})
+    escrever(tmp / "agents" / "faltas" / "agent.yaml", {
+        "name": "faltas", "description": "faltas", "instruction": "Trata faltas; dúvidas ao jurídico.",
+        "capabilities": ["faltas"], "can_call_agents": True,
+        "ferramentas": [{"tipo": "sheet_acrescentar", "fonte": "ferias"}]})
+    skill = tmp / "skills" / "dias-uteis" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("---\n" + yaml.safe_dump({"name": "dias-uteis", "description": "dias úteis", "metadata": {
+        "fleet_agentes": ["faltas"], "fleet_ferramentas": [{"tipo": "dias_uteis", "fonte": "ferias"}]}}) + "---\n\nx\n",
+        encoding="utf-8")
+
+    rec = fluxo(ciclo.Componente(ciclo.AGENTE, "rececionista"))[0]
+    assert [e["nome"] for e in rec["entradas"]] == ["Portal", "Caixa do RH"]
+    assert any(s["nome"] == "Responde por email ao remetente" and s["simulado_em_teste"] for s in rec["saidas"])
+    assert any(c.get("agente") == "faltas" for c in rec["consultas"])
+
+    f = fluxo(ciclo.Componente(ciclo.AGENTE, "faltas"))[0]
+    assert any(e["tipo"] == "agente" and e["nome"] == "rececionista" for e in f["entradas"])
+    assert [s["nome"] for s in f["skills"]] == ["dias-uteis"]
+    assert any(c["nome"].startswith("Calcula dias úteis") and c["via_skill"] == "dias-uteis" for c in f["consultas"])
+    assert any(c.get("agente") == "juridico" for c in f["consultas"])
+    assert f["saidas"][0]["nome"] == "Resposta a quem pediu"
+    assert "ao agente rececionista" in f["saidas"][0]["descricao"]
+
+    s = fluxo(ciclo.Componente(ciclo.SKILL, "dias-uteis"))
+    assert [x["agente"]["nome"] for x in s] == ["faltas"] and s[0]["skills"][0]["destaque"]

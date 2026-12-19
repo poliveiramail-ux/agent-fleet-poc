@@ -143,3 +143,112 @@ def mapa(comp: ciclo.Componente) -> dict[str, Any]:
         frases.append(f"Nos testes, {ch['de']} chamou {ch['para']}.")
 
     return {"centro": centro, "nos": list(nos.values()), "ligacoes": ligacoes, "resumo": frases}
+
+
+# --- Diagrama de fluxo: por onde entra o pedido e por onde sai a resposta -------------------
+LEITURAS = {
+    "sheet_ler": "Lê a Sheet {fonte}",
+    "kb_procurar": "Consulta a base de conhecimento {fonte}",
+    "email_ler": "Lê emails da caixa do RH",
+    "dias_uteis": "Calcula dias úteis{com_feriados}",
+    "data_hoje": "Vê a data de hoje",
+}
+ESCRITAS = {
+    "sheet_acrescentar": "Acrescenta linhas na Sheet {fonte}",
+    "sheet_atualizar": "Altera linhas na Sheet {fonte}",
+    "email_responder": "Responde por email ao remetente",
+    "email_enviar": "Envia emails novos",
+}
+
+
+def _texto_ferramenta(modelo: str, f: dict[str, Any]) -> str:
+    fonte = f.get("fonte", "")
+    return modelo.format(fonte=fonte, com_feriados=f" (feriados: {fonte})" if fonte else "")
+
+
+def _fluxo_agente(comp: ciclo.Componente, destaque_skill: str | None = None) -> dict[str, Any]:
+    """Entradas -> agente (com skills) -> consultas (dados e outros agentes) -> saídas."""
+    d = comp.definicao()
+    m = mapa(comp)
+    entradas: list[dict[str, Any]] = [
+        {"tipo": "portal", "nome": "Portal", "descricao": "Conversa no portal (e testes)"}
+    ]
+    if any(g.get("tipo") == "email_novo" for g in d.get("gatilhos") or []):
+        entradas.append({"tipo": "email", "nome": "Caixa do RH", "descricao": "Cada email novo é entregue ao agente"})
+    chamadores: dict[str, str] = {}
+    for lig in m["ligacoes"]:
+        if lig["para"] == m["centro"] and lig["de"].startswith("agente:"):
+            nome = lig["de"].split(":", 1)[1]
+            if lig["natureza"] == "observada" or nome not in chamadores:
+                chamadores[nome] = lig["natureza"]
+    for nome, natureza in chamadores.items():
+        entradas.append({
+            "tipo": "agente", "nome": nome, "natureza": natureza,
+            "descricao": "Pedido por A2A · " + ("visto nos testes" if natureza == "observada" else "provável"),
+        })
+
+    skills = []
+    for s in comp.skills_ligadas():
+        sc = ciclo.Componente(ciclo.SKILL, s)
+        skills.append({"nome": s, "estado": sc.estado() if sc.existe else "", "destaque": s == destaque_skill})
+
+    consultas: list[dict[str, Any]] = []
+    saidas: list[dict[str, Any]] = []
+    vistos: set[str] = set()
+    origem_por_ferramenta: list[tuple[dict[str, Any], str | None]] = [(f, None) for f in comp.ferramentas]
+    for s in skills:
+        sc = ciclo.Componente(ciclo.SKILL, s["nome"])
+        if sc.existe:
+            origem_por_ferramenta += [(f, s["nome"]) for f in sc.ferramentas]
+    for f, skill in origem_por_ferramenta:
+        tipo = f.get("tipo", "")
+        if tipo in LEITURAS:
+            texto = _texto_ferramenta(LEITURAS[tipo], f)
+            alvo = consultas
+            altera = False
+        elif tipo in ESCRITAS:
+            texto = _texto_ferramenta(ESCRITAS[tipo], f)
+            alvo = saidas
+            altera = True
+        else:
+            continue
+        if texto in vistos:
+            continue
+        vistos.add(texto)
+        alvo.append({"tipo": "dados", "nome": texto, "via_skill": skill, "simulado_em_teste": altera})
+
+    alvos_agentes: dict[str, str] = {}
+    for lig in m["ligacoes"]:
+        if lig["de"] == m["centro"] and lig["para"].startswith("agente:"):
+            nome = lig["para"].split(":", 1)[1]
+            if lig["natureza"] == "observada" or nome not in alvos_agentes:
+                alvos_agentes[nome] = lig["natureza"]
+    for nome, natureza in alvos_agentes.items():
+        consultas.append({
+            "tipo": "agente", "nome": f"Pede ajuda a {nome}", "agente": nome, "natureza": natureza,
+            "descricao": "visto nos testes" if natureza == "observada" else "provável",
+        })
+    if _chama_agentes(comp) and not alvos_agentes:
+        consultas.append({"tipo": "agente", "nome": "Pode pedir ajuda a outros agentes", "natureza": "provavel"})
+
+    respostas = ["no portal"] + [f"ao agente {n}" for n in chamadores]
+    saidas.insert(0, {"tipo": "resposta", "nome": "Resposta a quem pediu", "descricao": ", ".join(respostas)})
+    return {
+        "agente": {"nome": comp.nome, "estado": comp.estado()},
+        "entradas": entradas,
+        "skills": skills,
+        "consultas": consultas,
+        "saidas": saidas,
+    }
+
+
+def fluxo(comp: ciclo.Componente) -> list[dict[str, Any]]:
+    """Diagrama de fluxo de um agente; numa skill, um por cada agente que a aprende (skill em destaque)."""
+    if comp.tipo == ciclo.AGENTE:
+        return [_fluxo_agente(comp)]
+    out = []
+    for nome in ciclo.agentes_que_usam(comp.nome):
+        agente = ciclo.Componente(ciclo.AGENTE, nome)
+        if agente.existe:
+            out.append(_fluxo_agente(agente, destaque_skill=comp.nome))
+    return out
