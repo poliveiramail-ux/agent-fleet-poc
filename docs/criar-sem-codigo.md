@@ -39,8 +39,26 @@ competência nova (uma skill); se não existir, ou se for outra responsabilidade
 processo, dono, aprovador ou dados), cria um agente novo.
 
 O assistente pergunta o objetivo, que dados usa, que ações faz, se pede ajuda a
-outros agentes, se trata emails sozinho, quem aprova, e propõe perguntas de teste.
-Mostra um resumo e só grava depois de confirmar.
+outros agentes, se trata emails sozinho e **de que área** é, e propõe perguntas de
+teste. Não pergunta quem aprova: usa o aprovador dessa área na **lista de aprovadores**.
+
+Antes de gravar, **verifica sobreposições e contradições** com os agentes e skills que
+já existem: procura os parecidos, compara as instruções e diz se outro já faz o mesmo
+(e propõe juntar em vez de duplicar) ou se há regras incompatíveis, que têm de ser
+resolvidas antes. A conclusão fica no histórico. Mostra um resumo e só grava depois
+de confirmar.
+
+### Lista de aprovadores por área
+
+É a Google Sheet `RH-Agentes/Dados/Aprovadores` (separador `Areas`: area, descricao,
+aprovador, email, suplente, ativo), criada uma vez com:
+
+```powershell
+python scripts/preparar_aprovadores.py
+```
+
+e com o id em `APROVADORES_SHEET_ID` no `.env`. Para mudar quem aprova uma área, basta
+editar a Sheet: a aprovação no portal lê sempre o aprovador e o suplente atuais.
 
 Não se escreve código: as ações vêm de um **catálogo de ferramentas prontas**.
 
@@ -100,7 +118,7 @@ No separador **Aprovação**, a pessoa definida como aprovador escreve o nome e 
 em **Aprovar e passar a produção**. Só é possível se:
 
 - todas as perguntas de teste estiverem marcadas como certas **nesta versão**;
-- o nome for o do aprovador definido;
+- o nome for o do aprovador (ou suplente) da área, na lista de aprovadores atual;
 - num agente, todas as skills do `agent.yaml` já estiverem em produção.
 
 Ao aprovar, a definição é copiada para `publicado/`, o agente regista-se no registo

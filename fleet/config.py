@@ -58,6 +58,7 @@ class AgentConfig(BaseModel):
     # Se true, o agente recebe as ferramentas find_agents e call_agent (A2A).
     can_call_agents: bool = True
     # Quem aprova a passagem a produção (nome da pessoa) e as perguntas de teste.
+    area: str = ""  # área da organização; o aprovador vem da lista de aprovadores
     aprovador: str = ""
     testes: list[CasoTeste] = Field(default_factory=list)
     # O que faz o agente trabalhar sozinho em produção, ex.: [{tipo: email_novo}].

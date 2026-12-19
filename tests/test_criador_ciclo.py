@@ -44,8 +44,9 @@ AGENTE_FALTAS = {
         {"pergunta": "regista a falta da Ana no dia 3", "esperado": "Regista na Sheet"},
         {"pergunta": "que faltas são justificadas?", "esperado": "Explica"},
     ],
-    "aprovador": "Pedro",
+    "area": "faltas e justificações",
     "dono": "RH",
+    "analise_sobreposicao": "Não há agentes de faltas; o jurídico só responde a dúvidas legais.",
 }
 
 
@@ -109,6 +110,14 @@ def home(tmp_path, monkeypatch):
     ws = FakeWorksheet()
     monkeypatch.setattr(catalogo, "_worksheet", lambda sheet_id, separador: ws)
     relacoes.limpar()
+    from fleet import aprovadores
+
+    aprovadores.limpar_cache()
+    monkeypatch.setattr(aprovadores, "_ler", lambda: [
+        {"area": "Faltas e justificações", "aprovador": "Pedro", "suplente": "", "ativo": "sim"},
+        {"area": "Férias e ausências", "aprovador": "Pedro", "suplente": "Marta", "ativo": "sim"},
+        {"area": "Recrutamento", "aprovador": "Rui", "suplente": "", "ativo": "não"},
+    ])
     from registry import app as registry_module
 
     registry_module._agents.clear()
@@ -188,7 +197,8 @@ async def test_percurso_completo_criar_testar_aprovar(home):
                 instrucoes="Use calcular_dias_uteis.", agentes=["justificacao_faltas"],
                 ferramentas=[{"tipo": "dias_uteis", "fonte": "ferias"}],
                 testes=[{"pergunta": "quantos dias úteis de 21 a 31 de dezembro?", "esperado": "8"}],
-                aprovador="Pedro", dono="RH", palavras_chave=["dias úteis"], exemplos=[],
+                area="Férias e ausências", dono="RH", palavras_chave=["dias úteis"], exemplos=[],
+                analise_sobreposicao="Complementa o agente; sem contradições.",
             )
             assert r["status"] == "ok", r
             assert r["testa_se_com"] == "justificacao_faltas"
@@ -287,12 +297,12 @@ def test_criador_valida_antes_de_gravar(home):
     r = asyncio.run(guardar(
         nome="Mau Nome", descricao="x", instrucoes="x", capacidades=[],
         ferramentas=[{"tipo": "nao_existe"}, {"tipo": "sheet_ler", "fonte": "inexistente"}],
-        testes=[], aprovador="", dono="",
+        testes=[], area="Recrutamento", dono="",
     ))
     assert r["status"] == "erro"
     texto = " ".join(r["erros"])
     assert "minúsculas" in texto and "nao_existe" in texto and "inexistente" in texto
-    assert "perguntas de teste" in texto and "aprova" in texto
+    assert "perguntas de teste" in texto and "não existe na lista de aprovadores" in texto
     assert ciclo.listar() == []
 
 
@@ -397,3 +407,41 @@ def test_procurar_agentes_parecidos_para_decidir(home):
     r = agentes_parecidos("calcular os dias úteis de um pedido de férias")
     assert r[0]["nome"] == "ferias" and "ferias" in r[0]["palavras_em_comum"]
     assert agentes_parecidos("tratar justificações de faltas por email") == []
+
+
+def test_area_define_o_aprovador_e_sobreposicao_obrigatoria(home):
+    import asyncio
+
+    from fleet.criador import construir_ferramentas
+
+    t = {f.__name__: f for f in construir_ferramentas(None)}
+    base = dict(AGENTE_FALTAS, ferramentas=[{"tipo": "sheet_acrescentar", "fonte": "ferias"}])
+    r = asyncio.run(t["guardar_agente"](**base))
+    assert r["status"] == "ok" and r["aprovador"] == "Pedro" and r["area"] == "Faltas e justificações"
+    comp = ciclo.Componente(ciclo.AGENTE, "justificacao_faltas")
+    assert comp.area == "Faltas e justificações"
+    assert any(h["evento"] == "verificacao_sobreposicao" for h in comp.ler_ciclo()["historico"])
+
+    # Um segundo agente parecido não é gravado sem a análise de sobreposição.
+    outro = dict(base, nome="registo_faltas", descricao="Regista justificações de faltas dos colaboradores.",
+                 analise_sobreposicao="")
+    r = asyncio.run(t["guardar_agente"](**outro))
+    assert r["status"] == "erro" and any("justificacao_faltas" in e for e in r["erros"])
+    v = t["verificar_sobreposicao"](outro["descricao"], outro["instrucoes"], outro["capacidades"])
+    assert v["analise_obrigatoria"] and v["candidatos"][0]["nome"] == "justificacao_faltas"
+    assert "instrucoes" in v["candidatos"][0]
+
+    # A aprovação usa o aprovador ou suplente que a lista tem AGORA para a área.
+    from fleet import aprovadores
+
+    assert [a["area"] for a in t["ver_areas"]()["areas"]] == ["Faltas e justificações", "Férias e ausências"]
+    res = comp.resultados()
+    for i in range(len(res)):
+        comp.guardar_resposta(i, "ok")
+        comp.marcar(i, True)
+    assert comp.motivos_para_nao_aprovar("Marta") == ["Só Pedro pode aprovar (área Faltas e justificações)."]
+    assert comp.motivos_para_nao_aprovar("pedro") == []
+    aprovadores.limpar_cache()
+    aprovadores._ler = lambda: [{"area": "Faltas e justificações", "aprovador": "Rui", "suplente": "Marta", "ativo": "sim"}]
+    assert comp.motivos_para_nao_aprovar("Marta") == []
+    assert comp.motivos_para_nao_aprovar("Pedro") != []

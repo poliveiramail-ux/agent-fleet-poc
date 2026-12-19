@@ -102,6 +102,30 @@ class Componente:
         return str(m.get("aprovador" if self.tipo == AGENTE else "fleet_aprovador", "") or "")
 
     @property
+    def area(self) -> str:
+        m = self._meta()
+        return str(m.get("area" if self.tipo == AGENTE else "fleet_area", "") or "")
+
+    def aprovadores_autorizados(self) -> tuple[list[str], str]:
+        """Quem pode aprovar agora: o aprovador e o suplente da área na Sheet de aprovadores.
+
+        Se não houver área ou a Sheet não estiver acessível, vale o aprovador gravado.
+        Devolve (nomes, aviso).
+        """
+        if self.area:
+            from . import aprovadores
+
+            try:
+                nomes = aprovadores.autorizados(self.area)
+                if nomes:
+                    return nomes, ""
+                return [], f"A área '{self.area}' não tem aprovador na lista de aprovadores."
+            except Exception as e:  # noqa: BLE001
+                aviso = f"Lista de aprovadores indisponível ({e}); vale o aprovador gravado."
+                return ([self.aprovador] if self.aprovador else []), aviso
+        return ([self.aprovador] if self.aprovador else []), ""
+
+    @property
     def dono(self) -> str:
         m = self._meta()
         return str(m.get("owner" if self.tipo == AGENTE else "fleet_dono", "") or "")
@@ -237,11 +261,15 @@ class Componente:
         elif not all(r["ok"] is True for r in res):
             feitos = sum(1 for r in res if r["ok"] is True)
             motivos.append(f"Testes certos: {feitos} de {len(res)}. Todos têm de estar certos.")
+        autorizados, aviso = self.aprovadores_autorizados()
+        if self.area and not autorizados:
+            motivos.append(aviso)
         if por is not None:
             if not por.strip():
                 motivos.append("Indique o nome de quem aprova.")
-            elif self.aprovador and normalize(por).strip() != normalize(self.aprovador).strip():
-                motivos.append(f"Só {self.aprovador} pode aprovar.")
+            elif autorizados and normalize(por).strip() not in {normalize(a).strip() for a in autorizados}:
+                onde = f" (área {self.area})" if self.area else ""
+                motivos.append(f"Só {' ou '.join(autorizados)} pode aprovar{onde}.")
         for skill in self.skills:
             s = Componente(SKILL, skill)
             if not s.existe:
@@ -288,6 +316,7 @@ class Componente:
             "estado": self.estado(),
             "versao": self.versao(),
             "aprovador": self.aprovador,
+            "area": self.area,
             "dono": self.dono,
             "aprovado_por": ciclo.get("aprovado_por"),
             "aprovado_em": ciclo.get("aprovado_em"),
