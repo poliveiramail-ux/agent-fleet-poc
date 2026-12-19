@@ -41,6 +41,13 @@ do nome "Agentes-POC").
 
 O Gemini não precisa deste passo.
 
+**Alternativa: Claude pela API da Anthropic.** Se tiver uma chave de
+[console.anthropic.com](https://console.anthropic.com) (com créditos), ponha-a no
+`.env` como `ANTHROPIC_API_KEY=...` (nunca num chat nem no Git) e use nos agentes
+`model: anthropic/claude-sonnet-5-5`. Verifique com
+`python scripts/verificar_ligacoes.py claude-api`. Nesse caso, ignore o Model Garden
+e deixe `FLEET_CLAUDE_MODEL` comentado.
+
 ## 4. Sheet de registo de processos
 
 Com a conta **pmai.demo.mail@gmail.com**, no Google Drive:
@@ -81,7 +88,7 @@ set -a; source .env; set +a
 python scripts/verificar_ligacoes.py
 ```
 
-Deve mostrar `OK` em credenciais, gemini, claude, sheet e trace. Cada falha vem com
+Deve mostrar `OK` em credenciais, gemini, sheet e trace, e no Claude que tiver configurado (claude ou claude-api). Cada falha vem com
 a causa e o que fazer. Para repetir só uma: `python scripts/verificar_ligacoes.py claude`.
 
 ## 7. Dois agentes reais a falar por A2A

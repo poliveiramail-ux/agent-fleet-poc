@@ -15,7 +15,9 @@ owner: equipa-exemplo
 # Modelo, via Gemini Enterprise Agent Platform (ex-Vertex AI):
 #   gemini-3.5-flash     Gemini (omissão)
 #   claude-sonnet-5-5    Claude, pelo Model Garden (confirme o id exato do modelo
-#                        no Model Garden e se está ativo no projeto Agentes-POC)
+#                        no Model Garden e se tem quota no projeto Agentes-POC)
+#   anthropic/claude-sonnet-5-5
+#                        Claude pela API da Anthropic (chave ANTHROPIC_API_KEY no .env)
 model: gemini-3.5-flash
 
 # Instruções de sistema do agente.

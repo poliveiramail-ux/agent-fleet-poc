@@ -2,7 +2,10 @@
 
     set -a; source .env; set +a
     python scripts/verificar_ligacoes.py            # tudo
-    python scripts/verificar_ligacoes.py gemini     # só uma (gemini, claude, sheet, trace)
+    python scripts/verificar_ligacoes.py gemini     # só uma (gemini, claude, claude-api, sheet, trace)
+
+Sem argumentos, "claude" (Model Garden) só corre se FLEET_CLAUDE_MODEL estiver
+definido, e "claude-api" só se ANTHROPIC_API_KEY estiver definido.
 
 Cada verificação diz OK ou FALHOU, com a causa provável e o que fazer.
 Gasta apenas uma chamada curta a cada modelo e escreve uma linha de teste na Sheet.
@@ -75,6 +78,19 @@ def claude() -> str:
     return f"{model} respondeu: {r.content[0].text.strip()[:40]}"
 
 
+@check("claude-api")
+def claude_api() -> str:
+    from anthropic import Anthropic
+
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        raise RuntimeError("ANTHROPIC_API_KEY não está definido no .env")
+    model = os.environ.get("FLEET_ANTHROPIC_MODEL", "claude-sonnet-5-5")
+    r = Anthropic().messages.create(
+        model=model, max_tokens=20, messages=[{"role": "user", "content": "Responde só: OK"}]
+    )
+    return f"{model} respondeu: {r.content[0].text.strip()[:40]}"
+
+
 @check("sheet")
 def sheet() -> str:
     from datetime import datetime, timezone
@@ -138,18 +154,25 @@ HINTS = {
     "credenciais": "Corra: gcloud auth application-default login",
     "gemini": "Confirme GOOGLE_CLOUD_PROJECT, a API aiplatform ativa e o nome do modelo (FLEET_GEMINI_MODEL).",
     "claude": "Ative o modelo no Model Garden e confirme o id (FLEET_CLAUDE_MODEL) e a região (FLEET_CLAUDE_LOCATION).",
+    "claude-api": "Ponha ANTHROPIC_API_KEY no .env (chave de console.anthropic.com, com créditos) e confirme FLEET_ANTHROPIC_MODEL.",
     "sheet": "Confirme FLEET_EVENTS_SHEET_ID e o token: python -m fleet.google_auth --client-secret client_secret.json",
     "trace": "Ative as APIs cloudtrace.googleapis.com e telemetry.googleapis.com; a conta precisa de escrever traces (dono do projeto, ou roles/telemetry.tracesWriter).",
 }
 
-CHECKS = [credenciais, gemini, claude, sheet, cloud_trace]
+CHECKS = [credenciais, gemini, claude, claude_api, sheet, cloud_trace]
+# Verificações que só correm se a configuração delas existir.
+OPTIONAL = {"claude": "FLEET_CLAUDE_MODEL", "claude-api": "ANTHROPIC_API_KEY"}
 
 
 def main() -> int:
     wanted = set(sys.argv[1:])
     for fn in CHECKS:
-        if not wanted or fn.check_name in wanted:
+        if fn.check_name in wanted:
             fn()
+        elif not wanted:
+            env = OPTIONAL.get(fn.check_name)
+            if env is None or os.environ.get(env):
+                fn()
     failed = 0
     for name, ok, detail in RESULTS:
         print(f"{'OK     ' if ok else 'FALHOU '} {name:12} {detail}")
