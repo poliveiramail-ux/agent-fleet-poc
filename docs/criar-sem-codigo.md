@@ -28,10 +28,15 @@ estão em [`fontes.yaml`](../fontes.yaml).
 
 ## 1. Criar: conversar com o assistente
 
-No portal, **+ Criar agente ou skill**, e descreva o que precisa, por exemplo:
+No portal, **+ Criar**, e descreva o que precisa, por palavras suas, por exemplo:
 
-- "Quero um agente que trate de justificações de faltas."
-- "Ensina o agente de férias a calcular dias úteis."
+- "Tratar as justificações de faltas que chegam por email."
+- "Calcular os dias úteis de um pedido de férias."
+
+Não é preciso saber se é um agente ou uma skill: **o assistente decide** e diz porquê.
+Procura os agentes que já tratam do mesmo assunto. Se existir um, ensina-lhe a
+competência nova (uma skill); se não existir, ou se for outra responsabilidade (outro
+processo, dono, aprovador ou dados), cria um agente novo.
 
 O assistente pergunta o objetivo, que dados usa, que ações faz, se pede ajuda a
 outros agentes, se trata emails sozinho, quem aprova, e propõe perguntas de teste.

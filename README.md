@@ -66,7 +66,7 @@ pytest                             # sem GCP nem modelo real
 fleet arrancar                     # registo, portal e todos os agentes numa só janela
 ```
 
-Depois abra o portal em http://localhost:8080 e carregue em **+ Criar agente ou skill**.
+Depois abra o portal em http://localhost:8080 e carregue em **+ Criar**; o assistente decide se é um agente novo ou uma skill para um agente que já existe.
 Cada agente ou skill criado fica **em teste** (não é encontrado pelos agentes de
 produção e as escritas e emails são simulados) até ser testado e aprovado no portal.
 
