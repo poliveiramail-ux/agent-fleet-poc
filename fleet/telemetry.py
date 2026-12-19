@@ -37,7 +37,17 @@ def setup_tracing(service_name: str) -> None:
     _configured = True
 
     exporter = os.environ.get("FLEET_TRACE_EXPORTER", "none").lower()
-    provider = TracerProvider(resource=Resource.create({"service.name": service_name}))
+    attributes = {"service.name": service_name}
+    if exporter == "gcp":
+        # O Cloud Trace (telemetry.googleapis.com) rejeita spans sem o projeto no recurso.
+        project = os.environ.get("GOOGLE_CLOUD_PROJECT")
+        if not project:
+            import google.auth
+
+            _, project = google.auth.default()
+        if project:
+            attributes["gcp.project_id"] = project
+    provider = TracerProvider(resource=Resource.create(attributes))
 
     if exporter == "console":
         provider.add_span_processor(BatchSpanProcessor(ConsoleSpanExporter()))

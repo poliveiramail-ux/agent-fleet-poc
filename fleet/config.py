@@ -33,7 +33,8 @@ class AgentConfig(BaseModel):
     description: str
     version: str = "0.1.0"
     owner: str = ""
-    # Modelo: "gemini-..." (Gemini) ou "claude-..." (Claude via Model Garden da Agent Platform).
+    # Modelo: "gemini-..." (Gemini), "claude-..." (Claude via Model Garden da Agent Platform)
+    # ou "anthropic/claude-..." (Claude pela API da Anthropic, com ANTHROPIC_API_KEY).
     model: str = "gemini-3.5-flash"
     instruction: str = ""
     # Palavras-chave pelas quais outros agentes descobrem este no registo.

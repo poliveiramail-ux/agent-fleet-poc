@@ -32,6 +32,23 @@ Se nenhum agente servir, diga-o claramente em vez de inventar uma resposta.
 """
 
 
+ANTHROPIC_PREFIX = "anthropic/"
+
+
+def resolve_model(model: str | BaseLlm) -> str | BaseLlm:
+    """Traduz o campo model do agent.yaml para o que o ADK espera.
+
+    - "gemini-..."            Gemini pela Agent Platform (Google Cloud)
+    - "claude-..."            Claude pelo Model Garden da Agent Platform (Google Cloud)
+    - "anthropic/claude-..."  Claude pela API da Anthropic (chave em ANTHROPIC_API_KEY)
+    """
+    if isinstance(model, str) and model.startswith(ANTHROPIC_PREFIX):
+        from google.adk.models.anthropic_llm import AnthropicLlm
+
+        return AnthropicLlm(model=model.removeprefix(ANTHROPIC_PREFIX))
+    return model
+
+
 class FleetAgent:
     """Agente pronto a correr: configuração, skills, agente ADK e Agent Card."""
 
@@ -62,7 +79,7 @@ class FleetAgent:
         return LlmAgent(
             name=cfg.name,
             description=cfg.description,
-            model=model,
+            model=resolve_model(model),
             instruction=instruction,
             tools=tools,
             before_agent_callback=self._before_agent,

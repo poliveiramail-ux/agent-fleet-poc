@@ -26,10 +26,12 @@ Cria `agents/pedidos_ferias/`, já com o nome substituído. Os nomes de agentes 
 
 - **description**: o que o agente faz. Os outros agentes leem isto para decidir se o
   chamam; seja concreto.
-- **model**: `gemini-3.5-flash` (Gemini) ou um modelo Claude do Model Garden, por
-  exemplo `claude-sonnet-5-5`. Os dois correm pela Gemini Enterprise Agent Platform
-  (ex-Vertex AI) do projeto Agentes-POC. Confirme no Model Garden o id exato do modelo
-  e se o modelo está ativo no projeto.
+- **model**:
+  - `gemini-3.5-flash` (Gemini), pela Gemini Enterprise Agent Platform (ex-Vertex AI);
+  - `claude-sonnet-5-5`, Claude pelo Model Garden da mesma plataforma (precisa de
+    quota no projeto Agentes-POC);
+  - `anthropic/claude-sonnet-5-5`, Claude pela API da Anthropic, com a chave em
+    `ANTHROPIC_API_KEY` no `.env`. É faturado na conta Anthropic e não no GCP.
 - **instruction**: as instruções de sistema.
 - **capabilities**: palavras-chave pelas quais o agente é encontrado no registo
   (ex.: `férias`, `ausências`).
@@ -89,7 +91,7 @@ curl localhost:8001/.well-known/agent-card.json
 ```
 
 Para conversar com o agente numa interface web, use a do ADK:
-`adk web agents` (escolha o agente na lista).
+`adk web --port 8080 agents` (o porto 8000 é do registo; escolha o agente na lista).
 
 ## 5. Publicar
 
