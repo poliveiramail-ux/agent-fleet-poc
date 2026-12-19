@@ -91,24 +91,45 @@ def sheet() -> str:
 
 @check("trace")
 def cloud_trace() -> str:
-    from google.adk.telemetry.google_cloud import get_gcp_exporters
+    import google.auth
+    from google.auth.transport.requests import AuthorizedSession
+    from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
     from opentelemetry.sdk.resources import Resource
     from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 
-    processors = get_gcp_exporters(enable_cloud_tracing=True).span_processors
-    if not processors:
-        raise RuntimeError("não foi possível criar o exportador (projeto não identificado?)")
-    provider = TracerProvider(resource=Resource.create({"service.name": "verificar_ligacoes"}))
-    for p in processors:
-        provider.add_span_processor(p)
+    project = os.environ["GOOGLE_CLOUD_PROJECT"]
+    credentials, _ = google.auth.default(
+        scopes=["https://www.googleapis.com/auth/cloud-platform"]
+    )
+    exporter = OTLPSpanExporter(
+        session=AuthorizedSession(credentials),
+        endpoint="https://telemetry.googleapis.com/v1/traces",
+    )
+
+    finished = []
+
+    class Collect(SpanExporter):
+        def export(self, spans):
+            finished.extend(spans)
+            return SpanExportResult.SUCCESS
+
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+
+    provider = TracerProvider(
+        resource=Resource.create(
+            {"service.name": "verificar_ligacoes", "gcp.project_id": project}
+        )
+    )
+    provider.add_span_processor(SimpleSpanProcessor(Collect()))
     with provider.get_tracer("verificacao").start_as_current_span("verificacao") as span:
         span.set_attribute("fleet.process_id", "proc-verificacao")
         trace_id = format(span.get_span_context().trace_id, "032x")
-    if not provider.force_flush(timeout_millis=15000):
-        raise RuntimeError("o envio do span não terminou em 15 s")
-    project = os.environ["GOOGLE_CLOUD_PROJECT"]
+    # Envio síncrono, para saber se o Cloud Trace aceitou mesmo o span.
+    if exporter.export(finished) != SpanExportResult.SUCCESS:
+        raise RuntimeError("o Cloud Trace recusou o span (ver o aviso acima)")
     return (
-        f"span enviado; procure-o em "
+        f"span aceite; procure-o em "
         f"https://console.cloud.google.com/traces/explorer?project={project} (trace {trace_id})"
     )
 
