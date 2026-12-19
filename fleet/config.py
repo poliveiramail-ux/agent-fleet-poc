@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
+from typing import Any
 
 import yaml
 from pydantic import BaseModel, Field, field_validator
@@ -26,6 +27,13 @@ class ServerConfig(BaseModel):
         return self.public_url or f"http://{self.host}:{self.port}/"
 
 
+class CasoTeste(BaseModel):
+    """Pergunta de teste e o que se espera da resposta (avaliado por uma pessoa)."""
+
+    pergunta: str
+    esperado: str = ""
+
+
 class AgentConfig(BaseModel):
     """Conteúdo de agent.yaml. Ver templates/agent/agent.yaml para um exemplo comentado."""
 
@@ -43,8 +51,17 @@ class AgentConfig(BaseModel):
     skills: list[str] = Field(default_factory=list)
     # Ferramentas locais do agente, no formato "ficheiro.py:funcao".
     tools: list[str] = Field(default_factory=list)
+    # Ferramentas prontas do catálogo (fleet/catalogo.py), sem Python:
+    #   - tipo: sheet_ler
+    #     fonte: ferias          (nome em fontes.yaml)
+    ferramentas: list[dict[str, Any]] = Field(default_factory=list)
     # Se true, o agente recebe as ferramentas find_agents e call_agent (A2A).
     can_call_agents: bool = True
+    # Quem aprova a passagem a produção (nome da pessoa) e as perguntas de teste.
+    aprovador: str = ""
+    testes: list[CasoTeste] = Field(default_factory=list)
+    # O que faz o agente trabalhar sozinho em produção, ex.: [{tipo: email_novo}].
+    gatilhos: list[dict[str, Any]] = Field(default_factory=list)
     server: ServerConfig = Field(default_factory=ServerConfig)
 
     @field_validator("name")
@@ -60,7 +77,10 @@ class AgentConfig(BaseModel):
 
 def load_config(path: str | Path) -> AgentConfig:
     """Lê agent.yaml. Variáveis de ambiente ${VAR} no ficheiro são substituídas."""
-    text = Path(path).read_text(encoding="utf-8")
+    return parse_config(Path(path).read_text(encoding="utf-8"))
+
+
+def parse_config(text: str) -> AgentConfig:
     text = os.path.expandvars(text)
     data = yaml.safe_load(text) or {}
     cfg = AgentConfig.model_validate(data)

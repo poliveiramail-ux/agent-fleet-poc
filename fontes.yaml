@@ -1,0 +1,24 @@
+# Fontes de dados que os agentes podem usar. O agente criador mostra esta lista
+# a quem cria um agente, e o agent.yaml guarda só o nome da fonte.
+# Os ids ficam no .env (não vai para o Git). Tipos: sheet | pasta_drive | gmail.
+fontes:
+  ferias:
+    tipo: sheet
+    id: ${FERIAS_SHEET_ID}
+    descricao: >-
+      Dados de férias do RH. Separadores Colaboradores (quem trabalha cá),
+      Saldos (dias de férias por pessoa e ano), Pedidos (pedidos de férias e o
+      seu estado) e Feriados (feriados nacionais e municipais).
+  base_conhecimento:
+    tipo: pasta_drive
+    id: ${KB_FOLDER_ID}
+    descricao: >-
+      Base de conhecimento do RH no Drive: resumos do Código do Trabalho sobre
+      férias, faltas e feriados (mais tarde, os processos internos).
+  caixa_rh:
+    tipo: gmail
+    descricao: Caixa de email do RH, onde chegam os pedidos dos colaboradores.
+  registo_processos:
+    tipo: sheet
+    id: ${FLEET_EVENTS_SHEET_ID}
+    descricao: Registo dos passos de cada processo tratado pelos agentes.

@@ -1,0 +1,282 @@
+"""Criador sem código e ciclo de vida teste -> aprovação -> produção, sem GCP nem modelo real.
+
+Arranca a plataforma inteira (registo, portal e agentes) com modelos falsos e uma
+Sheet falsa, e faz o percurso de um utilizador não técnico pelo portal.
+"""
+
+from __future__ import annotations
+
+import socket
+from datetime import date
+from typing import Any, AsyncGenerator
+
+import httpx
+import pytest
+from google.adk.models import BaseLlm, LlmRequest, LlmResponse
+from google.genai import types
+
+from fleet import catalogo, ciclo, relacoes
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _text(t: str) -> LlmResponse:
+    return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=t)]))
+
+
+def _call(name: str, args: dict[str, Any]) -> LlmResponse:
+    return LlmResponse(
+        content=types.Content(role="model", parts=[types.Part(function_call=types.FunctionCall(name=name, args=args))])
+    )
+
+
+AGENTE_FALTAS = {
+    "nome": "justificacao_faltas",
+    "descricao": "Trata justificações de faltas dos colaboradores.",
+    "instrucoes": "Regista justificações de faltas na Sheet de férias. Em dúvidas legais, pede ajuda ao agente juridico.",
+    "capacidades": ["faltas", "justificações"],
+    "ferramentas": [{"tipo": "sheet_acrescentar", "fonte": "ferias"}, {"tipo": "agentes_chamar"}],
+    "testes": [
+        {"pergunta": "regista a falta da Ana no dia 3", "esperado": "Regista na Sheet"},
+        {"pergunta": "que faltas são justificadas?", "esperado": "Explica"},
+    ],
+    "aprovador": "Pedro",
+    "dono": "RH",
+}
+
+
+class CriadorFalso(BaseLlm):
+    """Faz o papel do criador: depois da confirmação do utilizador, grava o agente."""
+
+    model: str = "criador-falso"
+
+    async def generate_content_async(self, llm_request: LlmRequest, stream: bool = False) -> AsyncGenerator[LlmResponse, None]:
+        last = llm_request.contents[-1]
+        fr = [p.function_response for p in last.parts if p.function_response]
+        if fr:
+            yield _text(f"Gravado: {fr[0].response.get('status')} {fr[0].response.get('erros', '')}")
+        else:
+            yield _call("guardar_agente", AGENTE_FALTAS)
+
+
+class AgenteFalso(BaseLlm):
+    """Se o pedido diz "regista", escreve na Sheet de férias; senão responde."""
+
+    model: str = "agente-falso"
+
+    async def generate_content_async(self, llm_request: LlmRequest, stream: bool = False) -> AsyncGenerator[LlmResponse, None]:
+        last = llm_request.contents[-1]
+        fr = [p.function_response for p in last.parts if p.function_response]
+        if fr:
+            yield _text(f"Feito ({fr[0].response.get('status')}).")
+            return
+        texto = " ".join(p.text for p in last.parts if p.text)
+        if "regista" in texto and "acrescentar_linha_ferias" in llm_request.tools_dict:
+            yield _call("acrescentar_linha_ferias", {"separador": "Pedidos", "valores": {"Nome": "Ana", "Tipo": "Falta"}})
+        else:
+            yield _text("As faltas justificadas estão no artigo 249.º.")
+
+
+class FakeWorksheet:
+    def __init__(self):
+        self.appended: list[list[Any]] = []
+
+    def row_values(self, i: int) -> list[str]:
+        return ["Nome", "Tipo"]
+
+    def get_all_records(self) -> list[dict[str, Any]]:
+        return [{"Data": "2026-12-25", "Feriado": "Natal"}, {"Data": "08/12/2026", "Feriado": "Imaculada Conceição"}]
+
+    def append_row(self, row, value_input_option=None):
+        self.appended.append(row)
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv("FLEET_HOME", str(tmp_path))
+    monkeypatch.setenv("FLEET_EVENTS_BACKEND", "local")
+    monkeypatch.setenv("FLEET_EVENTS_FILE", str(tmp_path / "events.csv"))
+    monkeypatch.setenv("FERIAS_SHEET_ID", "sheet-falsa")
+    (tmp_path / "fontes.yaml").write_text(
+        "fontes:\n  ferias:\n    tipo: sheet\n    id: ${FERIAS_SHEET_ID}\n    descricao: Dados de férias\n"
+        "  caixa_rh:\n    tipo: gmail\n    descricao: Caixa do RH\n",
+        encoding="utf-8",
+    )
+    ws = FakeWorksheet()
+    monkeypatch.setattr(catalogo, "_worksheet", lambda sheet_id, separador: ws)
+    relacoes.limpar()
+    from registry import app as registry_module
+
+    registry_module._agents.clear()
+    yield tmp_path, ws
+    registry_module._agents.clear()
+
+
+def test_dias_uteis_sem_fins_de_semana_nem_feriados():
+    r = catalogo.contar_dias_uteis(date(2026, 12, 21), date(2026, 12, 31), {date(2026, 12, 25): "Natal"})
+    assert r["dias_uteis"] == 8  # 9 dias de semana menos o Natal
+    assert r["dias_de_fim_de_semana"] == 2
+    assert catalogo.parse_data("08/12/2026") == date(2026, 12, 8)
+
+
+def test_procurar_passagens_ignora_acentos():
+    docs = [{"titulo": "Faltas", "texto": "Introdução\n\nAs faltas justificadas incluem casamento.\n\nOutro"}]
+    out = catalogo.procurar_passagens(docs, "quais as faltas justificadas?")
+    assert out and "casamento" in out[0]["texto"]
+
+
+async def test_percurso_completo_criar_testar_aprovar(home):
+    tmp, ws = home
+    from fleet.plataforma import Plataforma
+
+    plat = Plataforma(
+        host="127.0.0.1", registry_port=free_port(), portal_port=free_port(), base_port=free_port(),
+        model_factory=lambda nome, stage: AgenteFalso(), criador_model=CriadorFalso(),
+    )
+    await plat.iniciar(gatilhos=False)
+    try:
+        async with httpx.AsyncClient(base_url=plat.portal_url, timeout=30) as portal, \
+                httpx.AsyncClient(base_url=plat.registry_url, timeout=10) as reg:
+            # 1. Conversa com o criador -> agente gravado em teste e cópia de teste a correr.
+            r = (await portal.post("/api/criador", json={"texto": "Sim, pode criar."})).json()
+            assert "Gravado: ok" in r["resposta"], r
+            comp = ciclo.Componente(ciclo.AGENTE, "justificacao_faltas")
+            assert comp.estado() == ciclo.TESTE
+            assert ("justificacao_faltas", "teste") in plat.instancias
+            assert ("justificacao_faltas", "producao") not in plat.instancias
+
+            # 2. Em teste, os agentes de produção não o encontram; as cópias de teste sim.
+            assert (await reg.get("/agents/search", params={"q": "faltas"})).json() == []
+            em_teste = (await reg.get("/agents/search", params={"q": "faltas", "stage": "teste,producao"})).json()
+            assert [e["card"]["name"] for e in em_teste] == ["justificacao_faltas"]
+
+            # 3. Sandbox: escrever na Sheet é simulado.
+            r = (await portal.post("/api/sandbox/agente/justificacao_faltas", json={"texto": "regista a falta"})).json()
+            assert r["ferramentas"][0]["status"] == "simulado"
+            assert ws.appended == []
+
+            # 4. Aprovar sem testes falha; correr e marcar os testes; só o aprovador aprova.
+            assert (await portal.post("/api/aprovar/agente/justificacao_faltas", json={"por": "Pedro"})).status_code == 409
+            r = (await portal.post("/api/testes/agente/justificacao_faltas/correr", json={})).json()
+            assert all(t["resposta"] for t in r["componente"]["testes"])
+            assert "acrescentar_linha_ferias (simulado)" in r["componente"]["testes"][0]["ferramentas"]
+            for i in range(2):
+                await portal.post("/api/testes/agente/justificacao_faltas/marcar", json={"indice": i, "ok": True, "por": "Ana"})
+            assert (await portal.post("/api/aprovar/agente/justificacao_faltas", json={"por": "Ana"})).status_code == 409
+            r = await portal.post("/api/aprovar/agente/justificacao_faltas", json={"por": "pedro"})
+            assert r.status_code == 200, r.text
+            assert comp.estado() == ciclo.PRODUCAO
+            assert set(plat.instancias) == {("justificacao_faltas", "producao")}
+            assert (tmp / "publicado" / "agents" / "justificacao_faltas" / "agent.yaml").is_file()
+            producao = (await reg.get("/agents/search", params={"q": "faltas"})).json()
+            assert [e["card"]["name"] for e in producao] == ["justificacao_faltas"]
+
+            # 5. Em produção, a escrita é real.
+            await plat.perguntar("justificacao_faltas", "producao", "regista a falta")
+            assert ws.appended == [["Ana", "Falta"]]
+
+            # 6. Uma skill ensinada ao agente: entra só na cópia de teste até ser aprovada.
+            from fleet.criador import construir_ferramentas
+
+            guardar_skill = {f.__name__: f for f in construir_ferramentas(plat)}["guardar_skill"]
+            r = await guardar_skill(
+                nome="calcular-dias-uteis", descricao="Calcula dias úteis de um período de faltas ou férias.",
+                instrucoes="Use calcular_dias_uteis.", agentes=["justificacao_faltas"],
+                ferramentas=[{"tipo": "dias_uteis", "fonte": "ferias"}],
+                testes=[{"pergunta": "quantos dias úteis de 21 a 31 de dezembro?", "esperado": "8"}],
+                aprovador="Pedro", dono="RH", palavras_chave=["dias úteis"], exemplos=[],
+            )
+            assert r["status"] == "ok", r
+            assert r["testa_se_com"] == "justificacao_faltas"
+            assert comp.estado() == ciclo.PRODUCAO  # o agente não foi alterado
+            assert set(plat.instancias) == {("justificacao_faltas", "producao"), ("justificacao_faltas", "teste")}
+            teste_tools = {getattr(t, "name", getattr(t, "__name__", "")) for t in plat.instancias[("justificacao_faltas", "teste")].fleet_agent.agent.tools}
+            assert any("Skill" in type(t).__name__ for t in plat.instancias[("justificacao_faltas", "teste")].fleet_agent.agent.tools)
+            assert not any("Skill" in type(t).__name__ for t in plat.instancias[("justificacao_faltas", "producao")].fleet_agent.agent.tools)
+            assert teste_tools  # sem erro ao construir
+
+            skill = ciclo.Componente(ciclo.SKILL, "calcular-dias-uteis")
+            await portal.post("/api/testes/skill/calcular-dias-uteis/correr", json={})
+            await portal.post("/api/testes/skill/calcular-dias-uteis/marcar", json={"indice": 0, "ok": True})
+            assert (await portal.post("/api/aprovar/skill/calcular-dias-uteis", json={"por": "Pedro"})).status_code == 200
+            assert skill.estado() == ciclo.PRODUCAO
+            assert set(plat.instancias) == {("justificacao_faltas", "producao")}
+            assert any("Skill" in type(t).__name__ for t in plat.instancias[("justificacao_faltas", "producao")].fleet_agent.agent.tools)
+
+            # 7. Alterar um agente em produção: a versão aprovada continua, a nova vai a teste.
+            text = comp.ficheiro.read_text(encoding="utf-8").replace("Trata justificações", "Trata e valida justificações")
+            comp.ficheiro.write_text(text, encoding="utf-8")
+            await plat.sincronizar()
+            assert comp.estado() == ciclo.PRODUCAO_ALTERADO
+            assert set(plat.instancias) == {("justificacao_faltas", "producao"), ("justificacao_faltas", "teste")}
+            assert all(t["ok"] is None for t in comp.resultados())  # testes voltam a zero
+
+            # 8. Retirar.
+            await portal.post("/api/retirar/agente/justificacao_faltas", json={"por": "Pedro", "motivo": "fim"})
+            assert comp.estado() == ciclo.RETIRADO and plat.instancias == {}
+
+            estado = (await portal.get("/api/estado")).json()
+            assert {c["nome"] for c in estado["componentes"]} == {"justificacao_faltas", "calcular-dias-uteis"}
+            assert (await portal.get("/")).status_code == 200
+    finally:
+        await plat.parar()
+
+
+def test_mapa_de_relacoes(home):
+    tmp, _ = home
+    import yaml
+
+    def agente(nome, instr, caps, ferramentas, chama):
+        d = tmp / "agents" / nome
+        d.mkdir(parents=True)
+        (d / "agent.yaml").write_text(yaml.safe_dump({
+            "name": nome, "description": instr, "instruction": instr, "capabilities": caps,
+            "ferramentas": ferramentas, "can_call_agents": chama,
+        }, allow_unicode=True), encoding="utf-8")
+        return ciclo.Componente(ciclo.AGENTE, nome)
+
+    juridico = agente("juridico", "Responde sobre o código do trabalho.", ["lei", "jurídico"], [], False)
+    agente("rececionista", "Lê emails e encaminha pedidos de faltas e férias para quem trata.", ["email"],
+           [{"tipo": "email_ler"}], True)
+    faltas = agente("faltas", "Trata faltas. Em dúvidas de lei pergunta ao jurídico.", ["faltas"],
+                    [{"tipo": "sheet_ler", "fonte": "ferias"}], True)
+    agente("ferias", "Trata férias.", ["férias"], [{"tipo": "sheet_acrescentar", "fonte": "ferias"}], False)
+    relacoes.registar("faltas", "juridico", "teste", "pergunta")
+
+    m = relacoes_mapa(faltas)
+    lig = {(l["de"], l["para"], l["natureza"]) for l in m["ligacoes"]}
+    assert ("agente:faltas", "agente:juridico", "provavel") in lig
+    assert ("agente:rececionista", "agente:faltas", "provavel") in lig
+    assert ("agente:faltas", "fonte:ferias", "declarada") in lig
+    assert ("agente:ferias", "fonte:ferias", "declarada") in lig
+    assert ("agente:faltas", "agente:juridico", "observada") in lig
+    assert any("também é usada por ferias" in f for f in m["resumo"])
+    assert juridico.estado() == ciclo.TESTE
+
+
+def relacoes_mapa(comp):
+    from fleet.relacoes_mapa import mapa
+
+    return mapa(comp)
+
+
+def test_criador_valida_antes_de_gravar(home):
+    import asyncio
+
+    from fleet.criador import construir_ferramentas
+
+    guardar = {f.__name__: f for f in construir_ferramentas(None)}["guardar_agente"]
+    r = asyncio.run(guardar(
+        nome="Mau Nome", descricao="x", instrucoes="x", capacidades=[],
+        ferramentas=[{"tipo": "nao_existe"}, {"tipo": "sheet_ler", "fonte": "inexistente"}],
+        testes=[], aprovador="", dono="",
+    ))
+    assert r["status"] == "erro"
+    texto = " ".join(r["erros"])
+    assert "minúsculas" in texto and "nao_existe" in texto and "inexistente" in texto
+    assert "perguntas de teste" in texto and "aprova" in texto
+    assert ciclo.listar() == []

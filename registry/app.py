@@ -4,12 +4,17 @@ Correr localmente:
     uvicorn registry.app:app --port 8000
 
 Endpoints:
-    POST   /agents                 regista ou atualiza um Agent Card (também serve de heartbeat)
-    GET    /agents                 lista os agentes ativos (?include_stale=true para todos)
+    POST   /agents?stage=...       regista ou atualiza um Agent Card (também serve de heartbeat)
+    GET    /agents?stage=...       lista os agentes ativos (?include_stale=true para todos)
     GET    /agents/search?q=...    procura por capacidade (tags, nomes e descrições)
-    GET    /agents/{name}          Agent Card de um agente
-    DELETE /agents/{name}          retira um agente
+    GET    /agents/{name}?stage=.. Agent Card de um agente
+    DELETE /agents/{name}?stage=.. retira um agente
     GET    /health
+
+Fases (stage): cada agente regista-se como `producao` (omissão) ou `teste`.
+Pesquisas e listas mostram só `producao`, a não ser que se peça outra fase
+(?stage=teste,producao ou ?stage=todos). Assim, um agente em teste não é
+encontrado pelos agentes de produção; só as cópias de teste o veem.
 
 Um agente que deixa de enviar heartbeat durante REGISTRY_TTL_SECONDS (omissão 90)
 deixa de aparecer nas pesquisas. Se REGISTRY_DATA_FILE estiver definido, o registo
@@ -36,6 +41,30 @@ DATA_FILE = os.environ.get("REGISTRY_DATA_FILE")
 app = FastAPI(title="Agent Fleet — Registo A2A")
 _lock = threading.Lock()
 _agents: dict[str, dict[str, Any]] = {}
+
+PRODUCAO = "producao"
+STAGES = ("producao", "teste")
+
+
+def _key(name: str, stage: str) -> str:
+    return name if stage == PRODUCAO else f"{name}@{stage}"
+
+
+def _check_stage(stage: str) -> str:
+    if stage not in STAGES:
+        raise HTTPException(status_code=422, detail=f"stage deve ser um de {STAGES}")
+    return stage
+
+
+def _stages(value: str) -> list[str]:
+    """'teste,producao' -> ['teste', 'producao'] (por ordem de preferência); 'todos' -> todas."""
+    if value == "todos":
+        return list(STAGES)
+    return [_check_stage(v.strip()) for v in value.split(",") if v.strip()]
+
+
+def _stage_of(entry: dict[str, Any]) -> str:
+    return entry.get("stage", PRODUCAO)
 
 
 # --- persistência ------------------------------------------------------------
@@ -90,7 +119,8 @@ def health() -> dict[str, str]:
 
 
 @app.post("/agents")
-def register(card: dict[str, Any] = Body(...)) -> dict[str, Any]:
+def register(card: dict[str, Any] = Body(...), stage: str = PRODUCAO) -> dict[str, Any]:
+    _check_stage(stage)
     try:
         parse_agent_card(dict(card))  # valida que é um Agent Card A2A
     except Exception as e:  # noqa: BLE001
@@ -99,49 +129,63 @@ def register(card: dict[str, Any] = Body(...)) -> dict[str, Any]:
     if not name:
         raise HTTPException(status_code=422, detail="Agent Card sem name")
     now = time.time()
+    key = _key(name, stage)
     with _lock:
-        previous = _agents.get(name)
-        _agents[name] = {
+        previous = _agents.get(key)
+        _agents[key] = {
             "card": card,
+            "stage": stage,
             "registered_at": previous["registered_at"] if previous else now,
             "last_seen": now,
         }
         if previous is None or previous["card"] != card:
             _save()
-    return {"status": "ok", "name": name}
+    return {"status": "ok", "name": name, "stage": stage}
 
 
 @app.get("/agents")
-def list_agents(include_stale: bool = False) -> list[dict[str, Any]]:
+def list_agents(include_stale: bool = False, stage: str = PRODUCAO) -> list[dict[str, Any]]:
+    wanted = _stages(stage)
     with _lock:
         entries = list(_agents.values())
-    return [_public(e) for e in entries if include_stale or _is_active(e)]
+    return [
+        _public(e)
+        for e in entries
+        if _stage_of(e) in wanted and (include_stale or _is_active(e))
+    ]
 
 
 @app.get("/agents/search")
-def search(q: str, limit: int = 10) -> list[dict[str, Any]]:
+def search(q: str, limit: int = 10, stage: str = PRODUCAO) -> list[dict[str, Any]]:
+    """Procura por capacidade. Com várias fases, um agente aparece uma vez, na primeira fase pedida."""
+    wanted = _stages(stage)
     query_tokens = _tokens(q)
     with _lock:
-        entries = [e for e in _agents.values() if _is_active(e)]
-    scored = [(_score(e["card"], query_tokens), e) for e in entries]
+        entries = [e for e in _agents.values() if _is_active(e) and _stage_of(e) in wanted]
+    best: dict[str, dict[str, Any]] = {}
+    for e in sorted(entries, key=lambda e: wanted.index(_stage_of(e))):
+        best.setdefault(e["card"]["name"], e)
+    scored = [(_score(e["card"], query_tokens), e) for e in best.values()]
     scored = [(s, e) for s, e in scored if s > 0]
     scored.sort(key=lambda item: item[0], reverse=True)
     return [{**_public(e), "score": s} for s, e in scored[:limit]]
 
 
 @app.get("/agents/{name}")
-def get_agent(name: str) -> dict[str, Any]:
+def get_agent(name: str, stage: str = PRODUCAO) -> dict[str, Any]:
+    """Com várias fases (ex.: teste,producao) devolve a primeira que existir."""
     with _lock:
-        entry = _agents.get(name)
-    if entry is None:
-        raise HTTPException(status_code=404, detail=f"Agente '{name}' não registado")
-    return _public(entry)
+        for st in _stages(stage):
+            entry = _agents.get(_key(name, st))
+            if entry is not None:
+                return _public(entry)
+    raise HTTPException(status_code=404, detail=f"Agente '{name}' não registado ({stage})")
 
 
 @app.delete("/agents/{name}")
-def unregister(name: str) -> dict[str, str]:
+def unregister(name: str, stage: str = PRODUCAO) -> dict[str, str]:
     with _lock:
-        if _agents.pop(name, None) is not None:
+        if _agents.pop(_key(name, _check_stage(stage)), None) is not None:
             _save()
     return {"status": "ok"}
 
@@ -149,6 +193,7 @@ def unregister(name: str) -> dict[str, str]:
 def _public(entry: dict[str, Any]) -> dict[str, Any]:
     return {
         "card": entry["card"],
+        "stage": _stage_of(entry),
         "active": _is_active(entry),
         "last_seen": entry["last_seen"],
         "registered_at": entry["registered_at"],

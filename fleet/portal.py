@@ -1,0 +1,171 @@
+"""Portal web: lista de agentes e skills, conversa com o criador, testes e aprovação.
+
+Corre dentro da plataforma (fleet arrancar), em http://localhost:8080.
+Nesta fase não há login: quem aprova escreve o nome, que tem de ser o do aprovador
+definido no agente ou skill, e fica registado no histórico (ciclo.json).
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import HTMLResponse
+from google.adk.runners import Runner
+from google.adk.sessions import InMemorySessionService
+from pydantic import BaseModel
+
+from . import catalogo, ciclo
+from .catalogo import STAGE_PRODUCAO, STAGE_TESTE
+from .criador import criar_criador
+from .fontes import carregar_fontes
+from .plataforma import conversar
+from .relacoes_mapa import mapa
+
+if TYPE_CHECKING:
+    from .plataforma import Plataforma
+
+STATIC = Path(__file__).parent / "portal_static"
+
+
+class Mensagem(BaseModel):
+    texto: str
+    sessao: str | None = None
+
+
+class Marcacao(BaseModel):
+    indice: int
+    ok: bool
+    por: str = ""
+    nota: str = ""
+
+
+class Correr(BaseModel):
+    indice: int | None = None
+
+
+class Decisao(BaseModel):
+    por: str
+    motivo: str = ""
+
+
+def _ferramentas_resumo(ferramentas: list[dict[str, Any]]) -> list[str]:
+    return [f"{f['nome']}" + (" (simulado)" if f.get("status") == "simulado" else "") for f in ferramentas]
+
+
+def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
+    app = FastAPI(title="Agent Fleet — Portal")
+    criador_runner = Runner(
+        app_name="criador",
+        agent=criar_criador(plataforma, criador_model or getattr(plataforma, "criador_model", None)),
+        session_service=InMemorySessionService(),
+    )
+
+    def componente(tipo: str, nome: str) -> ciclo.Componente:
+        if tipo not in (ciclo.AGENTE, ciclo.SKILL):
+            raise HTTPException(404, "tipo deve ser agente ou skill")
+        comp = ciclo.Componente(tipo, nome)
+        if not comp.existe:
+            raise HTTPException(404, f"Não existe {tipo} '{nome}'")
+        return comp
+
+    def instancias(nome: str) -> dict[str, Any]:
+        out = {}
+        for stage in (STAGE_PRODUCAO, STAGE_TESTE):
+            inst = plataforma.instancias.get((nome, stage))
+            out[stage] = inst.url if inst else None
+            if (nome, stage) in plataforma.erros:
+                out[f"erro_{stage}"] = plataforma.erros[(nome, stage)]
+        return out
+
+    def resumo(comp: ciclo.Componente) -> dict[str, Any]:
+        r = comp.resumo()
+        alvo = comp.nome if comp.tipo == ciclo.AGENTE else comp.agente_de_teste
+        r["instancias"] = instancias(alvo) if alvo else {}
+        return r
+
+    @app.get("/", response_class=HTMLResponse)
+    def index() -> str:
+        return (STATIC / "index.html").read_text(encoding="utf-8")
+
+    @app.get("/api/estado")
+    def estado() -> dict[str, Any]:
+        return {
+            "componentes": [resumo(c) for c in ciclo.listar()],
+            "fontes": [f.resumo() for f in carregar_fontes().values()],
+            "catalogo": [t.resumo() for t in catalogo.CATALOGO.values()],
+            "registo": plataforma.registry_url,
+        }
+
+    @app.get("/api/componente/{tipo}/{nome}")
+    def detalhe(tipo: str, nome: str) -> dict[str, Any]:
+        comp = componente(tipo, nome)
+        return {
+            **resumo(comp),
+            "definicao": comp.ficheiro.read_text(encoding="utf-8"),
+            "relacoes": mapa(comp),
+        }
+
+    @app.get("/api/relacoes/{tipo}/{nome}")
+    def relacoes(tipo: str, nome: str) -> dict[str, Any]:
+        return mapa(componente(tipo, nome))
+
+    @app.post("/api/criador")
+    async def falar_criador(msg: Mensagem) -> dict[str, Any]:
+        return await conversar(criador_runner, msg.texto, msg.sessao, "portal")
+
+    def agente_de_teste(comp: ciclo.Componente) -> str:
+        alvo = comp.agente_de_teste
+        if not alvo or (alvo, STAGE_TESTE) not in plataforma.instancias:
+            erro = plataforma.erros.get((alvo or "", STAGE_TESTE), "")
+            raise HTTPException(409, f"Não há cópia de teste a correr para {alvo or comp.nome}. {erro}".strip())
+        return alvo
+
+    @app.post("/api/sandbox/{tipo}/{nome}")
+    async def sandbox(tipo: str, nome: str, msg: Mensagem) -> dict[str, Any]:
+        alvo = agente_de_teste(componente(tipo, nome))
+        return await plataforma.perguntar(alvo, STAGE_TESTE, msg.texto, msg.sessao, user_id="sandbox")
+
+    @app.post("/api/testes/{tipo}/{nome}/correr")
+    async def correr_testes(tipo: str, nome: str, pedido: Correr) -> dict[str, Any]:
+        comp = componente(tipo, nome)
+        alvo = agente_de_teste(comp)
+        indices = [pedido.indice] if pedido.indice is not None else range(len(comp.testes))
+        detalhes = []
+        for i in indices:
+            pergunta = comp.testes[i]["pergunta"]
+            r = await plataforma.perguntar(alvo, STAGE_TESTE, pergunta, None, user_id="testes")
+            comp.guardar_resposta(i, r["resposta"], _ferramentas_resumo(r["ferramentas"]))
+            detalhes.append({"indice": i, **r})
+        return {"componente": resumo(comp), "execucoes": detalhes}
+
+    @app.post("/api/testes/{tipo}/{nome}/marcar")
+    def marcar(tipo: str, nome: str, m: Marcacao) -> dict[str, Any]:
+        comp = componente(tipo, nome)
+        try:
+            comp.marcar(m.indice, m.ok, m.por, m.nota)
+        except (ValueError, IndexError) as e:
+            raise HTTPException(409, str(e)) from e
+        return resumo(comp)
+
+    @app.post("/api/aprovar/{tipo}/{nome}")
+    async def aprovar(tipo: str, nome: str, d: Decisao) -> dict[str, Any]:
+        comp = componente(tipo, nome)
+        try:
+            comp.aprovar(d.por)
+        except PermissionError as e:
+            raise HTTPException(409, str(e)) from e
+        await plataforma.sincronizar()
+        return resumo(comp)
+
+    @app.post("/api/retirar/{tipo}/{nome}")
+    async def retirar(tipo: str, nome: str, d: Decisao) -> dict[str, Any]:
+        comp = componente(tipo, nome)
+        if not d.por.strip():
+            raise HTTPException(409, "Indique o seu nome.")
+        comp.retirar(d.por, d.motivo)
+        await plataforma.sincronizar()
+        return resumo(comp)
+
+    return app

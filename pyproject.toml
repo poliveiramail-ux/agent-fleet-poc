@@ -17,10 +17,15 @@ dependencies = [
   "opentelemetry-exporter-otlp-proto-http>=1.30",  # Cloud Trace (e coletores OTLP)
   "gspread>=6",
   "google-auth-oauthlib>=1.2",
+  "google-api-python-client>=2.150",   # Gmail e Drive
+  "python-dotenv>=1.0",                # lê o .env sozinho (também no Windows)
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-asyncio>=0.24"]
+
+[project.scripts]
+fleet = "fleet.cli:main"
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -28,6 +33,9 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["fleet*", "registry*"]
+
+[tool.setuptools.package-data]
+fleet = ["portal_static/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

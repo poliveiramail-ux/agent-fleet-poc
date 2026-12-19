@@ -1,0 +1,124 @@
+# Criar agentes e skills sem código
+
+Qualquer pessoa cria um agente ou ensina uma competência nova (skill) a um agente
+que já existe, **só a conversar** com o assistente de criação, no portal. Nada passa
+a produção sem ser **testado e aprovado**.
+
+## Arrancar a plataforma (uma vez, quem gere o PC ou servidor)
+
+No Windows (PowerShell), na pasta do repositório:
+
+```powershell
+.venv\Scripts\activate
+pip install -e ".[dev]"
+fleet arrancar
+```
+
+O `.env` é lido sozinho (não é preciso `source`). Uma só janela corre tudo:
+
+| O quê | Onde |
+|---|---|
+| Portal | http://localhost:8080 |
+| Registo A2A | http://localhost:8000 |
+| Cada agente | portas a partir de 8101, escolhidas sozinhas |
+
+Os ids da Sheet de férias e da pasta da base de conhecimento vêm do `.env`
+(`FERIAS_SHEET_ID`, `KB_FOLDER_ID`). As fontes de dados que os agentes podem usar
+estão em [`fontes.yaml`](../fontes.yaml).
+
+## 1. Criar: conversar com o assistente
+
+No portal, **+ Criar agente ou skill**, e descreva o que precisa, por exemplo:
+
+- "Quero um agente que trate de justificações de faltas."
+- "Ensina o agente de férias a calcular dias úteis."
+
+O assistente pergunta o objetivo, que dados usa, que ações faz, se pede ajuda a
+outros agentes, se trata emails sozinho, quem aprova, e propõe perguntas de teste.
+Mostra um resumo e só grava depois de confirmar.
+
+Não se escreve código: as ações vêm de um **catálogo de ferramentas prontas**.
+
+| Ferramenta | O que faz | Altera dados? |
+|---|---|---|
+| `sheet_ler` | lê um separador de uma Google Sheet, com filtro | não |
+| `sheet_acrescentar` | acrescenta uma linha (ex.: registar um pedido) | sim |
+| `sheet_atualizar` | altera uma linha (ex.: aprovar um pedido, mudar um saldo) | sim |
+| `kb_procurar` | procura e lê documentos da base de conhecimento (Drive) | não |
+| `email_ler` | lê emails da caixa do RH | não |
+| `email_responder` | responde a um email e marca-o como lido | sim |
+| `email_enviar` | envia um email novo | sim |
+| `data_hoje` | data de hoje e dia da semana | não |
+| `dias_uteis` | dias úteis entre duas datas, sem fins de semana nem feriados | não |
+| `agentes_chamar` | procura outros agentes e pede-lhes ajuda (A2A) | não |
+
+Gatilho: `email_novo` faz um agente de produção tratar sozinho cada email novo da
+caixa do RH (verifica a cada minuto e marca o email com a etiqueta `agentes-recebido`).
+
+## 2. Testar
+
+Depois de criado, o agente ou skill fica **Em teste**:
+
+- corre só como **cópia de teste**: os agentes de produção não o encontram;
+- tudo o que **altera dados é simulado**: escrever na Sheet ou enviar um email mostra
+  o que teria sido feito, a laranja, mas não faz nada. As leituras usam os dados reais;
+- uma skill testa-se com a cópia de teste do agente a quem foi ensinada; a cópia de
+  produção desse agente continua sem ela.
+
+No separador **Teste** do portal:
+
+1. converse com ele como um colaborador faria;
+2. carregue em **Correr todas** para correr as perguntas de teste;
+3. marque cada resposta como **Certo** ou **Errado** (com uma nota do que falhou).
+
+Se algo estiver errado, peça a correção ao assistente. Cada alteração cria uma
+versão nova e apaga os resultados dos testes, que têm de ser corridos outra vez.
+
+### Com quem se relaciona
+
+O separador **Relações** (e o resumo no separador Teste) mostra:
+
+- **declaradas**: skills que usa, agentes que aprendem a skill, fontes de dados, e
+  outros agentes ou skills que usam as mesmas fontes;
+- **prováveis**: agentes a quem deve pedir ajuda (as capacidades deles aparecem nas
+  instruções) e agentes que o devem chamar quando estiver em produção;
+- **observadas**: chamadas reais entre agentes durante os testes.
+
+## 3. Aprovar
+
+No separador **Aprovação**, a pessoa definida como aprovador escreve o nome e carrega
+em **Aprovar e passar a produção**. Só é possível se:
+
+- todas as perguntas de teste estiverem marcadas como certas **nesta versão**;
+- o nome for o do aprovador definido;
+- num agente, todas as skills do `agent.yaml` já estiverem em produção.
+
+Ao aprovar, a definição é copiada para `publicado/`, o agente regista-se no registo
+como produção (os outros agentes passam a encontrá-lo) e as ações deixam de ser
+simuladas. A aprovação fica no histórico (`ciclo.json`: quem, quando, que versão).
+
+Alterar um agente em produção não o tira de produção: a versão aprovada continua a
+funcionar e a nova corre ao lado, em teste, até ser aprovada. **Retirar de produção**
+pára-o.
+
+## Onde fica cada coisa
+
+```
+fontes.yaml                     fontes de dados (nomes -> ids no .env)
+agents/<nome>/agent.yaml        definição atual (gerada pelo assistente)
+agents/<nome>/ciclo.json        estado, testes, aprovações, histórico
+skills/<nome>/SKILL.md          skill (instruções + ferramentas do catálogo)
+publicado/agents|skills/<nome>  versão aprovada, a que corre em produção
+```
+
+Ainda não há login no portal: o nome de quem aprova é o que se escreve. Para a
+plataforma de produção, o portal passa a usar a conta Google de cada pessoa.
+
+## Limitações nesta fase
+
+- Se o catálogo não tiver a ferramenta de que precisa, o assistente diz o que falta;
+  essa ferramenta tem de ser acrescentada em `fleet/catalogo.py` pela equipa técnica.
+- A base de conhecimento é procurada por palavras (sem Agent Search ainda).
+- Tudo corre num PC (`fleet arrancar`); o deploy no Agent Runtime fica para depois.
+- O caminho técnico (agent.yaml + tools.py à mão) continua a existir:
+  [criar-agente.md](criar-agente.md).
