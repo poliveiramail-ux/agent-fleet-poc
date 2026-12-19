@@ -1,7 +1,7 @@
 """Ponto de entrada do agente. Normalmente não precisa de alterar este ficheiro.
 
     python agent.py          arranca o agente por A2A (porta de agent.yaml)
-    adk web agents           (na raiz) abre a interface de testes do ADK
+    adk web --port 8080 agents   (na raiz) abre a interface de testes do ADK
 """
 
 from pathlib import Path

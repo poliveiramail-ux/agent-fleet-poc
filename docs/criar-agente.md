@@ -89,7 +89,7 @@ curl localhost:8001/.well-known/agent-card.json
 ```
 
 Para conversar com o agente numa interface web, use a do ADK:
-`adk web agents` (escolha o agente na lista).
+`adk web --port 8080 agents` (o porto 8000 é do registo; escolha o agente na lista).
 
 ## 5. Publicar
 
