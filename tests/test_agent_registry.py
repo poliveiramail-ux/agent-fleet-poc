@@ -120,3 +120,27 @@ def test_cartao_mostra_a_area_e_nao_o_email():
     assert build_card_dict(sem_area, [])["provider"]["organization"] == "Ana Silva"
     so_email = parse_config(base + "owner: ana@exemplo.pt\n")
     assert "provider" not in build_card_dict(so_email, [])
+
+
+async def test_servidor_mcp_envia_a_lista_de_ferramentas_como_objeto(monkeypatch):
+    """mcpServerSpec.content é um Struct: o Agent Registry recusa-o em texto (400)."""
+    import json
+
+    import httpx
+
+    from fleet import agent_registry
+
+    pedidos = []
+
+    async def fake_request(method, path, **kw):
+        pedidos.append((method, kw.get("json")))
+        if method == "GET":
+            return httpx.Response(404, request=httpx.Request("GET", "http://x"))
+        return httpx.Response(200, json={"done": True}, request=httpx.Request(method, "http://x"))
+
+    monkeypatch.setattr(agent_registry, "_request", fake_request)
+    monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "p")
+    spec = {"tools": [{"name": "ler_ferias", "description": "Lê"}]}
+    assert await agent_registry.register_mcp_server("fleet-workspace", "http://mcp:8300/mcp", "d", json.dumps(spec))
+    body = pedidos[-1][1]
+    assert body["mcpServerSpec"] == {"type": "TOOL_SPEC", "content": spec}
