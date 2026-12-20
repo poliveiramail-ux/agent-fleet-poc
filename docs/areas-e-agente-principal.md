@@ -55,8 +55,11 @@ This guide summarises what is already implemented.
   to save and explains that it should ask the owner (`agentes_chamar` + `depende_de`). If
   only the knowledge is needed, it is taught a skill of the owner.
 - An email inbox with an owner already has someone watching it: no other `email_novo`
-  trigger is added. The owner of an entry point routes what isn't its own to the main
-  agent of the right area.
+  trigger is added. The owner only watches the inbox: once an area has its main agent in
+  production, each new email goes to the **email reception** (`rececao_email`, like the
+  chat's reception). It picks the area that owns the request and passes it, with the
+  sender's name and email, to that area's main agent; the area's answer is sent as the
+  reply. Without areas in production, the owner gets the email and replies itself.
 - The creator shows the owners with `ver_donos_de_recursos`.
 
 ## Dependencies and observed links

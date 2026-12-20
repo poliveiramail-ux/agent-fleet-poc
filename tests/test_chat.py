@@ -35,7 +35,7 @@ class RececaoFalsa(BaseLlm):
 
 
 def fabrica(nome: str, stage: str) -> BaseLlm:
-    return RececaoFalsa() if nome == "rececao_chat" else AgenteFalso()
+    return RececaoFalsa() if nome in ("rececao_chat", "rececao_email") else AgenteFalso()
 
 
 async def _aprovar(portal: httpx.AsyncClient) -> None:
@@ -118,6 +118,34 @@ async def test_chat_dos_colaboradores(home):
             from fleet import relacoes
 
             assert not [c for c in relacoes.chamadas() if c["de"] == "rececao_chat"]
+
+            # Email novo na caixa do RH: vai pela receção do email ao principal da área
+            # (não ao agente que verifica a caixa), e a resposta da área segue por email.
+            from fleet import catalogo, gatilhos
+
+            enviados = []
+            orig = catalogo.responder_no_gmail
+            catalogo.responder_no_gmail = lambda email_id, texto, simular=False: (
+                enviados.append((email_id, texto)) or {"status": "ok", "para": "Ana Silva <ana.silva@empresa.pt>",
+                                                       "assunto": "Re: Faltas", "texto": texto})
+            try:
+                out = await gatilhos.entregar(plat, "justificacao_faltas", {
+                    "email_id": "m1", "de": "Ana Silva <ana.silva@empresa.pt>", "assunto": "Faltas",
+                    "data": "", "texto": "Que faltas são justificadas?"})
+            finally:
+                catalogo.responder_no_gmail = orig
+            assert out["areas"] == ["Faltas e justificações"] and out["envio"]["status"] == "ok"
+            assert enviados and enviados[0][0] == "m1" and "artigo 249" in enviados[0][1]
+            for inst in plat.instancias.values():
+                inst.fleet_agent.events.flush()
+            with (tmp / "events.csv").open(encoding="utf-8") as f:
+                eventos = [e for e in csv.DictReader(f) if e["process_id"] == out["process_id"]]
+            assert any(e["agente"] == "principal_faltas_e_justificacoes" and e["evento"] == "pedido_recebido"
+                       and "via agent rececao_email: Request from the employee Ana Silva <ana.silva@empresa.pt>, "
+                       "through the HR email inbox" in e["detalhe"] for e in eventos)
+            proc = next(p for p in (await portal.get("/api/monitor")).json()["processos"]
+                        if p["process_id"] == out["process_id"])
+            assert proc["entrada"] == "email inbox"
         assert any(p.suffix == ".json" for p in (tmp / "conversas").iterdir())
     finally:
         await plat.parar()

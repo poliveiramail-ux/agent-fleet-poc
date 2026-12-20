@@ -52,14 +52,14 @@ CANAL = "chat"
 PESSOA_NOME, PESSOA_EMAIL = "chat_pessoa_nome", "chat_pessoa_email"
 
 INSTRUCAO = """
-You are the reception of the employee chat. Employees ask questions and make requests here.
+You are the reception of the {canal}. Employees ask questions and make requests here.
 You do NOT answer anything yourself, not even from what you know by heart: the areas answer.
 
 How you work:
 1. Use areas_disponiveis to see which areas exist and what each one handles.
 2. Pass the request with perguntar_area to the area that OWNS it (the area of the action or
    the data, not the employee's own area). Write the request in full: the area does not see
-   this chat, so include what the employee said earlier in the conversation when it matters.
+   this conversation, so include what the employee said earlier in the conversation when it matters.
 3. If the request mixes subjects from several areas, send it to the area that owns the main
    action: that area's main agent asks the other areas itself. Do not split it.
 4. If you can't tell which area owns it, ask the employee ONE short question.
@@ -156,17 +156,19 @@ def _acrescentar(pessoa: str, conversa_id: str | None, titulo: str, mensagens: l
 class Chat:
     """A receção do chat (agente ADK) e as conversas guardadas."""
 
-    def __init__(self, model: str | BaseLlm | None = None):
+    def __init__(self, model: str | BaseLlm | None = None, nome: str = NOME, canal: str = CANAL,
+                 descricao_canal: str = "employee chat"):
         if model is None:
             from .criador import DEFAULT_MODEL
 
             model = os.environ.get("FLEET_CHAT_MODEL") or os.environ.get("FLEET_DEFAULT_MODEL", DEFAULT_MODEL)
-        self.events = get_event_logger(NOME)
+        self.nome, self.canal, self.descricao_canal = nome, canal, descricao_canal
+        self.events = get_event_logger(nome)
         self.agent = LlmAgent(
-            name=NOME,
-            description="Reception of the employee chat: passes each request to the right area.",
+            name=nome,
+            description=f"Reception of the {descricao_canal}: passes each request to the right area.",
             model=resolve_model(model),
-            instruction=INSTRUCAO,
+            instruction=INSTRUCAO.replace("{canal}", descricao_canal),
             tools=[self._ferramenta_areas(), self._ferramenta_perguntar()],
             generate_content_config=config_raciocinio(model, encaminha=True),
             before_agent_callback=self._antes,
@@ -174,7 +176,7 @@ class Chat:
             after_tool_callback=self._depois_ferramenta,
             after_agent_callback=self._depois,
         )
-        self.runner = Runner(app_name=NOME, agent=self.agent, session_service=InMemorySessionService())
+        self.runner = Runner(app_name=nome, agent=self.agent, session_service=InMemorySessionService())
 
     # --- ferramentas da receção ---
     @staticmethod
@@ -191,7 +193,7 @@ class Chat:
         return areas_disponiveis
 
     def _ferramenta_perguntar(self):
-        events = self.events
+        events, nome_rececao, descricao_canal = self.events, self.nome, self.descricao_canal
 
         async def perguntar_area(area: str, pedido: str, tool_context: ToolContext) -> dict[str, Any]:
             """Passes the employee's request to an area and returns the area's answer.
@@ -213,9 +215,9 @@ class Chat:
             nome = tool_context.state.get(PESSOA_NOME, "")
             email = tool_context.state.get(PESSOA_EMAIL, "")
             quem = f"{nome} <{email}>" if nome and email else (nome or email)
-            mensagem = f"Request from the employee {quem}, through the employee chat:\n{pedido}"
+            mensagem = f"Request from the employee {quem}, through the {descricao_canal}:\n{pedido}"
             process_id = current_process_id(tool_context)
-            meta: dict[str, Any] = {CALLER_KEY: NOME}
+            meta: dict[str, Any] = {CALLER_KEY: nome_rececao}
             if process_id:
                 meta[PROCESS_ID_KEY] = process_id
             chave = f"a2a_context:{principal}"
@@ -238,7 +240,7 @@ class Chat:
         callback_context.state[LAST_ANSWER_KEY] = ""
         content = callback_context.user_content
         texto = " ".join(p.text for p in content.parts if p.text) if content and content.parts else ""
-        self.events.log("pedido_recebido", f"via {CANAL}: {texto}", tool_context=callback_context)
+        self.events.log("pedido_recebido", f"via {self.canal}: {texto}", tool_context=callback_context)
 
     @staticmethod
     def _depois_modelo(callback_context, llm_response):
@@ -257,9 +259,34 @@ class Chat:
         self.events.log("resposta_enviada", callback_context.state.get(LAST_ANSWER_KEY, ""), tool_context=callback_context)
 
     # --- uma mensagem de uma pessoa ---
-    async def mensagem(self, pessoa: str, nome: str, texto: str, conversa_id: str | None = None) -> dict[str, Any]:
+    async def pedido(self, pessoa: str, nome: str, texto: str, conversa_id: str) -> dict[str, Any]:
+        """Passa um pedido pela receção, sem guardar conversa. Devolve a resposta, as
+        ferramentas usadas, o process id, as áreas que responderam e o erro, se houve."""
         from .plataforma import conversar
 
+        chave = chave_pessoa(pessoa)
+        # A sessão ADK é a conversa, e é só desta pessoa (user_id).
+        service = self.runner.session_service
+        if await service.get_session(app_name=self.nome, user_id=chave, session_id=conversa_id) is None:
+            email = chave if "@" in chave else ""
+            await service.create_session(
+                app_name=self.nome, user_id=chave, session_id=conversa_id,
+                state={PESSOA_NOME: (nome or "").strip() or (chave if not email else ""), PESSOA_EMAIL: email},
+            )
+        try:
+            r = await conversar(self.runner, texto, conversa_id, chave)
+        except Exception as e:  # noqa: BLE001
+            logger.exception("%s: the reception failed", self.nome)
+            r = {"resposta": "", "ferramentas": [], "process_id": None, "erro": str(e)}
+        finally:
+            self.events.flush()
+        r["areas"] = [a for a in dict.fromkeys(
+            f["args"].get("area", "") for f in r["ferramentas"]
+            if f["nome"] == "perguntar_area" and f.get("status") == "ok"
+        ) if a]
+        return r
+
+    async def mensagem(self, pessoa: str, nome: str, texto: str, conversa_id: str | None = None) -> dict[str, Any]:
         chave = chave_pessoa(pessoa)
         texto = texto.strip()
         if not texto:
@@ -267,29 +294,11 @@ class Chat:
         if conversa_id and obter_conversa(chave, conversa_id) is None:
             raise LookupError("Conversation not found.")
         conversa_id = conversa_id or uuid.uuid4().hex[:16]
-        # A sessão ADK é a conversa, e é só desta pessoa (user_id).
-        service = self.runner.session_service
-        if await service.get_session(app_name=NOME, user_id=chave, session_id=conversa_id) is None:
-            email = chave if "@" in chave else ""
-            await service.create_session(
-                app_name=NOME, user_id=chave, session_id=conversa_id,
-                state={PESSOA_NOME: (nome or "").strip() or (chave if not email else ""), PESSOA_EMAIL: email},
-            )
         enviada = {"de": "eu", "texto": texto, "em": _agora()}
-        try:
-            r = await conversar(self.runner, texto, conversa_id, chave)
-        except Exception as e:  # noqa: BLE001
-            logger.exception("Chat: the reception failed")
-            r = {"resposta": "", "ferramentas": [], "process_id": None, "erro": str(e)}
-        finally:
-            self.events.flush()
-        areas_resposta = list(dict.fromkeys(
-            f["args"].get("area", "") for f in r["ferramentas"]
-            if f["nome"] == "perguntar_area" and f.get("status") == "ok"
-        ))
+        r = await self.pedido(chave, nome, texto, conversa_id)
         resposta = r["resposta"] or "Sorry, I couldn't get an answer right now. Please try again in a moment."
         recebida = {"de": "agente", "texto": resposta, "em": _agora(), "process_id": r.get("process_id"),
-                    "areas": [a for a in areas_resposta if a]}
+                    "areas": r["areas"]}
         if r.get("erro"):
             recebida["erro"] = True
         conv = _acrescentar(chave, conversa_id, texto, [enviada, recebida])
