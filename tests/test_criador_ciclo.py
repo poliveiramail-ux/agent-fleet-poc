@@ -369,6 +369,20 @@ def test_fluxo_entradas_consultas_e_saidas(home):
     s = fluxo(ciclo.Componente(ciclo.SKILL, "dias-uteis"))
     assert [x["agente"]["nome"] for x in s] == ["faltas"] and s[0]["skills"][0]["destaque"]
 
+    from fleet.relacoes_mapa import workflow
+
+    w = workflow(ciclo.Componente(ciclo.AGENTE, "faltas"))[0]
+    assert w["entradas"][0]["tipo"] == "portal"
+    assert any(e["tipo"] == "agente" and e["nome"] == "rececionista" for e in w["entradas"])
+    skill = next(x for x in w["ferramentas"] if x["tipo"] == "skill")
+    assert skill["id"] == "skill:dias-uteis" and skill["pai"] == w["agente"]["id"]
+    assert any(x["pai"] == "skill:dias-uteis" and x["nome"].startswith("Calcula dias úteis") for x in w["ferramentas"])
+    assert any(x["tipo"] == "agente" and x["nome"] == "juridico" for x in w["ferramentas"])
+    assert w["saidas"][0]["tipo"] == "resposta"
+    assert any(x.get("simulado_em_teste") and "Sheet ferias" in x["nome"] for x in w["saidas"])
+    ws = workflow(ciclo.Componente(ciclo.SKILL, "dias-uteis"))
+    assert ws[0]["agente"]["nome"] == "faltas" and any(x.get("destaque") for x in ws[0]["ferramentas"])
+
 
 def test_monitor_percurso_entre_agentes():
     from fleet import monitor

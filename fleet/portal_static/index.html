@@ -235,13 +235,13 @@ async function vistaComponente(tipo, nome) {
   }
 
   if (st.separador === "relacoes") {
-    el.innerHTML = `${(c.fluxo || []).map((f, i) => `<div class="card"><h3 style="margin-top:0">Fluxo do pedido${c.fluxo.length > 1 || tipo === "skill" ? " em " + esc(f.agente.nome) : ""}</h3>
-        <p class="muted" style="margin-top:0">Por onde chega o pedido, o que o agente consulta e por onde sai a resposta.</p>
-        <div id="fluxo-${i}"></div></div>`).join("")}
-      <div class="card"><h3 style="margin-top:0">Mapa de relações</h3>
-        <p class="muted" style="margin-top:0">Cada ligação sai da direita de um nó e entra na esquerda do seguinte, como num workflow.</p><div class="legend" style="margin-bottom:8px">
-        <span>── declarada</span><span>- - - provável (pelas instruções e palavras-chave)</span><span style="color:var(--prod)">━━ observada nos testes</span></div>
-      <div id="grafo"></div><ul>${c.relacoes.resumo.map(f => `<li>${esc(f)}</li>`).join("")}</ul></div>
+    const wfs = c.workflow || [];
+    el.innerHTML = `${wfs.map((f, i) => `<div class="card"><h3 style="margin-top:0">Workflow${wfs.length > 1 || tipo === "skill" ? " de " + esc(f.agente.nome) : ""}</h3>
+        <p class="muted" style="margin-top:0">Da esquerda para a direita: por onde chega o pedido, o agente e por onde sai a resposta. Por baixo do agente, o que ele usa pelo caminho: skills, dados e outros agentes.</p>
+        <div class="legend" style="margin-bottom:8px"><span>── declarada</span><span>- - - provável (pelas instruções e palavras-chave)</span><span style="color:var(--prod)">━━ vista nos testes</span><span style="color:#b7791f">▭ simulado em teste</span><span style="color:#c05621">- - - por aprovar</span></div>
+        <div id="wf-${i}"></div></div>`).join("")}
+      <div class="card"><h3 style="margin-top:0">${wfs.length ? "Em resumo" : "Relações"}</h3>
+      ${wfs.length ? "" : `<div id="grafo"></div>`}<ul>${c.relacoes.resumo.map(f => `<li>${esc(f)}</li>`).join("")}</ul></div>
       ${(c.relacoes.ligacoes_por_aprovar || []).length ? `<div class="card"><h3 style="margin-top:0">Ligações por aprovar</h3>
         <p class="muted" style="margin-top:0">Chamadas observadas nos testes que não estavam declaradas (o agente encontrou o outro por pesquisa). O aprovador da área do agente chamado decide se ficam.</p>
         <table><tbody>${c.relacoes.ligacoes_por_aprovar.map(l => `<tr><td>${esc(l.de)} → <b>${esc(l.para)}</b>${l.area ? ` <span class="muted">(área ${esc(l.area)})</span>` : ""}</td>
@@ -251,8 +251,8 @@ async function vistaComponente(tipo, nome) {
       try { await api(`/api/ligacoes/${b.dataset.ligPara}/aprovar`, { de: b.dataset.ligDe, por }); } catch (e) { alertar(e); }
       vistaComponente(tipo, nome);
     });
-    desenharGrafo(document.getElementById("grafo"), c.relacoes);
-    (c.fluxo || []).forEach((f, i) => desenharFluxo(document.getElementById(`fluxo-${i}`), f));
+    if (wfs.length) wfs.forEach((f, i) => desenharWorkflow(document.getElementById(`wf-${i}`), f));
+    else desenharGrafo(document.getElementById("grafo"), c.relacoes);
   }
 
   if (st.separador === "aprovacao") {
@@ -405,87 +405,157 @@ function desenharSequencia(el, r) {
     <defs><marker id="sseta" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#4a5360"/></marker></defs>${svg}</svg>`;
 }
 
-// --- diagrama de fluxo: entradas -> agente (skills) -> saídas, consultas por baixo ------
-function linhasTexto(t, max) {
-  const out = []; let cur = "";
-  String(t).split(" ").forEach(p => { if ((cur + " " + p).trim().length > max && cur) { out.push(cur); cur = p; } else cur = (cur + " " + p).trim(); });
-  if (cur) out.push(cur);
-  return out.slice(0, 3);
-}
-function caixa(x, y, w, h, titulo, sub, o = {}) {
-  const linhas = linhasTexto(titulo, Math.floor(w / 7.4)).slice(0, 2);
-  const subs = sub ? linhasTexto(sub, Math.floor(w / 6.3)).slice(0, 2) : [];
-  const y0 = y + h / 2 - ((linhas.length - 1) * 15 + subs.length * 13) / 2 + 4;
-  return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="${o.fill || "#fff"}" stroke="${o.stroke || "#8a94a3"}" stroke-width="1.5" ${o.dash ? 'stroke-dasharray="6 4"' : ""}/>
-    ${linhas.map((l, i) => `<text x="${x + w / 2}" y="${y0 + i * 15}" text-anchor="middle" font-weight="600" fill="${o.color || "#1d2228"}">${esc(l)}</text>`).join("")}
-    ${subs.map((l, i) => `<text x="${x + w / 2}" y="${y0 + linhas.length * 15 + i * 13}" text-anchor="middle" font-size="11" fill="${o.subColor || "#67707b"}">${esc(l)}</text>`).join("")}`;
-}
-function seta(x1, y1, x2, y2, o = {}) {
-  return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${o.cor || "#8a94a3"}" stroke-width="${o.w || 1.5}" ${o.dash ? 'stroke-dasharray="6 5"' : ""} marker-end="url(#fseta)" ${o.dupla ? 'marker-start="url(#fseta)"' : ""}/>`;
-}
-function desenharFluxo(el, f) {
-  const W = 960, BW = 220, BH = 66, GAP = 14;
-  const xE = 10, xA = W / 2 - 130, wA = 260, xS = W - BW - 10;
-  const skillsH = f.skills.length ? 30 + f.skills.length * 30 : 0;
-  const hA = Math.max(90, 62 + skillsH);
-  const altCol = n => n * BH + Math.max(n - 1, 0) * GAP;
-  const topo = 34, hTopo = Math.max(altCol(f.entradas.length), altCol(f.saidas.length), hA);
-  const yA = topo + (hTopo - hA) / 2;
-  const meioA = yA + hA / 2;
-  let svg = "";
-  const cab = (x, w, t) => `<text x="${x + w / 2}" y="18" text-anchor="middle" font-size="11" font-weight="600" fill="#67707b" letter-spacing=".05em">${t}</text>`;
-  svg += cab(xE, BW, "ENTRADA DO PEDIDO") + cab(xA, wA, "AGENTE") + cab(xS, BW, "SAÍDA DA RESPOSTA");
-  // entradas
-  let y = topo + (hTopo - altCol(f.entradas.length)) / 2;
-  f.entradas.forEach(e => {
-    const prov = e.natureza === "provavel", obs = e.natureza === "observada";
-    svg += caixa(xE, y, BW, BH, e.tipo === "agente" ? "Agente " + e.nome : e.nome, e.descricao, { stroke: "#2c7a7b", dash: prov });
-    svg += seta(xE + BW, y + BH / 2, xA - 4, meioA, { cor: obs ? "#2f855a" : "#8a94a3", w: obs ? 3 : 1.5, dash: prov });
-    y += BH + GAP;
-  });
-  // agente e skills
-  svg += `<rect x="${xA}" y="${yA}" width="${wA}" height="${hA}" rx="12" fill="#2f5bd3"/>
-    <text x="${xA + wA / 2}" y="${yA + 26}" text-anchor="middle" font-weight="700" fill="#fff">${esc(f.agente.nome)}</text>
-    <text x="${xA + wA / 2}" y="${yA + 44}" text-anchor="middle" font-size="11" fill="#e8edff">${esc(ROTULO[f.agente.estado] || f.agente.estado)}</text>`;
-  if (f.skills.length) {
-    svg += `<text x="${xA + 14}" y="${yA + 70}" font-size="11" fill="#e8edff">Skills:</text>`;
-    f.skills.forEach((s, i) => {
-      const sy = yA + 78 + i * 30;
-      svg += `<rect x="${xA + 12}" y="${sy}" width="${wA - 24}" height="24" rx="12" fill="${s.destaque ? "#fdf4e3" : "#efe9fb"}" stroke="${s.destaque ? "#b7791f" : "#805ad5"}"/>
-        <text x="${xA + wA / 2}" y="${sy + 16}" text-anchor="middle" font-size="12" fill="#44337a">${esc(s.nome)} · ${esc(ROTULO[s.estado] || s.estado)}</text>`;
-    });
+// --- workflow (estilo n8n): fluxo do pedido + relações num só diagrama ----------------
+function iconeWf(nome, cx, cy, c, k = 1) {
+  const s = v => v * k, st = `fill="none" stroke="${c}" stroke-width="${2.4 * k}" stroke-linecap="round" stroke-linejoin="round"`;
+  switch (nome) {
+    case "agente": return `<rect x="${cx - s(16)}" y="${cy - s(8)}" width="${s(32)}" height="${s(24)}" rx="${s(6)}" ${st}/>
+      <circle cx="${cx - s(7)}" cy="${cy + s(4)}" r="${s(3)}" fill="${c}"/><circle cx="${cx + s(7)}" cy="${cy + s(4)}" r="${s(3)}" fill="${c}"/>
+      <path d="M${cx},${cy - s(8)} v${s(-7)}" ${st}/><circle cx="${cx}" cy="${cy - s(17)}" r="${s(3)}" fill="${c}"/>`;
+    case "skill": return `<path d="M${cx + s(3)},${cy - s(18)} L${cx - s(10)},${cy + s(3)} L${cx},${cy + s(3)} L${cx - s(3)},${cy + s(18)} L${cx + s(10)},${cy - s(4)} L${cx},${cy - s(4)} Z" ${st}/>`;
+    case "folha": return `<rect x="${cx - s(14)}" y="${cy - s(16)}" width="${s(28)}" height="${s(32)}" rx="${s(3)}" ${st}/>
+      <path d="M${cx - s(14)},${cy - s(6)} h${s(28)} M${cx - s(14)},${cy + s(4)} h${s(28)} M${cx - s(3)},${cy - s(6)} v${s(22)}" ${st}/>`;
+    case "livro": return `<path d="M${cx},${cy - s(10)} C${cx - s(6)},${cy - s(15)} ${cx - s(13)},${cy - s(15)} ${cx - s(17)},${cy - s(13)} V${cy + s(13)} C${cx - s(13)},${cy + s(11)} ${cx - s(6)},${cy + s(11)} ${cx},${cy + s(16)} C${cx + s(6)},${cy + s(11)} ${cx + s(13)},${cy + s(11)} ${cx + s(17)},${cy + s(13)} V${cy - s(13)} C${cx + s(13)},${cy - s(15)} ${cx + s(6)},${cy - s(15)} ${cx},${cy - s(10)} V${cy + s(16)}" ${st}/>`;
+    case "email": return `<rect x="${cx - s(17)}" y="${cy - s(12)}" width="${s(34)}" height="${s(24)}" rx="${s(3)}" ${st}/><path d="M${cx - s(16)},${cy - s(10)} L${cx},${cy + s(2)} L${cx + s(16)},${cy - s(10)}" ${st}/>`;
+    case "calendario": return `<rect x="${cx - s(15)}" y="${cy - s(12)}" width="${s(30)}" height="${s(28)}" rx="${s(3)}" ${st}/>
+      <path d="M${cx - s(15)},${cy - s(3)} h${s(30)} M${cx - s(8)},${cy - s(17)} v${s(9)} M${cx + s(8)},${cy - s(17)} v${s(9)}" ${st}/>`;
+    case "portal": return `<path d="M${cx - s(17)},${cy - s(13)} h${s(34)} v${s(22)} h${s(-20)} l${s(-8)},${s(8)} v${s(-8)} h${s(-6)} Z" ${st}/>
+      <path d="M${cx - s(9)},${cy - s(5)} h${s(18)} M${cx - s(9)},${cy + s(1)} h${s(11)}" ${st}/>`;
+    case "resposta": return `<path d="M${cx + s(17)},${cy - s(13)} h${s(-34)} v${s(22)} h${s(20)} l${s(8)},${s(8)} v${s(-8)} h${s(6)} Z" ${st}/>
+      <path d="M${cx - s(6)},${cy - s(2)} l${s(5)},${s(5)} l${s(9)},${s(-10)}" ${st}/>`;
+    case "pesquisa": return `<circle cx="${cx - s(4)}" cy="${cy - s(4)}" r="${s(11)}" ${st}/><path d="M${cx + s(4)},${cy + s(4)} l${s(10)},${s(10)}" ${st}/>`;
+    default: return `<ellipse cx="${cx}" cy="${cy - s(10)}" rx="${s(14)}" ry="${s(5)}" ${st}/>
+      <path d="M${cx - s(14)},${cy - s(10)} v${s(20)} a${s(14)},${s(5)} 0 0 0 ${s(28)},0 v${s(-20)}" ${st}/>`;
   }
+}
+
+function partirTexto(t, max) {
+  const linhas = []; let atual = "";
+  String(t).split(" ").map(p => p.length > max ? p.slice(0, max - 1) + "…" : p).forEach(p => { if (atual && (atual + " " + p).length > max) { linhas.push(atual); atual = p; } else atual = atual ? atual + " " + p : p; });
+  if (atual) linhas.push(atual);
+  return linhas;
+}
+
+function desenharWorkflow(el, w) {
+  const NODE = 80, CW = 240, CH = 96, ROWH = 128, R = 34, SP = 172, PADX = 40, TOPO = 46;
+  const COR = { agente: "#2f5bd3", skill: "#805ad5", dados: "#2c7a7b", portal: "#2c7a7b", email: "#2c7a7b", resposta: "#2f855a", sim: "#b7791f", aprovar: "#c05621" };
+  const nE = Math.max(w.entradas.length, 1), nS = Math.max(w.saidas.length, 1);
+  const blocoH = Math.max(nE, nS) * ROWH, meio = TOPO + blocoH / 2;
+  const xE = PADX + 30, xC = xE + NODE + 230, xS = xC + CW + 200;
+  const cxC = xC + CW / 2, yC = meio - CH / 2;
+  // sub-nós (por baixo do agente): skills, consultas e agentes; e os filhos das skills numa 2.ª linha
+  const ordem = { skill: 0, dados: 1, agente: 2 };
+  const diretos = w.ferramentas.filter(f => f.pai === w.agente.id).sort((a, b) => ordem[a.tipo] - ordem[b.tipo]);
+  const filhos = w.ferramentas.filter(f => f.pai !== w.agente.id);
+  const pos = {};
+  const ySub1 = TOPO + blocoH + 70, ySub2 = ySub1 + 150;
+  diretos.forEach((f, i) => { pos[f.id] = [cxC + (i - (diretos.length - 1) / 2) * SP, ySub1]; });
+  let ultimo = -Infinity;
+  diretos.filter(f => f.tipo === "skill").forEach(s => {
+    const meus = filhos.filter(f => f.pai === s.id);
+    meus.forEach((f, i) => {
+      const x = Math.max(pos[s.id][0] + (i - (meus.length - 1) / 2) * SP, ultimo + SP);
+      pos[f.id] = [x, ySub2]; ultimo = x;
+    });
+  });
+  // entradas e saídas, empilhadas à volta da linha do agente
+  w.entradas.forEach((e, i) => { pos[e.id] = [xE, meio - (w.entradas.length - 1) * ROWH / 2 + i * ROWH - NODE / 2]; });
+  w.saidas.forEach((s, i) => { pos[s.id] = [xS, meio - (w.saidas.length - 1) * ROWH / 2 + i * ROWH - NODE / 2]; });
+  // limites e deslocação para caber tudo
+  const xsSub = Object.entries(pos).filter(([id]) => w.ferramentas.some(f => f.id === id)).map(([, p]) => p[0]);
+  const minX = Math.min(PADX, ...xsSub.map(x => x - R - 60)), desl = PADX - minX;
+  const maxX = Math.max(xS + NODE + 90, ...xsSub.map(x => x + R + 70)) + desl;
+  const temFilhos = filhos.length > 0;
+  const H = (diretos.length ? (temFilhos ? ySub2 : ySub1) + R + 88 : TOPO + blocoH + 20);
+  const W = Math.max(900, maxX + PADX);
+  const X = x => x + desl;
+  const pilula = (x, y, txt, cor, borda) => {
+    const ls = partirTexto(txt, 24), lw = Math.max(...ls.map(t => t.length)) * 6.2 + 18, lh = ls.length * 14 + 8;
+    return `<g><rect x="${x - lw / 2}" y="${y - lh / 2}" width="${lw}" height="${lh}" rx="${Math.min(11, lh / 2)}" fill="#fff" stroke="${borda}"/>
+      ${ls.map((t, i) => `<text x="${x}" y="${y - lh / 2 + 15 + i * 14}" text-anchor="middle" font-size="11" fill="${cor}">${esc(t)}</text>`).join("")}</g>`;
+  };
+  const estiloLig = (n, extra = {}) => {
+    const obs = n.natureza === "observada", prov = n.natureza === "provavel";
+    const cor = n.por_aprovar ? COR.aprovar : obs ? "#2f855a" : extra.sim ? COR.sim : "#9aa3ae";
+    return { cor, w: obs ? 3 : 2, dash: prov || n.por_aprovar, seta: n.por_aprovar ? "l" : obs ? "v" : extra.sim ? "s" : "" };
+  };
+  let ligs = "", pils = "", nos = "";
+  const curvaH = (x1, y1, x2, y2, e, rot) => {
+    const dx = Math.max(60, (x2 - x1) / 2);
+    ligs += `<path d="M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}" fill="none" stroke="${e.cor}" stroke-width="${e.w}" ${e.dash ? 'stroke-dasharray="7 6"' : ""} marker-end="url(#wfseta${e.seta})"/>`;
+    if (rot) pils += pilula((x1 + x2) / 2, (y1 + y2) / 2, rot, "#4a5360", e.cor === "#9aa3ae" ? "#e3e6ea" : e.cor);
+  };
+  const curvaV = (x1, y1, x2, y2, e, rot) => {
+    const dy = Math.max(30, (y2 - y1) / 2);
+    ligs += `<path d="M${x1},${y1} C${x1},${y1 + dy} ${x2},${y2 - dy} ${x2},${y2}" fill="none" stroke="${e.cor}" stroke-width="${e.w}" ${e.dash ? 'stroke-dasharray="7 6"' : ""} marker-end="url(#wfseta${e.seta})"/>`;
+    if (rot) pils += pilula(x2, y2 - 34, rot, "#4a5360", e.cor === "#9aa3ae" ? "#e3e6ea" : e.cor);
+  };
+  const legenda = (x, y, nome, sub, estado, cor) => {
+    const ls = partirTexto(nome, 24).slice(0, 2);
+    let t = ls.map((l, i) => `<text x="${x}" y="${y + i * 15}" text-anchor="middle" font-weight="600" font-size="12.5" fill="#1d2228">${esc(l)}</text>`).join("");
+    const extra = [sub, estado].filter(Boolean).join(" · ");
+    partirTexto(extra, 30).slice(0, 2).forEach((l, i) => { t += `<text x="${x}" y="${y + ls.length * 15 + 1 + i * 13}" text-anchor="middle" font-size="11" fill="${cor || "#67707b"}">${esc(l)}</text>`; });
+    return t;
+  };
+  const porta = (x, y) => `<circle cx="${x}" cy="${y}" r="6" fill="#fff" stroke="#9aa3ae" stroke-width="1.5"/>`;
+  // entradas (gatilhos com o lado esquerdo arredondado, como no n8n)
+  w.entradas.forEach(e => {
+    const [x0, y] = pos[e.id], x = X(x0), c = COR[e.tipo] || COR.agente, ag = e.tipo === "agente";
+    const forma = ag ? `<rect x="${x}" y="${y}" width="${NODE}" height="${NODE}" rx="14" fill="#fff" stroke="#c9ced6" stroke-width="1.5"/>`
+      : `<path d="M${x + NODE / 2},${y} H${x + NODE - 14} Q${x + NODE},${y} ${x + NODE},${y + 14} V${y + NODE - 14} Q${x + NODE},${y + NODE} ${x + NODE - 14},${y + NODE} H${x + NODE / 2} A${NODE / 2},${NODE / 2} 0 0 1 ${x + NODE / 2},${y} Z" fill="#fff" stroke="#c9ced6" stroke-width="1.5"/>`;
+    nos += `<g><title>${esc(e.nome)}</title><rect x="${x + 3}" y="${y + 4}" width="${NODE}" height="${NODE}" rx="${ag ? 14 : 40}" fill="#000" opacity=".05"/>${forma}
+      ${iconeWf(ag ? "agente" : e.tipo, x + NODE / 2, y + NODE / 2, c)}${ag ? porta(x, y + NODE / 2) : ""}${porta(x + NODE, y + NODE / 2)}
+      ${legenda(x + NODE / 2, y + NODE + 18, e.nome, e.sub, e.estado ? ROTULO[e.estado] || e.estado : "")}</g>`;
+    curvaH(x + NODE + 6, y + NODE / 2, X(xC) - 8, meio, estiloLig(e), e.por_aprovar ? e.rotulo + " · por aprovar" : e.rotulo);
+  });
   // saídas
-  y = topo + (hTopo - altCol(f.saidas.length)) / 2;
-  f.saidas.forEach(s => {
-    const sim = s.simulado_em_teste;
-    svg += caixa(xS, y, BW, BH, s.nome, sim ? "simulado em teste" + (s.via_skill ? " · skill " + s.via_skill : "") : (s.descricao || (s.via_skill ? "pela skill " + s.via_skill : "")),
-      { stroke: sim ? "#b7791f" : "#2f855a", subColor: sim ? "#b7791f" : "#67707b" });
-    svg += seta(xA + wA + 4, meioA, xS - 4, y + BH / 2, { cor: "#2f855a" });
-    y += BH + GAP;
+  w.saidas.forEach(s => {
+    const [x0, y] = pos[s.id], x = X(x0), sim = s.simulado_em_teste, c = sim ? COR.sim : COR.resposta;
+    nos += `<g><title>${esc(s.nome)}${s.sub ? " — " + esc(s.sub) : ""}</title><rect x="${x + 3}" y="${y + 4}" width="${NODE}" height="${NODE}" rx="14" fill="#000" opacity=".05"/>
+      <rect x="${x}" y="${y}" width="${NODE}" height="${NODE}" rx="14" fill="${sim ? "#fffaf0" : "#fff"}" stroke="${sim ? COR.sim : "#c9ced6"}" stroke-width="1.5" ${sim ? 'stroke-dasharray="5 4"' : ""}/>
+      ${iconeWf(s.icone, x + NODE / 2, y + NODE / 2, c)}${porta(x, y + NODE / 2)}
+      ${legenda(x + NODE / 2, y + NODE + 18, s.nome, sim ? "simulado em teste" + (s.via_skill ? " · skill " + s.via_skill : "") : s.sub, "", sim ? COR.sim : "")}</g>`;
+    curvaH(X(xC) + CW + 6, meio, x - 8, y + NODE / 2, estiloLig(s, { sim }), "");
   });
-  // consultas, por baixo do agente (pergunta e volta)
-  let altura = topo + hTopo + 20;
-  if (f.consultas.length) {
-    const yC = topo + hTopo + 70, CW = 190, CG = 12;
-    const porLinha = Math.floor((W + CG) / (CW + CG));
-    svg += `<text x="${xE}" y="${yC - 14}" font-size="11" font-weight="600" fill="#67707b" letter-spacing=".05em">O QUE CONSULTA PELO CAMINHO</text>`;
-    f.consultas.forEach((q, i) => {
-      const linha = Math.floor(i / porLinha), col = i % porLinha;
-      const nNaLinha = Math.min(porLinha, f.consultas.length - linha * porLinha);
-      const x0 = (W - (nNaLinha * CW + (nNaLinha - 1) * CG)) / 2;
-      const x = x0 + col * (CW + CG), yq = yC + linha * (BH + CG);
-      const ag = q.tipo === "agente", prov = q.natureza === "provavel", obs = q.natureza === "observada";
-      svg += caixa(x, yq, CW, BH, q.nome, ag ? q.descricao || "" : (q.via_skill ? "pela skill " + q.via_skill : ""),
-        { stroke: ag ? "#2f5bd3" : "#2c7a7b", dash: ag && prov });
-      if (linha === 0) svg += seta(xA + wA / 2, yA + hA + 4, x + CW / 2, yq - 4, { dupla: true, cor: obs ? "#2f855a" : "#8a94a3", w: obs ? 3 : 1.5, dash: ag && prov });
-      altura = Math.max(altura, yq + BH + 10);
-    });
-  }
-  el.innerHTML = `<svg viewBox="0 0 ${W} ${altura}" width="100%">
-    <defs><marker id="fseta" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8a94a3"/></marker></defs>
-    ${svg}</svg>
-    <div class="legend"><span style="color:#2c7a7b">▭ dados e canais</span><span style="color:#2f5bd3">▭ outros agentes</span><span style="color:#b7791f">▭ simulado em teste</span><span>- - - provável</span><span style="color:#2f855a">━ visto nos testes</span></div>`;
+  // agente (cartão largo, como o nó "AI Agent" do n8n), com portas de ferramentas por baixo
+  const tipos = [...new Set(diretos.map(f => f.tipo))];
+  const NOMES_PORTA = { skill: "Skills", dados: "Consulta", agente: "Agentes" };
+  const portaX = {};
+  tipos.forEach((t, i) => { portaX[t] = X(xC) + CW * (i + 1) / (tipos.length + 1); });
+  nos += `<g><title>${esc(w.agente.nome)}</title><rect x="${X(xC) + 3}" y="${yC + 4}" width="${CW}" height="${CH}" rx="16" fill="#000" opacity=".06"/>
+    <rect x="${X(xC)}" y="${yC}" width="${CW}" height="${CH}" rx="16" fill="#f3f6ff" stroke="${COR.agente}" stroke-width="3"/>
+    ${iconeWf("agente", X(xC) + 38, yC + CH / 2 - 8, COR.agente)}
+    <text x="${X(xC) + 68}" y="${yC + 36}" font-weight="700" font-size="13" fill="#1d2228">${esc(w.agente.nome.length > 22 ? w.agente.nome.slice(0, 21) + "…" : w.agente.nome)}</text>
+    <text x="${X(xC) + 68}" y="${yC + 54}" font-size="11" fill="#67707b">Agente · ${esc(ROTULO[w.agente.estado] || w.agente.estado)}</text>
+    ${porta(X(xC), meio)}${porta(X(xC) + CW, meio)}
+    ${tipos.map(t => `<path d="M${portaX[t]},${yC + CH - 6} l6,6 l-6,6 l-6,-6 Z" fill="#fff" stroke="#9aa3ae" stroke-width="1.5"/>
+      <text x="${portaX[t]}" y="${yC + CH + 26}" text-anchor="middle" font-size="10.5" fill="#67707b">${NOMES_PORTA[t]}</text>`).join("")}</g>`;
+  // sub-nós em círculo (como as ferramentas do n8n)
+  w.ferramentas.forEach(f => {
+    if (!pos[f.id]) return;
+    const [x0, cy] = pos[f.id], cx = X(x0);
+    const c = f.tipo === "skill" ? COR.skill : f.tipo === "agente" ? COR.agente : COR.dados;
+    const pai = f.pai === w.agente.id ? [portaX[f.tipo], yC + CH + 6 + 28] : [X(pos[f.pai][0]), pos[f.pai][1] + R + 4];
+    const rot = f.tipo === "agente" ? (f.por_aprovar ? f.rotulo + " · por aprovar" : f.rotulo) : f.via_skill ? "" : "";
+    curvaV(pai[0], pai[1], cx, cy - R - 6, estiloLig(f), rot);
+    nos += `<g><title>${esc(f.nome)}${f.sub ? " — " + esc(f.sub) : ""}</title><circle cx="${cx + 2}" cy="${cy + 3}" r="${R}" fill="#000" opacity=".05"/>
+      <circle cx="${cx}" cy="${cy}" r="${R}" fill="${f.destaque ? "#f5f0ff" : "#fff"}" stroke="${f.destaque ? COR.skill : "#c9ced6"}" stroke-width="${f.destaque ? 3 : 1.5}"/>
+      <path d="M${cx},${cy - R - 6} l6,6 l-6,6 l-6,-6 Z" fill="#fff" stroke="#9aa3ae" stroke-width="1.5"/>
+      ${iconeWf(f.icone, cx, cy, c, 0.85)}
+      ${filhos.some(k => k.pai === f.id) ? `<circle cx="${cx}" cy="${cy + R}" r="4" fill="#fff" stroke="#9aa3ae" stroke-width="1.5"/>` : ""}
+      ${legenda(cx, cy + R + 18, f.nome, f.sub, f.estado ? ROTULO[f.estado] || f.estado : "")}</g>`;
+  });
+  el.innerHTML = `<div style="border-radius:10px;overflow:hidden;border:1px solid #e3e6ea">
+    <svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block">
+    <defs>
+      <pattern id="wfpontos" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.2" fill="#d5dae0"/></pattern>
+      ${[["", "#9aa3ae"], ["v", "#2f855a"], ["s", COR.sim], ["l", COR.aprovar]].map(([k, c]) => `<marker id="wfseta${k}" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="${c}"/></marker>`).join("")}
+    </defs>
+    <rect width="${W}" height="${H}" fill="#fafbfc"/><rect width="${W}" height="${H}" fill="url(#wfpontos)"/>
+    <text x="${X(xE) + NODE / 2}" y="24" text-anchor="middle" font-size="11" font-weight="600" fill="#67707b" letter-spacing=".05em">ENTRADA DO PEDIDO</text>
+    <text x="${X(xC) + CW / 2}" y="24" text-anchor="middle" font-size="11" font-weight="600" fill="#67707b" letter-spacing=".05em">AGENTE</text>
+    <text x="${X(xS) + NODE / 2}" y="24" text-anchor="middle" font-size="11" font-weight="600" fill="#67707b" letter-spacing=".05em">SAÍDA DA RESPOSTA</text>
+    ${ligs}${nos}${pils}</svg></div>`;
 }
 
 // --- grafo radial simples -------------------------------------------------------
