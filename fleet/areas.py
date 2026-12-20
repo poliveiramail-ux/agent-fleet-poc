@@ -44,8 +44,9 @@ How you work:
    call them one by one and combine the answers.
 3. If the request mixes subjects from several areas, split it into parts. Each part is handled
    by the area that OWNS the action or the data, not by the requester's area. For each part
-   from ANOTHER area, look for that area's main agent with find_agents and pass it only
-   that part with call_agent (the process number follows on its own). You orchestrate:
+   from ANOTHER area, see the areas and their main agents with areas_da_organizacao and pass
+   that main agent only that part with call_agent (the process number follows on its own).
+   An area that is not in that list does not exist yet. You orchestrate:
    wait for the answers and combine them.
 4. Put everything into a single answer and say which area gave each part, for example
    "(Labour law)". If a part failed, say which one and why.
@@ -152,6 +153,28 @@ def testes_do_principal(especialista: ciclo.Componente) -> list[dict[str, str]]:
             esperado = f"Passes the request to {especialista.nome} and returns its answer ({t['esperado']})"
         out.append({"pergunta": t["pergunta"], "esperado": esperado, **({"entre_areas": True} if t.get("entre_areas") else {})})
     return out
+
+
+def resumo_areas(incluir_teste: bool = False) -> list[dict[str, Any]]:
+    """Áreas com agente principal (em produção; também em teste, se incluir_teste) e o que
+    os especialistas delas tratam. Serve a receção do chat e os principais."""
+    out = []
+    for c in ciclo.listar(ciclo.AGENTE):
+        if not e_principal(c) or not (c.em_producao or (incluir_teste and c.em_teste)):
+            continue
+        if c.estado() == ciclo.RETIRADO:
+            continue
+        lista = [
+            resumo_especialista(e, publicado=not (incluir_teste and e.em_teste))
+            for e in especialistas(c.area, incluir_teste=incluir_teste)
+        ]
+        out.append({
+            "area": c.area,
+            "principal": c.nome,
+            "trata": [e["descricao"] for e in lista if e["descricao"]],
+            "palavras_chave": sorted({k for e in lista for k in e["capacidades"]}),
+        })
+    return sorted(out, key=lambda a: normalize(a["area"]))
 
 
 def outras_areas_com_principal(area: str) -> list[str]:

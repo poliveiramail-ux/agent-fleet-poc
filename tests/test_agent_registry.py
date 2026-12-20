@@ -144,3 +144,28 @@ async def test_servidor_mcp_envia_a_lista_de_ferramentas_como_objeto(monkeypatch
     assert await agent_registry.register_mcp_server("fleet-workspace", "http://mcp:8300/mcp", "d", json.dumps(spec))
     body = pedidos[-1][1]
     assert body["mcpServerSpec"] == {"type": "TOOL_SPEC", "content": spec}
+
+
+async def test_cache_de_cartoes_e_pesquisas(fake):
+    """Cada chamada ao Agent Registry custa ~1 s: repetir a mesma pergunta não volta lá."""
+    await registry_client.register(card("ferias", "Pedidos de férias", ["ferias"]))
+    fake.calls.clear()
+    for _ in range(3):
+        assert (await registry_client.get_card("ferias"))["name"] == "ferias"
+        assert [e["card"]["name"] for e in await registry_client.search("férias")] == ["ferias"]
+    assert len(fake.calls) == 2  # um GET e uma pesquisa
+
+    # Um registo neste processo limpa a cache: a alteração vê-se logo.
+    await registry_client.register(card("ferias", "Pedidos e saldos de férias", ["ferias"]))
+    assert (await registry_client.get_card("ferias"))["description"] == "Pedidos e saldos de férias"
+    await registry_client.unregister("ferias")
+    assert await registry_client.get_card("ferias") is None
+
+
+async def test_cache_desligada(fake, monkeypatch):
+    monkeypatch.setenv("FLEET_REGISTRY_CACHE_SECONDS", "0")
+    await registry_client.register(card("ferias", "Pedidos de férias", ["ferias"]))
+    fake.calls.clear()
+    await registry_client.get_card("ferias")
+    await registry_client.get_card("ferias")
+    assert len(fake.calls) == 2
