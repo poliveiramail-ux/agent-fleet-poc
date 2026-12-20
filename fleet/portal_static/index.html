@@ -235,7 +235,8 @@ async function vistaComponente(tipo, nome) {
     el.innerHTML = `${(c.fluxo || []).map((f, i) => `<div class="card"><h3 style="margin-top:0">Fluxo do pedido${c.fluxo.length > 1 || tipo === "skill" ? " em " + esc(f.agente.nome) : ""}</h3>
         <p class="muted" style="margin-top:0">Por onde chega o pedido, o que o agente consulta e por onde sai a resposta.</p>
         <div id="fluxo-${i}"></div></div>`).join("")}
-      <div class="card"><h3 style="margin-top:0">Mapa de relações</h3><div class="legend">
+      <div class="card"><h3 style="margin-top:0">Mapa de relações</h3>
+        <p class="muted" style="margin-top:0">Cada ligação sai da direita de um nó e entra na esquerda do seguinte, como num workflow.</p><div class="legend" style="margin-bottom:8px">
         <span>── declarada</span><span>- - - provável (pelas instruções e palavras-chave)</span><span style="color:var(--prod)">━━ observada nos testes</span></div>
       <div id="grafo"></div><ul>${c.relacoes.resumo.map(f => `<li>${esc(f)}</li>`).join("")}</ul></div>`;
     desenharGrafo(document.getElementById("grafo"), c.relacoes);
@@ -476,18 +477,10 @@ function desenharFluxo(el, f) {
 
 // --- grafo radial simples -------------------------------------------------------
 function desenharGrafo(el, rel) {
-  const W = 760, H = 460, cx = W / 2, cy = H / 2;
-  const outros = rel.nos.filter(n => n.id !== rel.centro);
-  const pos = { [rel.centro]: [cx, cy] };
-  outros.forEach((n, i) => {
-    const a = (2 * Math.PI * i) / Math.max(outros.length, 1) - Math.PI / 2;
-    pos[n.id] = [cx + Math.cos(a) * 280, cy + Math.sin(a) * 165];
-  });
-  const cor = { agente: "#2f5bd3", skill: "#805ad5", fonte: "#2c7a7b" };
-  const icone = { agente: "Agente", skill: "Skill", fonte: "Dados" };
-  const largura = n => Math.max(110, n.nome.length * 7.5 + 20);
-  const porId = Object.fromEntries(rel.nos.map(n => [n.id, n]));
-  // Junta ligações entre o mesmo par de nós (ex.: provável e observada) numa só linha.
+  // Estilo de workflow (tipo n8n): nós em cartões, colunas da esquerda para a direita,
+  // portas de entrada (esquerda) e saída (direita) e ligações curvas com etiqueta.
+  const NODE = 76, COLW = 300, ROWH = 150, PADX = 70, PADY = 40;
+  const ids = rel.nos.map(n => n.id), porId = Object.fromEntries(rel.nos.map(n => [n.id, n]));
   const pares = {};
   rel.ligacoes.forEach(l => {
     const k = l.de + ">" + l.para;
@@ -495,30 +488,101 @@ function desenharGrafo(el, rel) {
     if (!pares[k].rotulos.includes(l.rotulo)) pares[k].rotulos.push(l.rotulo);
     pares[k].naturezas.add(l.natureza);
   });
-  // Corta a linha no limite da caixa, para a seta ficar visível.
-  const borda = (x1, y1, x2, y2, n) => {
-    const hw = largura(n) / 2 + 4, hh = 26, dx = x2 - x1, dy = y2 - y1;
-    const t = Math.min(dx ? hw / Math.abs(dx) : Infinity, dy ? hh / Math.abs(dy) : Infinity);
-    return [x2 - dx * t, y2 - dy * t];
+  const arestas = Object.values(pares);
+  // Colunas: quem aponta para um nó fica uma coluna antes dele.
+  const col = { [rel.centro]: 0 };
+  for (let it = 0; it < ids.length * 2; it++) {
+    let mudou = false;
+    arestas.forEach(a => {
+      if (col[a.de] !== undefined && col[a.para] === undefined) { col[a.para] = col[a.de] + 1; mudou = true; }
+      else if (col[a.para] !== undefined && col[a.de] === undefined) { col[a.de] = col[a.para] - 1; mudou = true; }
+    });
+    if (!mudou) break;
+  }
+  ids.forEach(id => { if (col[id] === undefined) col[id] = 1; });
+  // Empurra para a direita quem recebe de um nó da mesma coluna ou de uma coluna à frente
+  // (o fluxo lê-se sempre da esquerda para a direita; ciclos ficam como ligações de volta).
+  for (let it = 0; it < ids.length; it++) {
+    let mudou = false;
+    arestas.forEach(a => {
+      if (a.para !== rel.centro && col[a.de] >= 0 && col[a.para] <= col[a.de]) { col[a.para] = col[a.de] + 1; mudou = true; }
+    });
+    if (!mudou) break;
+  }
+  const min = Math.min(...Object.values(col));
+  const colunas = {};
+  ids.forEach(id => (colunas[col[id] - min] ||= []).push(id));
+  Object.values(colunas).forEach(c => c.sort((a, b) => (a === rel.centro ? -1 : b === rel.centro ? 1 : porId[a].tipo.localeCompare(porId[b].tipo) || a.localeCompare(b))));
+  const nCols = Object.keys(colunas).length, maxLinhas = Math.max(...Object.values(colunas).map(c => c.length));
+  const W = Math.max(760, PADX * 2 + (nCols - 1) * COLW + NODE), H = PADY * 2 + (maxLinhas - 1) * ROWH + NODE + 40;
+  const pos = {};
+  Object.entries(colunas).forEach(([c, lista]) => {
+    const total = (lista.length - 1) * ROWH;
+    lista.forEach((id, i) => { pos[id] = [PADX + Number(c) * COLW, (H - 40) / 2 - total / 2 + i * ROWH - NODE / 2]; });
+  });
+  const cor = { agente: "#2f5bd3", skill: "#805ad5", fonte: "#2c7a7b" };
+  const icone = (tipo, x, y, c) => {
+    const cx = x + NODE / 2, cy = y + NODE / 2;
+    if (tipo === "agente") return `<rect x="${cx - 16}" y="${cy - 10}" width="32" height="24" rx="6" fill="none" stroke="${c}" stroke-width="2.5"/>
+      <circle cx="${cx - 7}" cy="${cy + 2}" r="3" fill="${c}"/><circle cx="${cx + 7}" cy="${cy + 2}" r="3" fill="${c}"/>
+      <line x1="${cx}" y1="${cy - 10}" x2="${cx}" y2="${cy - 17}" stroke="${c}" stroke-width="2.5"/><circle cx="${cx}" cy="${cy - 19}" r="3" fill="${c}"/>`;
+    if (tipo === "skill") return `<path d="M${cx + 3},${cy - 20} L${cx - 11},${cy + 3} L${cx - 1},${cy + 3} L${cx - 4},${cy + 20} L${cx + 11},${cy - 4} L${cx + 1},${cy - 4} Z" fill="none" stroke="${c}" stroke-width="2.5" stroke-linejoin="round"/>`;
+    return `<ellipse cx="${cx}" cy="${cy - 11}" rx="15" ry="6" fill="none" stroke="${c}" stroke-width="2.5"/>
+      <path d="M${cx - 15},${cy - 11} v22 a15,6 0 0 0 30,0 v-22" fill="none" stroke="${c}" stroke-width="2.5"/>
+      <path d="M${cx - 15},${cy} a15,6 0 0 0 30,0" fill="none" stroke="${c}" stroke-width="2"/>`;
   };
-  const linhas = Object.values(pares).map(l => {
-    let [x1, y1] = pos[l.de], [x2, y2] = pos[l.para];
-    [x2, y2] = borda(x1, y1, x2, y2, porId[l.para]);
-    [x1, y1] = borda(x2, y2, x1, y1, porId[l.de]);
-    const estilo = l.naturezas.has("observada") ? 'stroke="#2f855a" stroke-width="3"'
-      : l.naturezas.has("declarada") ? 'stroke="#8a94a3"' : 'stroke-dasharray="6 5" stroke="#8a94a3"';
-    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" ${estilo} marker-end="url(#seta)"/>
-      <text x="${(x1 + x2) / 2}" y="${(y1 + y2) / 2 - 6}" text-anchor="middle" fill="#4a5360" paint-order="stroke" stroke="#fff" stroke-width="4">${esc(l.rotulos.join(" · "))}</text>`;
-  }).join("");
+  const tipoTxt = { agente: "Agente", skill: "Skill", fonte: "Dados" };
+  let ligs = "", etiquetas = "";
+  arestas.forEach(a => {
+    const [xa, ya] = pos[a.de], [xb, yb] = pos[a.para];
+    const x1 = xa + NODE + 6, y1 = ya + NODE / 2, x2 = xb - 8, y2 = yb + NODE / 2;
+    const dx = Math.max(70, Math.abs(x2 - x1) / 2);
+    let d, mx, my;
+    if (x2 > x1) {
+      d = `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`;
+      // Etiqueta no primeiro espaço entre colunas, em cima da curva (para não cair em cima de um nó).
+      const alvo = Math.min((x1 + x2) / 2, x1 + (COLW - NODE) / 2), bz = (t, p0, p1, p2, p3) => (1 - t) ** 3 * p0 + 3 * (1 - t) ** 2 * t * p1 + 3 * (1 - t) * t * t * p2 + t ** 3 * p3;
+      let melhor = 0;
+      for (let t = 0; t <= 1; t += 0.01) if (Math.abs(bz(t, x1, x1 + dx, x2 - dx, x2) - alvo) < Math.abs(bz(melhor, x1, x1 + dx, x2 - dx, x2) - alvo)) melhor = t;
+      mx = alvo; my = bz(melhor, y1, y1, y2, y2);
+    } else {  // ligação para trás ou na mesma coluna: dá a volta por baixo
+      const yb2 = Math.max(y1, y2) + NODE / 2 + 34;
+      d = `M${x1},${y1} C${x1 + 60},${y1} ${x1 + 60},${yb2} ${x1},${yb2} L${x2},${yb2} C${x2 - 60},${yb2} ${x2 - 60},${y2} ${x2},${y2}`;
+      mx = (x1 + x2) / 2; my = yb2;
+    }
+    const obs = a.naturezas.has("observada"), prov = !obs && !a.naturezas.has("declarada");
+    const c = obs ? "#2f855a" : "#9aa3ae";
+    ligs += `<path d="${d}" fill="none" stroke="${c}" stroke-width="${obs ? 3 : 2}" ${prov ? 'stroke-dasharray="7 6"' : ""} marker-end="url(#n8seta${obs ? "v" : ""})"/>`;
+    // Etiqueta em pílula, partida em linhas para caber no espaço entre colunas.
+    const txts = [];
+    let atual = "";
+    a.rotulos.join(" · ").split(" ").forEach(p => { if (atual && (atual + " " + p).length > 26) { txts.push(atual); atual = p; } else atual = atual ? atual + " " + p : p; });
+    if (atual) txts.push(atual);
+    const w = Math.max(...txts.map(t => t.length)) * 6.3 + 18, h = txts.length * 14 + 8;
+    etiquetas += `<g><rect x="${mx - w / 2}" y="${my - h / 2}" width="${w}" height="${h}" rx="${Math.min(11, h / 2)}" fill="#fff" stroke="${obs ? "#9ac7ad" : "#e3e6ea"}"/>
+      ${txts.map((t, i) => `<text x="${mx}" y="${my - h / 2 + 15 + i * 14}" text-anchor="middle" font-size="11" fill="#4a5360">${esc(t)}</text>`).join("")}</g>`;
+  });
   const nos = rel.nos.map(n => {
-    const [x, y] = pos[n.id], w = largura(n);
-    return `<g><rect x="${x - w / 2}" y="${y - 22}" width="${w}" height="44" rx="10" fill="${n.centro ? cor[n.tipo] : "#fff"}" stroke="${cor[n.tipo]}" stroke-width="1.5"/>
-      <text x="${x}" y="${y - 4}" text-anchor="middle" font-weight="600" fill="${n.centro ? "#fff" : "#1d2228"}">${esc(n.nome)}</text>
-      <text x="${x}" y="${y + 12}" text-anchor="middle" fill="${n.centro ? "#e8edff" : "#67707b"}" font-size="11">${icone[n.tipo] || n.tipo}${n.estado ? " · " + (ROTULO[n.estado] || n.estado) : ""}</text></g>`;
+    const [x, y] = pos[n.id], c = cor[n.tipo] || "#67707b", centro = n.id === rel.centro;
+    const nome = n.nome.length > 24 ? n.nome.slice(0, 23) + "…" : n.nome;
+    return `<g><title>${esc(tipoTxt[n.tipo] || n.tipo)}: ${esc(n.nome)}${n.estado ? " (" + esc(ROTULO[n.estado] || n.estado) + ")" : ""}</title>
+      <rect x="${x + 3}" y="${y + 4}" width="${NODE}" height="${NODE}" rx="14" fill="#000" opacity=".06"/>
+      <rect x="${x}" y="${y}" width="${NODE}" height="${NODE}" rx="14" fill="${centro ? "#f3f6ff" : "#fff"}" stroke="${centro ? c : "#c9ced6"}" stroke-width="${centro ? 3 : 1.5}"/>
+      ${icone(n.tipo, x, y, c)}
+      <circle cx="${x}" cy="${y + NODE / 2}" r="6" fill="#fff" stroke="#9aa3ae" stroke-width="1.5"/>
+      <circle cx="${x + NODE}" cy="${y + NODE / 2}" r="6" fill="#fff" stroke="#9aa3ae" stroke-width="1.5"/>
+      <text x="${x + NODE / 2}" y="${y + NODE + 18}" text-anchor="middle" font-weight="600" fill="#1d2228">${esc(nome)}</text>
+      <text x="${x + NODE / 2}" y="${y + NODE + 33}" text-anchor="middle" font-size="11" fill="#67707b">${esc(tipoTxt[n.tipo] || n.tipo)}${n.estado ? " · " + esc(ROTULO[n.estado] || n.estado) : ""}</text></g>`;
   }).join("");
-  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-height:480px">
-    <defs><marker id="seta" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8a94a3"/></marker></defs>
-    ${linhas}${nos}</svg>` + (outros.length ? "" : `<p class="muted">Ainda não tem relações com outros agentes, skills ou dados.</p>`);
+  el.innerHTML = `<div style="border-radius:10px;overflow:hidden;border:1px solid #e3e6ea">
+    <svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;max-height:640px">
+    <defs>
+      <pattern id="pontos" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.2" fill="#d5dae0"/></pattern>
+      <marker id="n8seta" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#9aa3ae"/></marker>
+      <marker id="n8setav" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2f855a"/></marker>
+    </defs>
+    <rect width="${W}" height="${H}" fill="#fafbfc"/><rect width="${W}" height="${H}" fill="url(#pontos)"/>
+    ${ligs}${nos}${etiquetas}</svg></div>` + (rel.nos.length > 1 ? "" : `<p class="muted">Ainda não tem relações com outros agentes, skills ou dados.</p>`);
 }
 
 // --- navegação ------------------------------------------------------------------
