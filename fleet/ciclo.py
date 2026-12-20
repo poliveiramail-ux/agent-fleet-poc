@@ -142,7 +142,11 @@ class Componente:
     def testes(self) -> list[dict[str, str]]:
         m = self._meta()
         raw = m.get("testes" if self.tipo == AGENTE else "fleet_testes") or []
-        return [{"pergunta": str(t.get("pergunta", "")), "esperado": str(t.get("esperado", ""))} for t in raw]
+        return [
+            {"pergunta": str(t.get("pergunta", "")), "esperado": str(t.get("esperado", "")),
+             **({"entre_areas": True} if t.get("entre_areas") else {})}
+            for t in raw
+        ]
 
     @property
     def ferramentas(self) -> list[dict[str, Any]]:

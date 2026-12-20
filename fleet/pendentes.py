@@ -4,12 +4,16 @@ Ficam no separador "Pendentes" da Sheet de aprovadores (APROVADORES_SHEET_ID), q
 administradores da plataforma e os aprovadores veem. Se a Sheet não estiver
 configurada ou acessível, ficam em pendentes.csv na pasta da plataforma.
 
-Colunas: em | tipo | area | agente | detalhe | estado
+Colunas: em | tipo | area | agente | detalhe | estado | processo
 
 Tipos:
   area_em_falta   um agente foi criado para uma área que não está na lista de
                   aprovadores (ou não tem aprovador). Fica em rascunho até um
                   administrador acrescentar a área.
+  sem_dono        um pedido que nenhuma área trata. Nunca se cria um agente sozinho
+                  por causa disto: o aprovador da área que o recebeu decide.
+  triagem         um pedido em que o agente principal não tem a certeza de que área é
+                  dono. Fica para uma pessoa encaminhar.
 """
 
 from __future__ import annotations
@@ -26,9 +30,9 @@ from .paths import home
 logger = logging.getLogger(__name__)
 
 SEPARADOR = "Pendentes"
-COLUNAS = ["em", "tipo", "area", "agente", "detalhe", "estado"]
+COLUNAS = ["em", "tipo", "area", "agente", "detalhe", "estado", "processo"]
 ABERTO = "aberto"
-AREA_EM_FALTA = "area_em_falta"
+AREA_EM_FALTA, SEM_DONO, TRIAGEM = "area_em_falta", "sem_dono", "triagem"
 
 
 def _ficheiro() -> Path:
@@ -50,9 +54,10 @@ def _separador():
         return ws
 
 
-def registar(tipo: str, area: str = "", agente: str = "", detalhe: str = "") -> dict[str, str]:
+def registar(tipo: str, area: str = "", agente: str = "", detalhe: str = "", processo: str = "") -> dict[str, str]:
     """Acrescenta um pendente (na Sheet ou, se não der, no CSV local). Devolve a linha e onde ficou."""
-    linha = {"em": agora(), "tipo": tipo, "area": area, "agente": agente, "detalhe": detalhe, "estado": ABERTO}
+    linha = {"em": agora(), "tipo": tipo, "area": area, "agente": agente, "detalhe": detalhe,
+             "estado": ABERTO, "processo": processo}
     try:
         ws = _separador()
         if ws is not None:

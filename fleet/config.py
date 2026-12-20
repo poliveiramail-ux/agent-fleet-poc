@@ -32,6 +32,8 @@ class CasoTeste(BaseModel):
 
     pergunta: str
     esperado: str = ""
+    # Pergunta que mistura esta área com outra (testa o encaminhamento entre áreas).
+    entre_areas: bool = False
 
 
 class AgentConfig(BaseModel):

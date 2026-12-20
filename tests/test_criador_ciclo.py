@@ -592,3 +592,55 @@ def test_agente_antigo_com_area_ganha_principal(home):
     p = ciclo.Componente(ciclo.AGENTE, "principal_ferias_e_ausencias")
     assert p.area == "Férias e ausências" and p.testes[0]["pergunta"] == "quantos dias de férias?"
     assert p.aprovador == "Pedro"
+
+
+def test_principal_regista_sem_dono_e_triagem_e_pede_perguntas_entre_areas(home):
+    import asyncio
+    from types import SimpleNamespace
+
+    from fleet import areas, pendentes
+    from fleet.builder import FleetAgent
+    from fleet.criador import construir_ferramentas
+
+    t = {f.__name__: f for f in construir_ferramentas(None)}
+    base = dict(AGENTE_FALTAS, ferramentas=[{"tipo": "sheet_acrescentar", "fonte": "ferias"}])
+    assert asyncio.run(t["guardar_agente"](**base))["status"] == "ok"
+    p = ciclo.Componente(ciclo.AGENTE, "principal_faltas_e_justificacoes")
+
+    # Ferramentas do principal: encaminhar, e registar o que não tem dono ou precisa de triagem.
+    teste = FleetAgent(p.dir, model=AgenteFalso(), stage="teste")
+    nomes = {getattr(x, "__name__", getattr(x, "name", "")) for x in teste.agent.tools}
+    assert {"especialistas_da_area", "registar_sem_dono", "enviar_para_triagem", "find_agents", "call_agent"} <= nomes
+    tools = {x.__name__: x for x in teste.agent.tools if hasattr(x, "__name__")}
+    assert tools["especialistas_da_area"]()["especialistas"][0]["nome"] == "justificacao_faltas"
+    ctx = SimpleNamespace(state={"process_id": "proc-1"})
+    assert tools["registar_sem_dono"]("comprar um portátil", "nenhuma área de compras", ctx)["status"] == "simulado"
+    assert pendentes.listar_locais() == []
+    # Em produção fica registado, com o processo.
+    import shutil
+
+    shutil.copytree(p.dir, p.dir_publicado)
+    prod = FleetAgent(p.dir_publicado, model=AgenteFalso())
+    tools = {x.__name__: x for x in prod.agent.tools if hasattr(x, "__name__")}
+    assert tools["registar_sem_dono"]("comprar um portátil", "nenhuma área de compras", ctx)["status"] == "ok"
+    assert tools["enviar_para_triagem"]("falta e férias no mesmo dia", "faltas ou férias?", ctx)["status"] == "ok"
+    linhas = pendentes.listar_locais()
+    assert [(l["tipo"], l["area"], l["processo"]) for l in linhas] == [
+        ("sem_dono", "Faltas e justificações", "proc-1"), ("triagem", "Faltas e justificações", "proc-1")]
+
+    # Com outra área que já tem principal em produção, o criador exige uma pergunta entre áreas.
+    import json
+
+    c = p.ler_ciclo()
+    c["versao_publicada"] = p.versao()
+    (p.dir / "ciclo.json").write_text(json.dumps(c), encoding="utf-8")
+    assert areas.outras_areas_com_principal("Férias e ausências") == ["Faltas e justificações"]
+    ferias = dict(base, nome="marcacao_ferias", descricao="Marca férias.", capacidades=["marcar férias"],
+                  instrucoes="Marca férias na Sheet.", area="Férias e ausências", analise_sobreposicao="ok")
+    r = asyncio.run(t["guardar_agente"](**ferias))
+    assert r["status"] == "erro" and any("entre_areas" in e for e in r["erros"])
+    testes = [*ferias["testes"], {"pergunta": "quero férias dia 5 e justificar a falta de dia 4", "esperado": "as duas partes", "entre_areas": True}]
+    r = asyncio.run(t["guardar_agente"](**dict(ferias, testes=testes)))
+    assert r["status"] == "ok", r
+    pf = ciclo.Componente(ciclo.AGENTE, r["agente_principal_da_area"])
+    assert pf.testes[-1]["entre_areas"] and "outra área" in pf.testes[-1]["esperado"]

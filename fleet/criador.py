@@ -75,7 +75,10 @@ Como trabalhas:
      fica em RASCUNHO (pode ser experimentado, não aprovado) e os administradores são
      avisados;
    - 3 a 5 perguntas de teste realistas, com o que se espera de cada resposta.
-     Propõe tu as perguntas e deixa a pessoa corrigir.
+     Propõe tu as perguntas e deixa a pessoa corrigir. Se já há outras áreas com agente
+     principal, inclui pelo menos uma pergunta que misture esta área com outra (ex.: um
+     pedido de férias com uma dúvida legal) e marca-a com entre_areas=true: a resposta
+     esperada junta as duas partes, cada uma com a sua área.
    Se faltar algo no catálogo, diz o que falta e que tem de ser pedido à equipa técnica.
 3. Escreve tu as instruções do agente (claras, em segunda pessoa, com regras concretas,
    o que fazer quando não sabe, e o tom das respostas), as palavras-chave
@@ -124,6 +127,7 @@ class Ferramenta(BaseModel):
 class Teste(BaseModel):
     pergunta: str = Field(description="pergunta ou pedido de teste, como um colaborador o escreveria")
     esperado: str = Field(default="", description="o que uma boa resposta deve ter ou fazer")
+    entre_areas: bool = Field(default=False, description="true se a pergunta mistura esta área com outra")
 
 
 def _as_dicts(items: list[Any] | None) -> list[dict[str, Any]]:
@@ -358,6 +362,12 @@ def construir_ferramentas(plataforma: Plataforma | None):
         if not tests:
             erros.append("Faltam perguntas de teste.")
         area, aprovador, pendencia = _resolver_area(area, erros)
+        outras = areas.outras_areas_com_principal(area) if area else []
+        if tests and outras and not any(t.get("entre_areas") for t in tests):
+            erros.append(
+                "Falta pelo menos uma pergunta de teste que misture esta área com outra "
+                f"(áreas com agente principal: {', '.join(outras)}), marcada com entre_areas=true."
+            )
         _verificar(descricao, instrucoes, capacidades, (ciclo.AGENTE, nome), None, analise_sobreposicao, erros)
         anterior = comp.definicao() if comp.existe else {}
         definicao: dict[str, Any] = {

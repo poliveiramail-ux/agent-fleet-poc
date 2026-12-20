@@ -30,6 +30,23 @@ Este guia resume o que já está implementado.
   omissão. Quando um administrador acrescenta a área, o agente volta a teste e ganha o
   principal na sincronização seguinte.
 
+## Pedidos entre áreas
+
+- Quem recebe um pedido que toca várias áreas **orquestra**: divide-o, passa cada parte
+  ao principal da área dona da ação ou dos dados (não à área de quem pede), espera e
+  junta as respostas, dizendo que área deu cada parte. O número do processo segue em
+  cada chamada A2A, por isso a Monitorização mostra o percurso inteiro.
+- Se não tem a certeza de que área é dona, pergunta a quem pediu; se não der (ex.: veio
+  por email), usa `enviar_para_triagem`: fica um pendente `triagem` para uma pessoa.
+- Se nenhuma área trata do pedido, usa `registar_sem_dono`: fica um pendente `sem_dono`
+  com a área que o recebeu, para o aprovador dessa área decidir. Nunca se cria um agente
+  sozinho por causa disso.
+- Na fase de teste estas duas ferramentas são simuladas (não escrevem nos pendentes).
+- **Perguntas de teste entre áreas.** Quando já há outras áreas com principal em
+  produção, o criador só grava um agente novo com pelo menos uma pergunta de teste que
+  misture a área dele com outra (`entre_areas: true`). O principal herda-a e tem de a
+  dividir e juntar.
+
 ## Onde está no código
 
 | Ficheiro | O quê |
@@ -38,8 +55,8 @@ Este guia resume o que já está implementado.
 | `fleet/ciclo.py` | estado `rascunho`, pendências, aprovação conjunta |
 | `fleet/agent_card.py` | etiquetas `fleet-principal` e `fleet-interno` |
 | `fleet/a2a_tools.py` | `visivel()`: filtro de `find_agents` e `call_agent` |
-| `fleet/builder.py` | ferramenta `especialistas_da_area` do principal |
-| `fleet/pendentes.py` | separador `Pendentes` da Sheet de aprovadores |
+| `fleet/builder.py` | ferramentas do principal: `especialistas_da_area`, `registar_sem_dono`, `enviar_para_triagem` |
+| `fleet/pendentes.py` | separador `Pendentes` da Sheet de aprovadores (`area_em_falta`, `sem_dono`, `triagem`) |
 
 ## Limites do protótipo
 

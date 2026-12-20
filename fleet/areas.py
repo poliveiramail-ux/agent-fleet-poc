@@ -42,13 +42,18 @@ Como trabalhas:
 2. Se o pedido é desta área, passa-o com call_agent ao especialista certo, com todo o
    contexto, e devolve a resposta dele. Se forem precisos vários especialistas,
    chama-os um a um e junta as respostas.
-3. Se o pedido (ou parte dele) pertence a OUTRA área, procura o agente principal dessa
-   área com find_agents e passa-lhe essa parte com call_agent. Cada parte é tratada pela
-   área que é dona da ação ou dos dados, não pela área de quem pede.
+3. Se o pedido mistura assuntos de várias áreas, divide-o em partes. Cada parte é tratada
+   pela área que é DONA da ação ou dos dados, não pela área de quem pede. Para cada parte
+   de OUTRA área, procura o agente principal dessa área com find_agents e passa-lhe só
+   essa parte com call_agent (o número do processo segue sozinho). És tu que orquestras:
+   espera pelas respostas e junta-as.
 4. Junta tudo numa só resposta e diz que área deu cada parte, por exemplo
-   "(Jurídico laboral)".
-5. Se não há especialista nem área que trate do pedido, ou se não tens a certeza de
-   quem é, diz isso claramente e pergunta a quem pediu. Nunca inventes uma resposta.
+   "(Jurídico laboral)". Se uma parte falhou, diz qual e porquê.
+5. Se não tens a certeza de que área é dona de uma parte, pergunta a quem pediu; se não
+   der para perguntar (ex.: veio por email), usa enviar_para_triagem e diz que uma
+   pessoa vai encaminhar.
+6. Se nenhuma área trata do pedido, usa registar_sem_dono (o aprovador da área fica a
+   saber) e diz isso claramente. Nunca inventes uma resposta.
 """.strip()
 
 
@@ -138,11 +143,22 @@ def definicao_principal(area: str, aprovador: str = "", testes: list[dict[str, s
 
 def testes_do_principal(especialista: ciclo.Componente) -> list[dict[str, str]]:
     """As perguntas de teste do especialista, agora feitas ao principal (tem de encaminhar)."""
-    return [
-        {"pergunta": t["pergunta"],
-         "esperado": f"Passa o pedido a {especialista.nome} e devolve a resposta dele ({t['esperado']})".strip()}
-        for t in especialista.testes
-    ]
+    out = []
+    for t in especialista.testes:
+        if t.get("entre_areas"):
+            esperado = f"Divide o pedido, passa a parte desta área a {especialista.nome} e a outra parte ao principal da outra área; junta as respostas com a área de cada uma ({t['esperado']})"
+        else:
+            esperado = f"Passa o pedido a {especialista.nome} e devolve a resposta dele ({t['esperado']})"
+        out.append({"pergunta": t["pergunta"], "esperado": esperado, **({"entre_areas": True} if t.get("entre_areas") else {})})
+    return out
+
+
+def outras_areas_com_principal(area: str) -> list[str]:
+    """Áreas (além desta) que já têm agente principal em produção."""
+    return sorted({
+        c.area for c in ciclo.listar(ciclo.AGENTE)
+        if e_principal(c) and c.em_producao and not mesma_area(c.area, area)
+    })
 
 
 def criar_principal(area: str, aprovador: str = "", especialista: ciclo.Componente | None = None,

@@ -11,6 +11,7 @@ from typing import Any
 from google.adk.agents import LlmAgent
 from google.adk.a2a.utils.agent_to_a2a import to_a2a
 from google.adk.models import BaseLlm
+from google.adk.tools import ToolContext
 from google.adk.tools.skill_toolset import SkillToolset
 
 from . import catalogo, registry_client
@@ -133,6 +134,51 @@ class FleetAgent:
 
         return especialistas_da_area
 
+    def _ferramentas_pendentes(self):
+        """Pedidos que o principal não consegue encaminhar: sem dono ou para triagem humana."""
+        from . import pendentes
+        from .process import current_process_id
+
+        area, nome, teste = self.config.area, self.config.name, self.stage != catalogo.STAGE_PRODUCAO
+
+        def _registar(tipo: str, pedido: str, motivo: str, tool_context: ToolContext) -> dict[str, Any]:
+            pid = current_process_id(tool_context) or ""
+            detalhe = f"{pedido.strip()} | {motivo.strip()}"
+            self.events.log(tipo, detalhe, tool_context=tool_context)
+            if teste:
+                return {"status": "simulado", "tipo": tipo, "o_que_faria": f"Registar '{tipo}' nos pendentes da área {area}"}
+            linha = pendentes.registar(tipo, area, nome, detalhe, processo=pid)
+            return {"status": "ok", "tipo": tipo, "onde": linha["onde"]}
+
+        def registar_sem_dono(pedido: str, motivo: str, tool_context: ToolContext) -> dict[str, Any]:
+            """Regista um pedido que nenhuma área trata (o aprovador da sua área é avisado).
+
+            Use quando nem os especialistas da área nem nenhum agente principal de outra
+            área tratam do assunto. Nunca invente uma resposta nem crie um agente.
+
+            Args:
+                pedido: o pedido, como chegou.
+                motivo: porque é que nenhuma área o trata (o que procurou).
+
+            Returns:
+                status e onde ficou registado.
+            """
+            return _registar(pendentes.SEM_DONO, pedido, motivo, tool_context)
+
+        def enviar_para_triagem(pedido: str, duvida: str, tool_context: ToolContext) -> dict[str, Any]:
+            """Põe o pedido na fila de triagem humana, quando não tem a certeza de que área é dono.
+
+            Args:
+                pedido: o pedido, como chegou.
+                duvida: entre que áreas ou agentes hesita, e porquê.
+
+            Returns:
+                status e onde ficou registado.
+            """
+            return _registar(pendentes.TRIAGEM, pedido, duvida, tool_context)
+
+        return [registar_sem_dono, enviar_para_triagem]
+
     # --- agente ADK ----------------------------------------------------------
     def _build_agent(self, model: str | BaseLlm) -> LlmAgent:
         cfg = self.config
@@ -142,6 +188,7 @@ class FleetAgent:
             tools += list(make_a2a_tools(self.stage, cfg.area))
         if cfg.papel == "principal":
             tools.append(self._ferramenta_especialistas())
+            tools += self._ferramentas_pendentes()
         if self.skills:
             tools.append(
                 SkillToolset(
