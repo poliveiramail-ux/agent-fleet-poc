@@ -26,6 +26,8 @@ Prova de conceito de uma plataforma onde várias pessoas da organização podem 
 
 Os utilizadores criam ambos **a conversar com o agente criador**, no portal, sem código: escolhem ferramentas de um catálogo pronto e fontes de dados. Tudo passa por uma **fase de teste** (cópia isolada, ações simuladas, perguntas de teste marcadas como certas) e só chega a produção com a aprovação do aprovador definido. Ver [criar sem código](docs/criar-sem-codigo.md).
 
+Cada área da organização tem um **agente principal**, o ponto de entrada da área, criado sozinho com o primeiro agente dela; os outros agentes da área só se veem lá dentro. Ver [áreas e agente principal](docs/areas-e-agente-principal.md).
+
 ## Cenário de teste: serviço de RH
 
 Uma caixa de email (conta Gmail pessoal, acedida por OAuth) funciona como caixa do RH e recebe pedidos. Cada passo do processo fica registado numa Google Sheet de eventos, e os traces técnicos no Cloud Trace.
@@ -51,7 +53,7 @@ agents/     Um diretório por agente (agent.yaml, ciclo.json)
 skills/     Skills partilhadas (SKILL.md)
 publicado/  Versões aprovadas, as que correm em produção
 fontes.yaml Fontes de dados que os agentes podem usar (ids no .env)
-docs/       criar-sem-codigo.md, correr-em-contentores.md, criar-agente.md, criar-skill.md, testar-com-credenciais.md
+docs/       criar-sem-codigo.md, areas-e-agente-principal.md, correr-em-contentores.md, criar-agente.md, criar-skill.md, testar-com-credenciais.md
 tests/      Testes com modelos falsos, sem GCP
 ```
 

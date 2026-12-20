@@ -11,6 +11,13 @@ Estados:
   producao_com_alteracoes    a versão aprovada continua em produção, e a versão
                              alterada corre ao lado, em teste, até ser aprovada.
   retirado                   tirado de produção; não corre.
+  rascunho                   gravado mas com pendências (ex.: a área não existe na
+                             lista de aprovadores). Corre como cópia de teste
+                             (sandbox), mas não pode ser aprovado.
+
+Agentes principais (fleet/areas.py): o principal de uma área é aprovado junto com
+o primeiro especialista dela (aprovar o especialista aprova os dois) e nunca vai
+sozinho para produção.
 
 Aprovar exige: pelo menos uma pergunta de teste, todas marcadas como certas na
 versão atual, o nome de quem aprova igual ao aprovador definido e, num agente,
@@ -35,11 +42,12 @@ from .paths import agents_dir, published_dir, skills_dir
 from .texto import normalize
 
 AGENTE, SKILL = "agente", "skill"
-TESTE, PRODUCAO, PRODUCAO_ALTERADO, RETIRADO = (
+TESTE, PRODUCAO, PRODUCAO_ALTERADO, RETIRADO, RASCUNHO = (
     "teste",
     "producao",
     "producao_com_alteracoes",
     "retirado",
+    "rascunho",
 )
 CICLO_FILE = "ciclo.json"
 IGNORAR = {CICLO_FILE, "__pycache__"}
@@ -200,6 +208,26 @@ class Componente:
             ciclo["retirado"] = False
         self._gravar(ciclo)
 
+    # --- pendências (rascunho) ---------------------------------------------
+    def pendencias(self) -> list[dict[str, str]]:
+        """O que falta resolver fora do agente (ex.: a área na lista de aprovadores)."""
+        return list(self.ler_ciclo().get("pendencias") or [])
+
+    def acrescentar_pendencia(self, pendencia: dict[str, str]) -> None:
+        ciclo = self.ler_ciclo()
+        atuais = [p for p in ciclo.get("pendencias") or [] if p.get("tipo") != pendencia.get("tipo")]
+        ciclo["pendencias"] = [*atuais, pendencia]
+        ciclo["historico"].append({"em": agora(), "evento": "rascunho", "por": "plataforma",
+                                   "detalhe": pendencia.get("detalhe", ""), "versao": self.versao()})
+        self._gravar(ciclo)
+
+    def resolver_pendencia(self, tipo: str, por: str = "") -> None:
+        ciclo = self.ler_ciclo()
+        ciclo["pendencias"] = [p for p in ciclo.get("pendencias") or [] if p.get("tipo") != tipo]
+        ciclo["historico"].append({"em": agora(), "evento": "pendencia_resolvida", "por": por,
+                                   "detalhe": tipo, "versao": self.versao()})
+        self._gravar(ciclo)
+
     def estado(self) -> str:
         ciclo = self.ler_ciclo()
         if ciclo.get("retirado"):
@@ -207,6 +235,8 @@ class Componente:
         publicada = ciclo.get("versao_publicada")
         if publicada and self.dir_publicado.is_dir():
             return PRODUCAO if publicada == self.versao() else PRODUCAO_ALTERADO
+        if ciclo.get("pendencias"):
+            return RASCUNHO
         return TESTE
 
     @property
@@ -215,7 +245,8 @@ class Componente:
 
     @property
     def em_teste(self) -> bool:
-        return self.estado() in (TESTE, PRODUCAO_ALTERADO)
+        """Corre como cópia de teste (sandbox). Um rascunho também."""
+        return self.estado() in (TESTE, PRODUCAO_ALTERADO, RASCUNHO)
 
     # --- testes ------------------------------------------------------------
     def resultados(self) -> list[dict[str, Any]]:
@@ -250,11 +281,36 @@ class Componente:
         self._gravar_resultados(res)
 
     # --- aprovação ---------------------------------------------------------
-    def motivos_para_nao_aprovar(self, por: str | None = None) -> list[str]:
+    def principal_a_aprovar_junto(self) -> Componente | None:
+        """Num especialista: o principal da área, se ainda não está em produção (aprovam-se juntos)."""
+        from . import areas
+
+        if self.tipo != AGENTE or not self.area or areas.e_principal(self):
+            return None
+        p = areas.principal_da_area(self.area)
+        return p if p is not None and not p.em_producao else None
+
+    def motivos_para_nao_aprovar(self, por: str | None = None, junto_com: str = "") -> list[str]:
+        """Porque não pode ser aprovado agora. junto_com: o especialista com que um principal é aprovado."""
+        from . import areas
+
         motivos = []
         estado = self.estado()
         if estado == PRODUCAO:
             return ["Já está em produção, sem alterações por aprovar."]
+        if estado == RASCUNHO:
+            motivos += [f"Está em rascunho: {p.get('detalhe') or p.get('tipo')}" for p in self.pendencias()]
+        if self.tipo == AGENTE and areas.e_principal(self) and not self.em_producao and not junto_com:
+            if not [e for e in areas.especialistas(self.area) if e.em_producao]:
+                em_teste = [e.nome for e in areas.especialistas(self.area, incluir_teste=True)]
+                quem = f" ({', '.join(em_teste)})" if em_teste else ""
+                motivos.append(
+                    "O agente principal não vai sozinho para produção: é aprovado junto com o "
+                    f"primeiro especialista da área{quem}. Aprove o especialista."
+                )
+        elif self.tipo == AGENTE and self.area and not areas.e_principal(self):
+            if areas.principal_da_area(self.area) is None:
+                motivos.append(f"Falta o agente principal da área {self.area} (a plataforma cria-o ao sincronizar).")
         res = self.resultados()
         if not res:
             motivos.append("Não tem perguntas de teste.")
@@ -276,12 +332,33 @@ class Componente:
                 continue  # skill de outra pasta (ex.: dentro do agente); vai com o agente
             if s.estado() != PRODUCAO:
                 motivos.append(f"A skill '{skill}' tem de ser aprovada primeiro.")
+        principal = self.principal_a_aprovar_junto()
+        if principal is not None:
+            proprios = list(motivos)
+            motivos += [
+                f"Agente principal {principal.nome} (aprovado junto): {m}"
+                for m in principal.motivos_para_nao_aprovar(por, junto_com=self.nome)
+                if m not in proprios  # o aprovador é o mesmo (mesma área): não repetir
+            ]
         return motivos
 
-    def aprovar(self, por: str) -> None:
+    def aprovar(self, por: str) -> list[str]:
+        """Passa a produção. Num especialista, aprova também o principal da área, se for preciso.
+
+        Devolve os nomes aprovados.
+        """
         motivos = self.motivos_para_nao_aprovar(por)
         if motivos:
             raise PermissionError(" ".join(motivos))
+        aprovados = []
+        principal = self.principal_a_aprovar_junto()
+        if principal is not None:
+            principal._publicar(por, detalhe=f"junto com {self.nome}")
+            aprovados.append(principal.nome)
+        self._publicar(por)
+        return [*aprovados, self.nome]
+
+    def _publicar(self, por: str, detalhe: str = "") -> None:
         destino = self.dir_publicado
         if destino.exists():
             shutil.rmtree(destino)
@@ -290,7 +367,7 @@ class Componente:
         ciclo = self.ler_ciclo()
         versao = self.versao()
         ciclo.update(versao_publicada=versao, retirado=False, aprovado_por=por, aprovado_em=agora())
-        ciclo["historico"].append({"em": agora(), "evento": "aprovado", "por": por, "detalhe": "", "versao": versao})
+        ciclo["historico"].append({"em": agora(), "evento": "aprovado", "por": por, "detalhe": detalhe, "versao": versao})
         self._gravar(ciclo)
 
     def retirar(self, por: str, motivo: str = "") -> None:
@@ -326,6 +403,9 @@ class Componente:
             "agente_de_teste": self.agente_de_teste,
             "testes": self.resultados(),
             "motivos_para_nao_aprovar": self.motivos_para_nao_aprovar(),
+            "papel": d.get("papel", "especialista") if self.tipo == AGENTE else "",
+            "pendencias": self.pendencias(),
+            "aprovar_junto_com": getattr(self.principal_a_aprovar_junto(), "nome", None) if not erro else None,
             "historico": ciclo.get("historico", [])[-20:],
             "erro": erro,
         }

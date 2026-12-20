@@ -28,6 +28,7 @@ A2A_INSTRUCTION = """
 Pode pedir ajuda a outros agentes da organização:
 - use find_agents para procurar agentes com a capacidade de que precisa;
 - use call_agent para lhes enviar o pedido, com todo o contexto necessário.
+De outras áreas só se encontra o agente principal de cada área: é a ele que se pede.
 Se nenhum agente servir, diga-o claramente em vez de inventar uma resposta.
 """
 
@@ -84,6 +85,8 @@ class FleetAgent:
         self.dir = Path(agent_dir).resolve()
         self.stage = stage
         self.config: AgentConfig = load_config(self.dir / "agent.yaml")
+        if self.config.papel == "principal":
+            self._capacidades_da_area()
         setup_tracing(self.config.name)
         self.ctx = catalogo.Contexto(agent_name=self.config.name, stage=stage)
         self.skills: list[LoadedSkill] = [
@@ -95,7 +98,40 @@ class FleetAgent:
 
     @property
     def calls_agents(self) -> bool:
-        return self.config.can_call_agents or catalogo.usa_agentes(self.config.ferramentas)
+        return (
+            self.config.papel == "principal"
+            or self.config.can_call_agents
+            or catalogo.usa_agentes(self.config.ferramentas)
+        )
+
+    # --- agente principal da área ---------------------------------------------
+    def especialistas(self) -> list[dict[str, Any]]:
+        """Especialistas da área deste principal (em teste, também os de teste)."""
+        from . import areas
+
+        teste = self.stage != catalogo.STAGE_PRODUCAO
+        return [
+            areas.resumo_especialista(c, publicado=not teste or not c.em_teste)
+            for c in areas.especialistas(self.config.area, incluir_teste=teste)
+        ]
+
+    def _capacidades_da_area(self) -> None:
+        """O principal é encontrado pelas capacidades de todos os especialistas da área."""
+        caps = [self.config.area, *self.config.capabilities]
+        for e in self.especialistas():
+            caps += e["capacidades"]
+        self.config.capabilities = list(dict.fromkeys(c for c in caps if c))
+
+    def _ferramenta_especialistas(self):
+        def especialistas_da_area() -> dict[str, Any]:
+            """Lista os especialistas da sua área: nome, o que fazem e palavras-chave.
+
+            Returns:
+                Especialistas a quem pode passar pedidos com call_agent.
+            """
+            return {"status": "ok", "area": self.config.area, "especialistas": self.especialistas()}
+
+        return especialistas_da_area
 
     # --- agente ADK ----------------------------------------------------------
     def _build_agent(self, model: str | BaseLlm) -> LlmAgent:
@@ -103,7 +139,9 @@ class FleetAgent:
         tools: list[Any] = load_local_tools(cfg.tools, self.dir)
         tools += catalogo.construir(cfg.ferramentas, self.ctx)
         if self.calls_agents:
-            tools += list(make_a2a_tools(self.stage))
+            tools += list(make_a2a_tools(self.stage, cfg.area))
+        if cfg.papel == "principal":
+            tools.append(self._ferramenta_especialistas())
         if self.skills:
             tools.append(
                 SkillToolset(
@@ -112,7 +150,7 @@ class FleetAgent:
                 )
             )
         instruction = cfg.instruction.strip()
-        if self.calls_agents:
+        if self.calls_agents and cfg.papel != "principal":
             instruction += "\n" + A2A_INSTRUCTION
         if self.stage != catalogo.STAGE_PRODUCAO:
             instruction += "\n" + TEST_INSTRUCTION

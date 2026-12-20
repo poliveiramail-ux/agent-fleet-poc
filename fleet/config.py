@@ -60,6 +60,9 @@ class AgentConfig(BaseModel):
     # Quem aprova a passagem a produção (nome da pessoa) e as perguntas de teste.
     area: str = ""  # área da organização; o aprovador vem da lista de aprovadores
     aprovador: str = ""
+    # "especialista" (omissão) ou "principal": o ponto de entrada da área (fleet/areas.py).
+    # Fora da área só se encontram principais.
+    papel: str = "especialista"
     testes: list[CasoTeste] = Field(default_factory=list)
     # O que faz o agente trabalhar sozinho em produção, ex.: [{tipo: email_novo}].
     gatilhos: list[dict[str, Any]] = Field(default_factory=list)
