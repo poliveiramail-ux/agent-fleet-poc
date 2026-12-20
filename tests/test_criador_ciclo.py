@@ -783,7 +783,11 @@ async def test_ferramentas_pelo_servidor_mcp(home, monkeypatch):
     try:
         while not server.started:
             await asyncio.sleep(0.05)
-        nomes = {x["name"] for x in mcp_workspace.toolspec()["tools"]}
+        spec = await mcp_workspace.toolspec()
+        nomes = {x["name"] for x in spec["tools"]}
+        ler = next(x for x in spec["tools"] if x["name"] == "ler_ferias")
+        assert ler["inputSchema"]["required"] == ["separador"] and "ctx" not in ler["inputSchema"]["properties"]
+        assert next(x for x in spec["tools"] if x["name"] == "data_hoje")["inputSchema"]["type"] == "object"
         assert {"ler_ferias", "acrescentar_linha_ferias", "responder_email", "calcular_dias_uteis",
                 "calcular_dias_uteis_ferias"} <= nomes
         async with httpx.AsyncClient() as h:

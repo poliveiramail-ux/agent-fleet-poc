@@ -96,13 +96,22 @@ def nomes_para(cfgs: list[dict[str, Any]]) -> list[str]:
     return [n for n, e in catalogo_mcp().items() if (e.cfg["tipo"], e.cfg.get("fonte", "")) in pedidos]
 
 
-def toolspec() -> dict[str, Any]:
-    """Lista de ferramentas no formato MCP (para o Agent Registry)."""
-    return {"tools": [
-        {"name": e.nome, "description": e.descricao[:1000],
-         "annotations": {"readOnlyHint": not e.altera, "destructiveHint": e.altera}}
-        for e in catalogo_mcp().values()
-    ]}
+async def toolspec() -> dict[str, Any]:
+    """Lista de ferramentas no formato MCP (a mesma do tools/list), para o Agent Registry.
+
+    O Agent Registry exige o inputSchema (JSON Schema dos parâmetros) de cada ferramenta.
+    """
+    ferramentas = await criar_servidor().list_tools()
+    out = []
+    for t in ferramentas:
+        d = t.model_dump(by_alias=True, exclude_none=True, mode="json")
+        out.append({
+            "name": d["name"],
+            "description": d.get("description", "")[:1000],
+            "inputSchema": d.get("inputSchema") or {"type": "object", "properties": {}},
+            **({"annotations": d["annotations"]} if d.get("annotations") else {}),
+        })
+    return {"tools": out}
 
 
 # --- servidor ----------------------------------------------------------------------
@@ -191,7 +200,7 @@ async def registar_no_agent_registry(url: str) -> bool:
 
     return await agent_registry.register_mcp_server(
         NOME, url, "Ferramentas da plataforma Agent Fleet (Sheets, Drive, Gmail), por fonte de dados.",
-        json.dumps(toolspec(), ensure_ascii=False),
+        json.dumps(await toolspec(), ensure_ascii=False),
     )
 
 
