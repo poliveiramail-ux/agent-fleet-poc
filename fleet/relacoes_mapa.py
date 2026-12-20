@@ -50,6 +50,24 @@ def _ferramentas_totais(c: ciclo.Componente) -> list[dict[str, Any]]:
     return ferr
 
 
+def _texto_para_procurar(c: ciclo.Componente) -> set[str]:
+    """Palavras do texto de um agente que chama outros, sem as do nome da sua área
+    (num principal, "Férias e ausências" está em todo o lado e ligava-o a tudo o que fala de férias)."""
+    texto = tokens(_instrucoes(c))
+    return texto - tokens(c.area) if c.area else texto
+
+
+def _destino_visivel(de: ciclo.Componente, alvo: ciclo.Componente) -> ciclo.Componente | None:
+    """A quem `de` pede de facto ajuda para chegar a `alvo`: o próprio alvo se o vê
+    (principal, mesma área, ou sem área); senão o principal da área do alvo; None se não há."""
+    from . import areas
+
+    if not alvo.area or areas.e_principal(alvo) or not de.area or areas.mesma_area(de.area, alvo.area):
+        return alvo
+    p = areas.principal_da_area(alvo.area)
+    return p if p is not None and p != de else None
+
+
 def _ligacao_natural(de: str, alvo: ciclo.Componente) -> bool:
     """Ligações que não precisam de aprovação: a um agente principal (é a porta da área),
     e do principal de uma área aos especialistas dela."""
@@ -139,10 +157,19 @@ def mapa(comp: ciclo.Componente) -> dict[str, Any]:
 
     # --- prováveis (só agentes) -----------------------------------------------------
     if comp.tipo == ciclo.AGENTE:
-        meu_texto = tokens(_instrucoes(comp))
+        meu_texto = _texto_para_procurar(comp)
         minhas_caps = _capacidades(comp)
         if _chama_agentes(comp):
-            alvos = [a for a in agentes if _capacidades(a) & meu_texto]
+            from . import areas
+
+            alvos = []
+            for a in agentes:
+                da_minha_area = areas.e_principal(comp) and areas.mesma_area(comp.area, a.area)
+                if not da_minha_area and not _capacidades(a) & meu_texto:
+                    continue  # um principal passa pedidos a todos os especialistas da sua área
+                d = _destino_visivel(comp, a)  # especialista de outra área -> o principal dela
+                if d is not None and d != comp and d not in alvos and d.estado() != ciclo.RETIRADO:
+                    alvos.append(d)
             for a in alvos:
                 liga(centro, no(ciclo.AGENTE, a.nome, a.estado()), "should ask for help", "provavel")
             if alvos:
@@ -151,7 +178,8 @@ def mapa(comp: ciclo.Componente) -> dict[str, Any]:
                 frases.append("Can ask other agents for help, but the instructions don't name any in particular.")
         chamadores = [
             a for a in agentes
-            if _chama_agentes(a) and len(minhas_caps & tokens(_instrucoes(a))) >= 1
+            if _chama_agentes(a) and len(minhas_caps & _texto_para_procurar(a)) >= 1
+            and _destino_visivel(a, comp) == comp
         ]
         for a in chamadores:
             liga(no(ciclo.AGENTE, a.nome, a.estado()), centro, "should ask it for help", "provavel")
