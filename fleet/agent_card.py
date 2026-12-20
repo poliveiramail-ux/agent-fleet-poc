@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from a2a.client.card_resolver import parse_agent_card
@@ -11,6 +12,7 @@ from .config import AgentConfig
 from .skills import LoadedSkill
 
 A2A_PROTOCOL_VERSION = "1.0"
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
 
 
 def build_card_dict(cfg: AgentConfig, skills: list[LoadedSkill]) -> dict[str, Any]:
@@ -51,9 +53,19 @@ def build_card_dict(cfg: AgentConfig, skills: list[LoadedSkill]) -> dict[str, An
         "defaultOutputModes": ["text/plain"],
         "skills": card_skills,
     }
-    if cfg.owner:
-        card["provider"] = {"organization": cfg.owner, "url": cfg.server.url}
+    if org := fornecedor(cfg):
+        card["provider"] = {"organization": org, "url": cfg.server.url}
     return card
+
+
+def fornecedor(cfg: AgentConfig) -> str:
+    """Quem fornece o agente, como aparece no cartão (e no Agent Registry): a área.
+
+    O cartão é visível a todos os que veem o registo, por isso não leva o nome nem o
+    email do dono: usa a área e, só se não houver área, o dono sem emails.
+    """
+    texto = cfg.area.strip() or EMAIL.sub("", cfg.owner)
+    return re.sub(r"\s+", " ", texto.replace("<>", "").replace("()", "")).strip(" ,;-")
 
 
 def build_card(cfg: AgentConfig, skills: list[LoadedSkill]) -> AgentCard:

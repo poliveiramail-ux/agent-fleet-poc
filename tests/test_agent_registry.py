@@ -107,3 +107,16 @@ async def test_registo_so_escreve_quando_muda_e_retira(fake):
     assert [m for m, _ in fake.calls if m in ("POST", "PATCH")] == ["POST", "PATCH"]
     await registry_client.unregister("codigo")
     assert fake.services == {}
+
+
+def test_cartao_mostra_a_area_e_nao_o_email():
+    from fleet.agent_card import build_card_dict
+    from fleet.config import parse_config
+
+    base = "name: rh_teste\ndescription: x\n"
+    com_area = parse_config(base + "owner: Ana Silva <ana@exemplo.pt>\narea: RH\n")
+    assert build_card_dict(com_area, [])["provider"]["organization"] == "RH"
+    sem_area = parse_config(base + "owner: Ana Silva (ana@exemplo.pt)\n")
+    assert build_card_dict(sem_area, [])["provider"]["organization"] == "Ana Silva"
+    so_email = parse_config(base + "owner: ana@exemplo.pt\n")
+    assert "provider" not in build_card_dict(so_email, [])
