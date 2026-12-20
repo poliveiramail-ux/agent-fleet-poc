@@ -184,16 +184,44 @@ def criar_principal(area: str, aprovador: str = "", especialista: ciclo.Componen
     return comp
 
 
+def atualizar_testes_principais() -> list[str]:
+    """Mantém as perguntas de teste de cada principal que ainda não está em produção iguais
+    às dos especialistas da área (as de agora, não as do dia em que foi criado).
+
+    Um principal já em produção não é mexido: mudar-lhe as perguntas mudava a versão e
+    obrigava a aprová-lo outra vez. Devolve o que mudou.
+    """
+    mudancas = []
+    for p in ciclo.listar(ciclo.AGENTE):
+        if not e_principal(p) or p.em_producao or p.estado() == ciclo.RETIRADO:
+            continue
+        novos: list[dict[str, Any]] = []
+        for e in especialistas(p.area, incluir_teste=True):
+            novos += testes_do_principal(e)
+        if not novos or novos == p.testes:
+            continue
+        texto = p.ficheiro.read_text(encoding="utf-8")
+        cabecalho = "".join(l + "\n" for l in texto.splitlines() if l.startswith("#"))
+        d = yaml.safe_load(texto) or {}
+        d["testes"] = novos
+        p.ficheiro.write_text(cabecalho + yaml.safe_dump(d, allow_unicode=True, sort_keys=False, width=100),
+                              encoding="utf-8")
+        p.registar("guardado", por="plataforma", detalhe="test questions updated from the area's specialists")
+        mudancas.append(f"{p.nome}: test questions updated from the area's specialists")
+    return mudancas
+
+
 def manter() -> list[str]:
     """Chamado na sincronização do portal. Devolve o que mudou.
 
     - Rascunhos cuja área já existe na Sheet, com aprovador, voltam a teste.
     - Áreas com especialistas e sem principal (ex.: agentes de antes desta regra)
       ganham o principal, em teste.
+    - As perguntas de teste de um principal ainda em teste acompanham as dos especialistas.
     """
     from . import aprovadores
 
-    mudancas: list[str] = []
+    mudancas: list[str] = atualizar_testes_principais()
     try:
         lista = aprovadores.areas()
     except Exception as e:  # noqa: BLE001
