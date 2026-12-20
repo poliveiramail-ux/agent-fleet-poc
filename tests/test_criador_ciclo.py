@@ -372,8 +372,11 @@ def test_fluxo_entradas_consultas_e_saidas(home):
     from fleet.relacoes_mapa import workflow
 
     w = workflow(ciclo.Componente(ciclo.AGENTE, "faltas"))[0]
-    assert w["entradas"][0]["tipo"] == "portal"
-    assert any(e["tipo"] == "agente" and e["nome"] == "rececionista" for e in w["entradas"])
+    assert w["entradas"][-1]["tipo"] == "portal" and w["entradas"][-1]["so_teste"]
+    rec_in = next(e for e in w["entradas"] if e["tipo"] == "agente" and e["nome"] == "rececionista")
+    assert rec_in["via_email"] and not w["aviso"]  # o email chega pelo rececionista
+    wr = workflow(ciclo.Componente(ciclo.AGENTE, "rececionista"))[0]
+    assert wr["entradas"][0]["tipo"] == "email" and wr["entradas"][0]["porta_real"]
     skill = next(x for x in w["ferramentas"] if x["tipo"] == "skill")
     assert skill["id"] == "skill:dias-uteis" and skill["pai"] == w["agente"]["id"]
     assert any(x["pai"] == "skill:dias-uteis" and x["nome"].startswith("Works out working days") for x in w["ferramentas"])
