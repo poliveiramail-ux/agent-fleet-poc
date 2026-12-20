@@ -7,7 +7,7 @@
 Sem argumentos, "claude" (Model Garden) só corre se FLEET_CLAUDE_MODEL estiver
 definido, e "claude-api" só se ANTHROPIC_API_KEY estiver definido.
 
-Cada verificação diz OK ou FALHOU, com a causa provável e o que fazer.
+Each check says OK or FAILED, with the likely cause and what to do.
 Gasta apenas uma chamada curta a cada modelo e escreve uma linha de teste na Sheet.
 """
 
@@ -45,8 +45,8 @@ def credenciais() -> str:
     _, project = google.auth.default()
     env_project = os.environ.get("GOOGLE_CLOUD_PROJECT")
     if not env_project:
-        raise RuntimeError("GOOGLE_CLOUD_PROJECT não está definido (ver .env.example)")
-    return f"ADC ok; projeto das credenciais={project}, GOOGLE_CLOUD_PROJECT={env_project}"
+        raise RuntimeError("GOOGLE_CLOUD_PROJECT is not set (see .env.example)")
+    return f"ADC ok; credentials project={project}, GOOGLE_CLOUD_PROJECT={env_project}"
 
 
 @check("gemini")
@@ -59,8 +59,8 @@ def gemini() -> str:
         project=os.environ["GOOGLE_CLOUD_PROJECT"],
         location=os.environ.get("GOOGLE_CLOUD_LOCATION", "global"),
     )
-    r = client.models.generate_content(model=model, contents="Responde só: OK")
-    return f"{model} respondeu: {(r.text or '').strip()[:40]}"
+    r = client.models.generate_content(model=model, contents="Reply only: OK")
+    return f"{model} replied: {(r.text or '').strip()[:40]}"
 
 
 @check("claude")
@@ -73,9 +73,9 @@ def claude() -> str:
         region=os.environ.get("FLEET_CLAUDE_LOCATION", os.environ.get("GOOGLE_CLOUD_LOCATION", "global")),
     )
     r = client.messages.create(
-        model=model, max_tokens=20, messages=[{"role": "user", "content": "Responde só: OK"}]
+        model=model, max_tokens=20, messages=[{"role": "user", "content": "Reply only: OK"}]
     )
-    return f"{model} respondeu: {r.content[0].text.strip()[:40]}"
+    return f"{model} replied: {r.content[0].text.strip()[:40]}"
 
 
 @check("claude-api")
@@ -83,12 +83,12 @@ def claude_api() -> str:
     from anthropic import Anthropic
 
     if not os.environ.get("ANTHROPIC_API_KEY"):
-        raise RuntimeError("ANTHROPIC_API_KEY não está definido no .env")
+        raise RuntimeError("ANTHROPIC_API_KEY is not set in .env")
     model = os.environ.get("FLEET_ANTHROPIC_MODEL", "claude-sonnet-5-5")
     r = Anthropic().messages.create(
-        model=model, max_tokens=20, messages=[{"role": "user", "content": "Responde só: OK"}]
+        model=model, max_tokens=20, messages=[{"role": "user", "content": "Reply only: OK"}]
     )
-    return f"{model} respondeu: {r.content[0].text.strip()[:40]}"
+    return f"{model} replied: {r.content[0].text.strip()[:40]}"
 
 
 @check("sheet")
@@ -101,8 +101,8 @@ def sheet() -> str:
     if not ws.row_values(1):
         ws.append_row(HEADER)
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    ws.append_row([now, "proc-verificacao", "", "verificar_ligacoes", "verificacao", "linha de teste"])
-    return f"linha de teste escrita em '{ws.spreadsheet.title}' / '{ws.title}'"
+    ws.append_row([now, "proc-verificacao", "", "verificar_ligacoes", "verificacao", "test row"])
+    return f"test row written to '{ws.spreadsheet.title}' / '{ws.title}'"
 
 
 @check("trace")
@@ -145,18 +145,18 @@ def cloud_trace() -> str:
     if exporter.export(finished) != SpanExportResult.SUCCESS:
         raise RuntimeError("o Cloud Trace recusou o span (ver o aviso acima)")
     return (
-        f"span aceite; procure-o em "
+        f"span accepted; look for it at "
         f"https://console.cloud.google.com/traces/explorer?project={project} (trace {trace_id})"
     )
 
 
 HINTS = {
-    "credenciais": "Corra: gcloud auth application-default login",
-    "gemini": "Confirme GOOGLE_CLOUD_PROJECT, a API aiplatform ativa e o nome do modelo (FLEET_GEMINI_MODEL).",
-    "claude": "Ative o modelo no Model Garden e confirme o id (FLEET_CLAUDE_MODEL) e a região (FLEET_CLAUDE_LOCATION).",
-    "claude-api": "Ponha ANTHROPIC_API_KEY no .env (chave de console.anthropic.com, com créditos) e confirme FLEET_ANTHROPIC_MODEL.",
-    "sheet": "Confirme FLEET_EVENTS_SHEET_ID e o token: python -m fleet.google_auth --client-secret client_secret.json",
-    "trace": "Ative as APIs cloudtrace.googleapis.com e telemetry.googleapis.com; a conta precisa de escrever traces (dono do projeto, ou roles/telemetry.tracesWriter).",
+    "credenciais": "Run: gcloud auth application-default login",
+    "gemini": "Check GOOGLE_CLOUD_PROJECT, that the aiplatform API is enabled and the model name (FLEET_GEMINI_MODEL).",
+    "claude": "Enable the model in Model Garden and check the id (FLEET_CLAUDE_MODEL) and the region (FLEET_CLAUDE_LOCATION).",
+    "claude-api": "Put ANTHROPIC_API_KEY in .env (a key from console.anthropic.com, with credits) and check FLEET_ANTHROPIC_MODEL.",
+    "sheet": "Check FLEET_EVENTS_SHEET_ID and the token: python -m fleet.google_auth --client-secret client_secret.json",
+    "trace": "Enable the cloudtrace.googleapis.com and telemetry.googleapis.com APIs; the account needs to write traces (project owner, or roles/telemetry.tracesWriter).",
 }
 
 CHECKS = [credenciais, gemini, claude, claude_api, sheet, cloud_trace]
@@ -175,7 +175,7 @@ def main() -> int:
                 fn()
     failed = 0
     for name, ok, detail in RESULTS:
-        print(f"{'OK     ' if ok else 'FALHOU '} {name:12} {detail}")
+        print(f"{'OK     ' if ok else 'FAILED '} {name:12} {detail}")
         if not ok:
             failed += 1
             print(f"        -> {HINTS[name]}")

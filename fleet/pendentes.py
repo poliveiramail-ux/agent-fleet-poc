@@ -67,9 +67,9 @@ def registar(tipo: str, area: str = "", agente: str = "", detalhe: str = "", pro
         ws = _separador()
         if ws is not None:
             ws.append_row([linha[c] for c in COLUNAS], value_input_option="RAW")
-            return {**linha, "onde": "Sheet de aprovadores, separador Pendentes"}
+            return {**linha, "onde": "approvers Sheet, Pendentes tab"}
     except Exception as e:  # noqa: BLE001
-        logger.warning("Pendente não foi para a Sheet (%s); fica no ficheiro local", e)
+        logger.warning("Pending item did not reach the Sheet (%s); kept in the local file", e)
     path = _ficheiro()
     novo = not path.is_file()
     path.parent.mkdir(parents=True, exist_ok=True)

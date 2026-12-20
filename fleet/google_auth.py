@@ -1,13 +1,13 @@
-"""Consentimento OAuth, feito uma vez, para a conta Google do RH (Sheets, Drive, Gmail).
+"""One-time OAuth consent for the HR Google account (Sheets, Drive, Gmail).
 
-Uso:
+Usage:
     python -m fleet.google_auth --client-secret client_secret.json
 
-Abre o browser; inicie sessão com a conta do RH (pmai.demo.mail@gmail.com)
-e aceite todas as permissões (Sheets, Drive e Gmail). O token fica em FLEET_GOOGLE_TOKEN (omissão:
-~/.config/agent-fleet/google-token.json) e é usado pelos agentes a partir daí.
-O client_secret.json é um "OAuth client ID" do tipo Desktop, criado na consola GCP
-do projeto Agentes-POC. Nenhum destes ficheiros vai para o Git.
+Opens the browser; sign in with the HR account (pmai.demo.mail@gmail.com)
+and accept all permissions (Sheets, Drive and Gmail). The token is kept in FLEET_GOOGLE_TOKEN (default:
+~/.config/agent-fleet/google-token.json) and the agents use it from then on.
+client_secret.json is a Desktop-type "OAuth client ID", created in the GCP console
+of the Agentes-POC project. Neither file goes into Git.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ def main() -> None:
     token.parent.mkdir(parents=True, exist_ok=True)
     token.write_text(creds.to_json(), encoding="utf-8")
     token.chmod(0o600)
-    print(f"Token guardado em {token}")
+    print(f"Token saved to {token}")
 
 
 if __name__ == "__main__":

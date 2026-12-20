@@ -63,45 +63,45 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = ""):
     stages = PRODUCAO if stage == PRODUCAO else f"{stage},{PRODUCAO}"
 
     async def find_agents(capability: str, tool_context: ToolContext) -> dict[str, Any]:
-        """Procura no registo agentes que tenham uma capacidade.
+        """Searches the registry for agents that have a capability.
 
         Args:
-            capability: palavra-chave ou frase curta que descreve o que é preciso
-                (ex.: "férias", "código do trabalho").
+            capability: keyword or short phrase describing what is needed
+                (e.g. "holidays", "labour code").
 
         Returns:
-            Lista de agentes encontrados, com nome, descrição e skills.
+            List of agents found, with name, description and skills.
         """
         try:
             results = await registry_client.search(capability, stages)
         except Exception as e:  # noqa: BLE001
-            return {"status": "error", "error": f"Registo indisponível: {e}"}
+            return {"status": "error", "error": f"Registry unavailable: {e}"}
         me = tool_context.agent_name
         agents = [_summary(r) for r in results if r["card"]["name"] != me and visivel(r["card"], area)]
         return {"status": "ok", "agents": agents}
 
     async def call_agent(agent_name: str, message: str, tool_context: ToolContext) -> dict[str, Any]:
-        """Envia um pedido a outro agente (por A2A) e devolve a resposta dele.
+        """Sends a request to another agent (over A2A) and returns its answer.
 
-        Use find_agents antes, para saber que agentes existem.
+        Use find_agents first, to know which agents exist.
 
         Args:
-            agent_name: nome do agente, tal como devolvido por find_agents.
-            message: o pedido, em linguagem natural e com todo o contexto necessário.
+            agent_name: agent name, as returned by find_agents.
+            message: the request, in natural language and with all the context needed.
 
         Returns:
-            A resposta em texto do outro agente.
+            The other agent's text answer.
         """
         me = tool_context.agent_name
         events = get_event_logger(me if stage == PRODUCAO else f"{me}@{stage}")
         card_json = await registry_client.get_card(agent_name, stages)
         if card_json is None:
-            return {"status": "error", "error": f"Agente '{agent_name}' não está no registo"}
+            return {"status": "error", "error": f"Agent '{agent_name}' is not in the registry"}
         if not visivel(card_json, area):
             dono = area_do_cartao(card_json)
             return {"status": "error", "error": (
-                f"'{agent_name}' é um especialista interno da área {dono}. "
-                f"Fale com o agente principal dessa área (procure-o com find_agents \"{dono}\")."
+                f"'{agent_name}' is an internal specialist of the {dono} area. "
+                f"Talk to that area's main agent (look for it with find_agents \"{dono}\")."
             )}
 
         process_id = current_process_id(tool_context)

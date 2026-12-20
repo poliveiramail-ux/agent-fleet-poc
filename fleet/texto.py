@@ -16,6 +16,9 @@ STOPWORDS = {
     "que", "para", "com", "uma", "como", "por", "dos", "das", "nos", "nas", "the",
     "and", "sao", "ser", "tem", "mais", "seu", "sua", "seus", "suas", "este", "esta",
     "isso", "pelo", "pela", "quando", "onde", "qual", "quais", "deve", "pode",
+    # English
+    "for", "with", "that", "this", "from", "are", "can", "should", "when", "what", "which",
+    "who", "its", "has", "have", "will", "into", "about", "not", "all", "any", "how", "also",
 }
 
 

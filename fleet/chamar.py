@@ -19,7 +19,7 @@ from . import registry_client
 async def procurar(texto: str) -> None:
     resultados = await registry_client.search(texto)
     if not resultados:
-        print("Nenhum agente encontrado.")
+        print("No agent found.")
     for r in resultados:
         card = r["card"]
         url = card.get("supportedInterfaces", [{}])[0].get("url", "")
@@ -35,8 +35,8 @@ async def chamar(nome: str, texto: str) -> None:
 
     card = await registry_client.get_card(nome)
     if card is None:
-        sys.exit(f"O agente {nome} não está no registo (em produção).")
-    print(f"A chamar {nome} em {card['supportedInterfaces'][0]['url']} ...\n")
+        sys.exit(f"The agent {nome} is not in the registry (in production).")
+    print(f"Calling {nome} at {card['supportedInterfaces'][0]['url']} ...\n")
     # Um agente pode demorar minutos (modelo + ferramentas): o limite de 5 s do httpx não chega.
     http = httpx.AsyncClient(timeout=httpx.Timeout(300.0, connect=10.0))
     client = await create_client(

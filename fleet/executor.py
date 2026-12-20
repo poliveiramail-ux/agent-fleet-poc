@@ -135,7 +135,7 @@ class Executor:
         c = Carregado(nome, STAGE_PRODUCAO, spec["assinatura"], fa, instrument_app(app), runner, stack, self.url(nome))
         self.carregados[nome] = c
         self._limitar()
-        logger.info("Agente %s carregado (%d em memória)", nome, len(self.carregados))
+        logger.info("Agent %s loaded (%d in memory)", nome, len(self.carregados))
         return c
 
     def _limitar(self) -> None:
@@ -164,7 +164,7 @@ class Executor:
                 return self.carregados[nome]
             spec = self.specs.get(nome)
             if spec is None:
-                raise LookupError(f"O agente {nome} não está em produção")
+                raise LookupError(f"The agent {nome} is not in production")
             fa = await asyncio.to_thread(self._construir, nome, spec)
             return await self._ativar(nome, spec, fa)
 
@@ -177,7 +177,7 @@ class Executor:
                 if stage == STAGE_PRODUCAO
             }
             for nome in [n for n in self.specs if n not in novos]:
-                logger.info("Agente %s saiu de produção", nome)
+                logger.info("Agent %s left production", nome)
                 await self._descarregar(nome)
                 await registry_client.unregister(nome)
                 self.registados.pop(nome, None)
@@ -191,7 +191,7 @@ class Executor:
                 try:
                     fa = await asyncio.to_thread(self._construir, nome, spec)
                 except Exception as e:  # noqa: BLE001
-                    logger.exception("Não foi possível construir %s", nome)
+                    logger.exception("Could not build %s", nome)
                     self.erros[nome] = str(e)
                     continue
                 if await registry_client.register(fa.card_dict, stage=STAGE_PRODUCAO):
@@ -269,7 +269,7 @@ class Executor:
                 try:
                     await self.iniciar()
                 except Exception as e:  # noqa: BLE001
-                    logger.exception("O executor não arrancou")
+                    logger.exception("The executor did not start")
                     await send({"type": "lifespan.startup.failed", "message": str(e)})
                     return
                 await send({"type": "lifespan.startup.complete"})
@@ -295,17 +295,17 @@ def main(argv: list[str] | None = None) -> None:
 
     from .paths import load_dotenv_file
 
-    parser = argparse.ArgumentParser(description="Corre todos os agentes em produção")
+    parser = argparse.ArgumentParser(description="Runs all production agents")
     parser.add_argument("--host", default=os.environ.get("FLEET_HOST", "localhost"))
     parser.add_argument("--porta", type=int, default=int(os.environ.get("FLEET_EXECUTOR_PORT", "8200")))
     parser.add_argument("--host-publico", default=os.environ.get("FLEET_PUBLIC_HOST", "localhost"),
-                        help="nome pelo qual os outros chegam ao executor (ex.: executor)")
+                        help="name by which others reach the executor (e.g. executor)")
     args = parser.parse_args(argv)
     load_dotenv_file()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
     executor = Executor(public_host=args.host_publico, port=args.porta)
-    print(f"Executor em http://{args.host_publico}:{args.porta}{PREFIXO}<agente>/  |  registo: "
+    print(f"Executor at http://{args.host_publico}:{args.porta}{PREFIXO}<agent>/  |  registry: "
           f"{registry_client.registry_url()}")
     uvicorn.run(executor, host=args.host, port=args.porta, log_level="warning")
 

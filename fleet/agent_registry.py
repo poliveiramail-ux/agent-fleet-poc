@@ -179,7 +179,7 @@ async def register(card: dict[str, Any], stage: str = PRODUCAO) -> bool:
     """Cria ou atualiza o Service do agente. Não faz nada se o cartão não mudou."""
     content = card_for_stage(card, stage)
     body = {
-        "displayName": (card["name"] if stage == PRODUCAO else f"{card['name']} (teste)")[:63],
+        "displayName": (card["name"] if stage == PRODUCAO else f"{card['name']} (test)")[:63],
         "description": card.get("description", "")[:2048],
         "agentSpec": {"type": "A2A_AGENT_CARD", "content": content},
     }
@@ -207,7 +207,7 @@ async def register(card: dict[str, Any], stage: str = PRODUCAO) -> bool:
         await _wait_operation(r.json())
         return True
     except Exception as e:  # noqa: BLE001
-        logger.warning("Não foi possível registar '%s' no Agent Registry: %s", sid, e)
+        logger.warning("Could not register '%s' in Agent Registry: %s", sid, e)
         return False
 
 
@@ -240,7 +240,7 @@ async def register_mcp_server(name: str, url: str, description: str, toolspec_js
         await _wait_operation(r.json())
         return True
     except Exception as e:  # noqa: BLE001
-        logger.warning("Não foi possível registar o servidor MCP '%s' no Agent Registry: %s", sid, e)
+        logger.warning("Could not register the MCP server '%s' in Agent Registry: %s", sid, e)
         return False
 
 
@@ -249,9 +249,9 @@ async def unregister(name: str, stage: str = PRODUCAO) -> None:
     try:
         r = await _request("DELETE", f"{parent()}/services/{sid}")
         if r.status_code not in (200, 404):
-            logger.warning("Não foi possível retirar %s: %s %s", sid, r.status_code, r.text[:300])
+            logger.warning("Could not remove %s: %s %s", sid, r.status_code, r.text[:300])
     except Exception as e:  # noqa: BLE001
-        logger.warning("Não foi possível retirar %s do Agent Registry: %s", sid, e)
+        logger.warning("Could not remove %s from Agent Registry: %s", sid, e)
 
 
 async def _search_raw(text: str) -> list[dict[str, Any]]:

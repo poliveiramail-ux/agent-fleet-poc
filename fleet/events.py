@@ -102,7 +102,7 @@ def open_worksheet():
 
     sheet_id = os.environ.get("FLEET_EVENTS_SHEET_ID")
     if not sheet_id:
-        raise RuntimeError("FLEET_EVENTS_SHEET_ID não está definido")
+        raise RuntimeError("FLEET_EVENTS_SHEET_ID is not set")
     spreadsheet = open_spreadsheet(sheet_id)
     name = os.environ.get("FLEET_EVENTS_WORKSHEET")
     return spreadsheet.worksheet(name) if name else spreadsheet.sheet1

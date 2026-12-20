@@ -53,7 +53,7 @@ def linhas() -> list[dict[str, str]] | None:
         try:
             _cache["linhas"] = _ler()
         except Exception as e:  # noqa: BLE001
-            logger.warning("Permissões de ferramentas indisponíveis (%s): sem restrições", e)
+            logger.warning("Tool permissions unavailable (%s): no restrictions", e)
             _cache["linhas"] = None
         _cache.update(em=time.time(), lido=True)
     return _cache["linhas"]

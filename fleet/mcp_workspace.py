@@ -82,7 +82,7 @@ def catalogo_mcp() -> dict[str, Entrada]:
         try:
             fns = catalogo.CATALOGO[cfg["tipo"]].build(cfg, ctx)
         except Exception as e:  # noqa: BLE001
-            logger.warning("Ferramenta %s não disponível: %s", cfg, e)
+            logger.warning("Tool %s not available: %s", cfg, e)
             continue
         for fn in fns:
             nome = _nome(cfg, fn.__name__)
@@ -134,8 +134,8 @@ def _chamar_factory(entrada: Entrada):
         fase = h.get(H_FASE, catalogo.STAGE_PRODUCAO)
         if permissoes.permitida(area, entrada.cfg["tipo"], entrada.cfg.get("fonte", "")) is False:
             return {"status": "erro", "erro": (
-                f"A área '{area or '(sem área)'}' não tem autorização para {entrada.nome}. "
-                "O aprovador da área tem de a confirmar (separador Ferramentas da lista de aprovadores)."
+                f"The area '{area or '(no area)'}' is not authorised to use {entrada.nome}. "
+                "The area approver has to confirm it (Ferramentas tab of the approvers list)."
             )}
         contexto = catalogo.Contexto(agent_name=agente, stage=fase)
         fns = {_nome(entrada.cfg, f.__name__): f for f in catalogo.CATALOGO[entrada.cfg["tipo"]].build(entrada.cfg, contexto)}
@@ -163,7 +163,7 @@ def criar_servidor():
 
     servidor = MCPServer(
         NOME,
-        instructions="Ferramentas da plataforma Agent Fleet: Google Sheets, Drive e Gmail, por fonte de dados.",
+        instructions="Agent Fleet platform tools: Google Sheets, Drive and Gmail, per data source.",
     )
     entradas = catalogo_mcp()
     for e in entradas.values():
@@ -199,7 +199,7 @@ async def registar_no_agent_registry(url: str) -> bool:
     from . import agent_registry
 
     return await agent_registry.register_mcp_server(
-        NOME, url, "Ferramentas da plataforma Agent Fleet (Sheets, Drive, Gmail), por fonte de dados.",
+        NOME, url, "Agent Fleet platform tools (Sheets, Drive, Gmail), per data source.",
         json.dumps(await toolspec(), ensure_ascii=False),
     )
 
@@ -212,16 +212,16 @@ def main(argv: list[str] | None = None) -> None:
 
     from .paths import load_dotenv_file
 
-    parser = argparse.ArgumentParser(description="Servidor MCP com as ferramentas do catálogo")
+    parser = argparse.ArgumentParser(description="MCP server with the catalogue tools")
     parser.add_argument("--host", default=os.environ.get("FLEET_HOST", "localhost"))
     parser.add_argument("--porta", type=int, default=8300)
     parser.add_argument("--host-publico", default=os.environ.get("FLEET_PUBLIC_HOST"),
-                        help="nome pelo qual os agentes chegam ao servidor (ex.: mcp)")
+                        help="name by which agents reach the server (e.g. mcp)")
     args = parser.parse_args(argv)
     load_dotenv_file()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     url = f"http://{args.host_publico or args.host}:{args.porta}/mcp"
     if asyncio.run(registar_no_agent_registry(url)):
-        print(f"Registado no Agent Registry como servidor MCP: {url}")
-    print(f"Servidor MCP {NOME} em {url}")
+        print(f"Registered in Agent Registry as an MCP server: {url}")
+    print(f"MCP server {NOME} at {url}")
     uvicorn.run(app(args.host), host=args.host, port=args.porta, log_level="warning")

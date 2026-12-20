@@ -1,43 +1,43 @@
-# Correr o protótipo em contentores, com o Agent Registry
+# Run the prototype in containers, with Agent Registry
 
-Dois contentores no seu PC e o catálogo de agentes no Google Agent Registry:
+Containers on your PC and the agent catalogue in Google Agent Registry:
 
-| Contentor | O que corre | Endereço |
+| Container | What it runs | Address |
 | --- | --- | --- |
-| `portal` | Portal, criador e cópias de teste (escritas simuladas) | http://localhost:8080 |
-| `executor` | Todos os agentes em produção; cada um tem o seu endereço A2A `http://executor:8200/agentes/<nome>/` e é carregado quando é chamado | http://localhost:8200/health |
-| `mcp` | Servidor MCP fleet-workspace: as ferramentas do catálogo (Sheets, Drive, Gmail), com as permissões de cada área; registado no Agent Registry | http://localhost:8300/health |
+| `portal` | Portal, creator and test copies (simulated writes) | http://localhost:8080 |
+| `executor` | All production agents; each has its own A2A address `http://executor:8200/agentes/<name>/` and is loaded when it is called | http://localhost:8200/health |
+| `mcp` | fleet-workspace MCP server: the catalogue tools (Sheets, Drive, Gmail), with each area's permissions; registered in Agent Registry | http://localhost:8300/health |
 
-O Agent Registry (na nuvem) guarda só o cartão de cada agente. As chamadas entre
-agentes são diretas, entre os contentores. A base de conhecimento (pasta do Drive),
-as Sheets, o Gemini e o Cloud Trace ficam como estão.
+Agent Registry (in the cloud) only stores each agent's card. Calls between agents are
+direct, between the containers. The knowledge base (Drive folder), the Sheets, Gemini and
+Cloud Trace stay as they are.
 
-Os comandos abaixo são para o PowerShell, na pasta `C:\Users\poliv\agent-fleet-poc`.
+The commands below are for PowerShell, in the `C:\Users\poliv\agent-fleet-poc` folder.
 
-## 1. Uma vez só
+## 1. Once only
 
-1. Instale o [Docker Desktop](https://www.docker.com/products/docker-desktop/) e abra-o.
-2. Pare o `fleet arrancar`, se estiver a correr (Ctrl+C), e atualize o código:
+1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and open it.
+2. Stop `fleet arrancar` if it is running (Ctrl+C), and update the code:
 
    ```powershell
    git pull
    ```
 
-3. Ative a API do Agent Registry no projeto (precisa de ser Owner ou ter o papel
-   *Agent Registry API Editor*):
+3. Enable the Agent Registry API in the project (you need to be Owner or have the
+   *Agent Registry API Editor* role):
 
    ```powershell
    gcloud services enable agentregistry.googleapis.com --project agentes-poc-518218
    ```
 
-4. Confirme que as credenciais do `gcloud` estão em dia (são as que os contentores usam):
+4. Make sure the `gcloud` credentials are up to date (they are the ones the containers use):
 
    ```powershell
    gcloud auth application-default login
    gcloud auth application-default set-quota-project agentes-poc-518218
    ```
 
-5. Acrescente ao `.env` (use `/` nos caminhos, mesmo no Windows):
+5. Add to `.env` (use `/` in paths, even on Windows):
 
    ```
    FLEET_REGISTRY=agent_registry
@@ -47,57 +47,56 @@ Os comandos abaixo são para o PowerShell, na pasta `C:\Users\poliv\agent-fleet-
    FLEET_CONFIG_DIR=C:/Users/poliv/.config/agent-fleet
    ```
 
-   `FLEET_CONFIG_DIR` é a pasta do token do Google (Sheets, Drive, Gmail). Se o
-   `FLEET_GOOGLE_TOKEN` do `.env` apontar para outro sítio, use a pasta desse ficheiro.
+   `FLEET_CONFIG_DIR` is the folder of the Google token (Sheets, Drive, Gmail). If
+   `FLEET_GOOGLE_TOKEN` in `.env` points somewhere else, use that file's folder.
 
-## 2. Arrancar
+## 2. Start
 
 ```powershell
 docker compose up --build
 ```
 
-A primeira vez demora alguns minutos (constrói a imagem). Depois:
+The first time takes a few minutes (it builds the image). Then:
 
-- Portal: http://localhost:8080 (se a 8080 estiver ocupada por outro programa, ponha `FLEET_PORTAL_PORT=8090` no .env e use http://localhost:8090)
-- Executor: http://localhost:8200/health mostra os agentes em produção e os que estão carregados.
-- Agent Registry: [consola, projeto agentes-poc-518218](https://console.cloud.google.com/agent-platform/agent-registry?project=agentes-poc-518218), separador **Agents**.
-  Os agentes em produção aparecem com o nome deles; as cópias em teste com `(teste)`.
+- Portal: http://localhost:8080 (if 8080 is taken by another program, put `FLEET_PORTAL_PORT=8090` in .env and use http://localhost:8090)
+- Executor: http://localhost:8200/health shows the production agents and the ones that are loaded.
+- Agent Registry: [console, project agentes-poc-518218](https://console.cloud.google.com/agent-platform/agent-registry?project=agentes-poc-518218), **Agents** tab.
+  Production agents show up with their name; test copies with `(test)`.
 
-Para parar: Ctrl+C, ou `docker compose down`.
+To stop: Ctrl+C, or `docker compose down`.
 
-## 3. Testar com `duvidas_codigo_trabalho`
+## 3. Test with `duvidas_codigo_trabalho`
 
-1. Confirme que o agente aparece no Agent Registry (consola) e no registo:
-
-   ```powershell
-   docker compose exec portal fleet procurar "código do trabalho"
-   ```
-
-2. Faça-lhe uma pergunta por A2A, pelo endereço que está no cartão:
+1. Check that the agent shows up in Agent Registry (console) and in the registry:
 
    ```powershell
-   docker compose exec portal fleet chamar duvidas_codigo_trabalho "Quantos dias de férias tenho por ano?"
+   docker compose exec portal fleet procurar "labour code"
    ```
 
-3. No portal, crie ou altere um agente que precise de dúvidas legais e teste-o na
-   sandbox: a cópia de teste deve encontrar o `duvidas_codigo_trabalho` com o
-   `find_agents` e chamá-lo no executor.
-4. Aprove esse agente no portal. Em cerca de 10 segundos o executor regista-o no
-   Agent Registry e passa a responder no endereço dele.
-5. O percurso de cada pedido continua no Cloud Trace e na Sheet Registo-Processos
-   (separador Monitorização do portal).
+2. Ask it a question over A2A, at the address in its card:
 
-## Como crescer
+   ```powershell
+   docker compose exec portal fleet chamar duvidas_codigo_trabalho "How many days of holiday do I get per year?"
+   ```
 
-- **Mais agentes:** não é preciso mudar nada; o executor carrega cada agente quando é
-  chamado e mantém em memória os 50 usados mais recentemente
-  (`FLEET_EXECUTOR_MAX_CARREGADOS`).
-- **Mais carga:** `docker compose up --scale executor=3`. Os gatilhos de email devem
-  correr numa só réplica (`FLEET_GATILHOS=0` nas outras). Com várias réplicas, as
-  conversas longas precisam de sessões numa base de dados (fica para depois).
-- **Kubernetes:** a mesma imagem, um Deployment para o portal e outro para o executor.
+3. In the portal, create or change an agent that needs legal answers and test it in the
+   sandbox: the test copy should find `duvidas_codigo_trabalho` with `find_agents` and
+   call it in the executor.
+4. Approve that agent in the portal. In about 10 seconds the executor registers it in
+   Agent Registry and starts answering at its address.
+5. The path of each request is still in Cloud Trace and in the Registo-Processos Sheet
+   (the portal's Monitoring page).
 
-## Sem nuvem (testes automáticos)
+## How to grow
 
-`FLEET_REGISTRY=local` volta a usar o nosso registo (`registry/app.py`), arrancado pelo
-`fleet arrancar`. É o que os testes automáticos usam (`pytest`).
+- **More agents:** nothing needs to change; the executor loads each agent when it is
+  called and keeps the 50 most recently used in memory (`FLEET_EXECUTOR_MAX_CARREGADOS`).
+- **More load:** `docker compose up --scale executor=3`. Email triggers must run in a
+  single replica (`FLEET_GATILHOS=0` in the others). With several replicas, long
+  conversations need sessions in a database (later).
+- **Kubernetes:** the same image, one Deployment for the portal and another for the executor.
+
+## Without the cloud (automated tests)
+
+`FLEET_REGISTRY=local` goes back to our own registry (`registry/app.py`), started by
+`fleet arrancar`. It is what the automated tests use (`pytest`).

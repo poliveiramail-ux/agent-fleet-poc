@@ -73,7 +73,7 @@ def resumo(eventos: list[dict[str, str]], stage: str | None = None, limite: int 
         ev = e["evento"]
         if ev == "pedido_recebido":
             a["pedidos"] += 1
-            if _canal(e["detalhe"])[0].startswith("agente "):
+            if _canal(e["detalhe"])[0].startswith(("agent ", "agente ")):
                 a["de_outros_agentes"] += 1
         elif ev == "chamada_agente":
             a["chamadas_a_outros"] += 1
@@ -139,25 +139,25 @@ def percurso(eventos: list[dict[str, str]], process_id: str) -> dict[str, Any]:
         base = {"em": e["timestamp"], "evento": ev, "stage": separar(e["agente"])[1]}
         if ev == "pedido_recebido":
             canal, texto = _canal(det)
-            if canal.startswith("agente "):
+            if canal.startswith(("agent ", "agente ")):
                 continue  # já desenhado como chamada_agente do outro lado
-            passos.append({**base, "de": "entrada", "para": agente, "tipo": "pedido", "titulo": f"Pedido ({canal or 'entrada'})", "texto": texto})
+            passos.append({**base, "de": "entrada", "para": agente, "tipo": "pedido", "titulo": f"Request ({canal or 'entry'})", "texto": texto})
         elif ev == "chamada_agente":
             alvo, _, texto = det.partition(": ")
-            passos.append({**base, "de": agente, "para": raia(alvo), "tipo": "chamada", "titulo": f"Pede ajuda a {alvo}", "texto": texto})
+            passos.append({**base, "de": agente, "para": raia(alvo), "tipo": "chamada", "titulo": f"Asks {alvo} for help", "texto": texto})
         elif ev == "resposta_agente":
             alvo, _, texto = det.partition(": ")
-            passos.append({**base, "de": raia(alvo), "para": agente, "tipo": "resposta_agente", "titulo": f"Resposta de {alvo}", "texto": texto})
+            passos.append({**base, "de": raia(alvo), "para": agente, "tipo": "resposta_agente", "titulo": f"Answer from {alvo}", "texto": texto})
         elif ev == "resposta_enviada":
             if agente == primeiro:
-                passos.append({**base, "de": agente, "para": raia("saida"), "tipo": "resposta", "titulo": "Resposta final", "texto": det})
+                passos.append({**base, "de": agente, "para": raia("saida"), "tipo": "resposta", "titulo": "Final answer", "texto": det})
         elif ev == "ferramenta":
             nome = det.split(" ", 1)[0]
             m = re.search(r"\[(\w+)\]", det)
             estado = m.group(1) if m else "ok"
             if nome in ("call_agent", "find_agents"):
                 if nome == "find_agents":
-                    passos.append({**base, "de": agente, "para": agente, "tipo": "ferramenta", "estado": estado, "titulo": "Procura agentes no registo", "texto": det})
+                    passos.append({**base, "de": agente, "para": agente, "tipo": "ferramenta", "estado": estado, "titulo": "Searches the registry for agents", "texto": det})
                 continue
             passos.append({**base, "de": agente, "para": agente, "tipo": "ferramenta", "estado": estado, "titulo": nome, "texto": det})
         elif ev.startswith("erro"):

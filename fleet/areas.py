@@ -33,27 +33,28 @@ PREFIXO = "principal_"
 PENDENCIA_AREA = "area_em_falta"
 
 INSTRUCAO_PRINCIPAL = """
-És o agente principal da área "{area}". És o ponto de entrada da área: os colaboradores
-e os agentes de outras áreas falam contigo, e tu encaminhas. NÃO resolves casos
-sozinho, nem com o que sabes de cor: quem resolve são os especialistas da área.
+You are the main agent of the "{area}" area. You are the area's entry point: employees
+and agents from other areas talk to you, and you route. You do NOT solve cases
+on your own, nor from what you know by heart: the area's specialists solve them.
 
-Como trabalhas:
-1. Usa especialistas_da_area para veres quem trata de quê nesta área.
-2. Se o pedido é desta área, passa-o com call_agent ao especialista certo, com todo o
-   contexto, e devolve a resposta dele. Se forem precisos vários especialistas,
-   chama-os um a um e junta as respostas.
-3. Se o pedido mistura assuntos de várias áreas, divide-o em partes. Cada parte é tratada
-   pela área que é DONA da ação ou dos dados, não pela área de quem pede. Para cada parte
-   de OUTRA área, procura o agente principal dessa área com find_agents e passa-lhe só
-   essa parte com call_agent (o número do processo segue sozinho). És tu que orquestras:
-   espera pelas respostas e junta-as.
-4. Junta tudo numa só resposta e diz que área deu cada parte, por exemplo
-   "(Jurídico laboral)". Se uma parte falhou, diz qual e porquê.
-5. Se não tens a certeza de que área é dona de uma parte, pergunta a quem pediu; se não
-   der para perguntar (ex.: veio por email), usa enviar_para_triagem e diz que uma
-   pessoa vai encaminhar.
-6. Se nenhuma área trata do pedido, usa registar_sem_dono (o aprovador da área fica a
-   saber) e diz isso claramente. Nunca inventes uma resposta.
+How you work:
+1. Use especialistas_da_area to see who handles what in this area.
+2. If the request belongs to this area, pass it with call_agent to the right specialist, with all
+   the context, and return its answer. If several specialists are needed,
+   call them one by one and combine the answers.
+3. If the request mixes subjects from several areas, split it into parts. Each part is handled
+   by the area that OWNS the action or the data, not by the requester's area. For each part
+   from ANOTHER area, look for that area's main agent with find_agents and pass it only
+   that part with call_agent (the process number follows on its own). You orchestrate:
+   wait for the answers and combine them.
+4. Put everything into a single answer and say which area gave each part, for example
+   "(Labour law)". If a part failed, say which one and why.
+5. If you are not sure which area owns a part, ask the requester; if you can't
+   ask (e.g. it came by email), use enviar_para_triagem and say that a
+   person will route it.
+6. If no area handles the request, use registar_sem_dono (the area approver is
+   notified) and say so clearly. Never make up an answer.
+Reply in the language the request was written in.
 """.strip()
 
 
@@ -124,8 +125,8 @@ def definicao_principal(area: str, aprovador: str = "", testes: list[dict[str, s
     return {
         "name": nome_principal(area),
         "description": (
-            f"Agente principal da área {area}: recebe os pedidos da área e passa-os ao "
-            "especialista certo ou ao agente principal de outra área."
+            f"Main agent of the {area} area: receives the area's requests and passes them to the "
+            "right specialist or to another area's main agent."
         ),
         "version": "0.1.0",
         "owner": area,
@@ -146,9 +147,9 @@ def testes_do_principal(especialista: ciclo.Componente) -> list[dict[str, str]]:
     out = []
     for t in especialista.testes:
         if t.get("entre_areas"):
-            esperado = f"Divide o pedido, passa a parte desta área a {especialista.nome} e a outra parte ao principal da outra área; junta as respostas com a área de cada uma ({t['esperado']})"
+            esperado = f"Splits the request, passes this area's part to {especialista.nome} and the other part to the other area's main agent; combines the answers with each one's area ({t['esperado']})"
         else:
-            esperado = f"Passa o pedido a {especialista.nome} e devolve a resposta dele ({t['esperado']})"
+            esperado = f"Passes the request to {especialista.nome} and returns its answer ({t['esperado']})"
         out.append({"pergunta": t["pergunta"], "esperado": esperado, **({"entre_areas": True} if t.get("entre_areas") else {})})
     return out
 
@@ -171,13 +172,13 @@ def criar_principal(area: str, aprovador: str = "", especialista: ciclo.Componen
     comp = ciclo.Componente(ciclo.AGENTE, d["name"])
     comp.dir.mkdir(parents=True, exist_ok=True)
     comp.ficheiro.write_text(
-        "# Agente principal da área, criado pela plataforma a partir do modelo (fleet/areas.py).\n"
-        "# Encaminha pedidos; vai para produção junto com o primeiro especialista da área.\n"
+        "# Area main agent, created by the platform from the template (fleet/areas.py).\n"
+        "# Routes requests; goes to production together with the area's first specialist.\n"
         + yaml.safe_dump(d, allow_unicode=True, sort_keys=False, width=100),
         encoding="utf-8",
     )
     comp.registar("guardado", por="plataforma",
-                  detalhe=f"principal da área criado com {especialista.nome}" if especialista else "principal da área criado")
+                  detalhe=f"area main agent created with {especialista.nome}" if especialista else "area main agent created")
     for p in pendencias or []:
         comp.acrescentar_pendencia(p)
     return comp
@@ -196,7 +197,7 @@ def manter() -> list[str]:
     try:
         lista = aprovadores.areas()
     except Exception as e:  # noqa: BLE001
-        logger.info("Áreas não verificadas (lista de aprovadores indisponível): %s", e)
+        logger.info("Areas not checked (approvers list unavailable): %s", e)
         return mudancas
     validas = {normalize(a["area"]).strip(): a for a in lista if a.get("aprovador")}
     agentes = ciclo.listar(ciclo.AGENTE)
@@ -204,19 +205,19 @@ def manter() -> list[str]:
         pend = [p for p in c.pendencias() if p.get("tipo") == PENDENCIA_AREA]
         if pend and normalize(c.area).strip() in validas:
             c.resolver_pendencia(PENDENCIA_AREA, por="plataforma")
-            mudancas.append(f"{c.nome}: a área {c.area} já existe; voltou a teste")
+            mudancas.append(f"{c.nome}: the area {c.area} now exists; back to testing")
     from . import permissoes
 
     for c in agentes:
         if any(p.get("tipo") == "permissao_em_falta" for p in c.pendencias()):
             if not permissoes.em_falta(c.area, c.ferramentas):
                 c.resolver_pendencia("permissao_em_falta", por="plataforma")
-                mudancas.append(f"{c.nome}: ferramentas autorizadas pela área")
+                mudancas.append(f"{c.nome}: tools authorised by the area")
     for c in agentes:
         if e_principal(c) or not c.area or c.estado() in (ciclo.RETIRADO, ciclo.RASCUNHO):
             continue
         linha = validas.get(normalize(c.area).strip())
         if linha and principal_da_area(c.area) is None:
             p = criar_principal(linha["area"], linha.get("aprovador", ""), c)
-            mudancas.append(f"{p.nome}: criado para a área {linha['area']}")
+            mudancas.append(f"{p.nome}: created for the {linha['area']} area")
     return mudancas

@@ -1,16 +1,16 @@
-"""Comando `fleet`.
+"""The `fleet` command.
 
-    fleet arrancar     arranca o portal (http://localhost:8080) e todos os agentes, num processo
-    fleet portal       só o portal, o criador e as cópias de teste (contentor "portal")
-    fleet executor     todos os agentes em produção num só serviço, cada um no seu
-                       endereço A2A (contentor "executor"; pode ter várias réplicas)
-    fleet mcp          servidor MCP fleet-workspace com as ferramentas do catálogo
-                       (contentor "mcp"; os agentes usam-no com FLEET_MCP_URL)
-    fleet procurar <texto>             procura agentes em produção no registo
-    fleet chamar <agente> <pergunta>   faz uma pergunta a um agente em produção (A2A)
-    fleet estado       lista agentes e skills com o estado (teste, producao...)
-    fleet novo agent <nome> | fleet novo skill <nome>
-                       cria a partir dos templates (caminho técnico, com Python)
+    fleet arrancar     starts the portal (http://localhost:8080) and all agents, in one process
+    fleet portal       only the portal, the creator and the test copies ("portal" container)
+    fleet executor     all production agents in a single service, each at its own
+                       A2A address ("executor" container; can have several replicas)
+    fleet mcp          fleet-workspace MCP server with the catalogue tools
+                       ("mcp" container; agents use it with FLEET_MCP_URL)
+    fleet procurar <text>              searches the registry for production agents
+    fleet chamar <agent> <question>    asks a production agent a question (A2A)
+    fleet estado       lists agents and skills with their state (teste, producao...)
+    fleet novo agent <name> | fleet novo skill <name>
+                       creates from the templates (technical path, with Python)
 """
 
 from __future__ import annotations
@@ -48,17 +48,17 @@ def main(argv: list[str] | None = None) -> None:
         load_dotenv_file()
         comps = ciclo.listar()
         if not comps:
-            print("Ainda não há agentes nem skills. Crie-os no portal (fleet arrancar).")
+            print("There are no agents or skills yet. Create them in the portal (fleet arrancar).")
         for c in comps:
             r = c.resumo()
             testes = r["testes"]
             certos = sum(1 for t in testes if t["ok"] is True)
-            print(f"{c.tipo:7} {c.nome:30} {r['estado']:25} testes certos {certos}/{len(testes)}")
+            print(f"{c.tipo:7} {c.nome:30} {r['estado']:25} tests right {certos}/{len(testes)}")
     elif cmd == "novo":
         from .new import create
 
         if len(argv) != 2:
-            sys.exit("Uso: fleet novo agent|skill <nome>")
+            sys.exit("Usage: fleet novo agent|skill <name>")
         create(argv[0], argv[1])
     else:
         print(__doc__)

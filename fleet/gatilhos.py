@@ -27,14 +27,14 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 ETIQUETA = "agentes-recebido"
-TIPOS_GATILHO = {"email_novo": "Quando chega um email novo à caixa do RH"}
+TIPOS_GATILHO = {"email_novo": "When a new email arrives in the HR inbox"}
 
 
 def texto_email(email: dict[str, Any]) -> str:
     return (
-        "Chegou um email novo à caixa do RH. Trate-o e responda ao remetente com "
-        "responder_email.\n\n"
-        f"email_id: {email['email_id']}\nDe: {email['de']}\nAssunto: {email['assunto']}\n"
+        "A new email arrived in the HR inbox. Handle it and reply to the sender with "
+        "responder_email, in the language of the email.\n\n"
+        f"email_id: {email['email_id']}\nFrom: {email['de']}\nSubject: {email['assunto']}\n"
         f"Data: {email['data']}\n\n{email['texto']}"
     )
 
@@ -84,11 +84,11 @@ async def ciclo_gatilhos(plataforma: Plataforma, passo: float = 5) -> None:
                 try:
                     emails = await asyncio.to_thread(novos_emails)
                 except Exception as e:  # noqa: BLE001
-                    logger.warning("Gatilho email_novo de %s: %s", nome, e)
+                    logger.warning("email_novo trigger of %s: %s", nome, e)
                     continue
                 for email in emails:
                     logger.info("Email %s entregue a %s", email["assunto"], nome)
                     try:
                         await plataforma.perguntar(nome, STAGE_PRODUCAO, texto_email(email), user_id="gatilho")
                     except Exception:  # noqa: BLE001
-                        logger.exception("Falha ao tratar email %s em %s", email["email_id"], nome)
+                        logger.exception("Failed to handle email %s in %s", email["email_id"], nome)

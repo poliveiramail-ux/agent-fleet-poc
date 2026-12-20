@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt-PT">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -72,17 +72,20 @@
 <body>
 <header>
   <h1>Agent Fleet</h1>
-  <span class="sub">Agentes e skills da organização</span>
+  <span class="sub">The organisation's agents and skills</span>
   <span style="flex:1"></span>
-  <button onclick="location.hash='#monitor'">Monitorização</button>
-  <button class="prim" onclick="location.hash='#criar'">+ Criar</button>
+  <button onclick="location.hash='#monitor'">Monitoring</button>
+  <button class="prim" onclick="location.hash='#criar'">+ Create</button>
 </header>
 <div class="layout">
   <aside id="lista"></aside>
   <main id="principal"></main>
 </div>
 <script>
-const ROTULO = { rascunho: "Rascunho", teste: "Em teste", producao: "Em produção", producao_com_alteracoes: "Produção + alterações em teste", retirado: "Retirado" };
+const ROTULO = { rascunho: "Draft", teste: "In testing", producao: "In production", producao_com_alteracoes: "Production + changes in testing", retirado: "Retired" };
+const EVENTO = { guardado: "saved", aprovado: "approved", retirado: "retired", rascunho: "draft", pendencia_resolvida: "issue resolved", ligacao_aprovada: "link approved", verificacao_sobreposicao: "overlap check", criado: "created", criada: "created", alterado: "changed", alterada: "changed" };
+const ESTADO_PROC_TXT = { respondido: "answered", erro: "error", "em curso": "in progress" };
+const tr = (map, v) => map[v] || v;
 const st = { estado: null, sessoes: {}, conversas: {}, separador: "teste", nome: localStorage.getItem("fleet_nome") || "" };
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -109,23 +112,23 @@ function desenharLista() {
       <a class="item ${location.hash === `#${c.tipo}/${c.nome}` ? "ativo" : ""}" href="#${c.tipo}/${c.nome}">
         <div class="nome"><span>${esc(c.nome)}</span>${badge(c.estado)}</div>
         <div class="desc">${esc(c.descricao)}</div>
-      </a>`).join("") : `<div class="muted" style="padding:4px 10px">Ainda não há.</div>`);
+      </a>`).join("") : `<div class="muted" style="padding:4px 10px">None yet.</div>`);
   };
-  document.getElementById("lista").innerHTML = sec("agente", "Agentes") + sec("skill", "Skills");
+  document.getElementById("lista").innerHTML = sec("agente", "Agents") + sec("skill", "Skills");
 }
 
-// --- conversa genérica (criador e sandbox) ---------------------------------------
+// --- generic chat (creator and sandbox) ---------------------------------------
 function chatHtml(id, placeholder) {
   return `<div class="chat"><div class="msgs" id="msgs-${id}"></div>
     <div class="entrada"><textarea id="in-${id}" placeholder="${placeholder}"></textarea>
-    <button class="prim" id="btn-${id}">Enviar</button></div></div>`;
+    <button class="prim" id="btn-${id}">Send</button></div></div>`;
 }
 
 function desenharConversa(id) {
   const el = document.getElementById(`msgs-${id}`);
   if (!el) return;
   el.innerHTML = (st.conversas[id] || []).map(m => {
-    const chips = (m.ferramentas || []).map(f => `<span class="chip ${f.status === "simulado" ? "sim" : ""}" title="${esc(JSON.stringify(f.args))}">${esc(f.nome)}${f.status === "simulado" ? " · simulado" : ""}</span>`).join("");
+    const chips = (m.ferramentas || []).map(f => `<span class="chip ${f.status === "simulado" ? "sim" : ""}" title="${esc(JSON.stringify(f.args))}">${esc(f.nome)}${f.status === "simulado" ? " · simulated" : ""}</span>`).join("");
     return `<div class="msg ${m.quem}">${md(m.texto)}${chips ? `<div class="chips">${chips}</div>` : ""}</div>`;
   }).join("");
   el.scrollTop = el.scrollHeight;
@@ -138,17 +141,17 @@ function ligarChat(id, url, depois) {
     if (!texto) return;
     input.value = ""; btn.disabled = true;
     (st.conversas[id] ||= []).push({ quem: "eu", texto });
-    st.conversas[id].push({ quem: "aviso", texto: "a pensar…" });
+    st.conversas[id].push({ quem: "aviso", texto: "thinking…" });
     desenharConversa(id);
     try {
       const r = await api(url, { texto, sessao: st.sessoes[id] });
       st.sessoes[id] = r.sessao;
       st.conversas[id].pop();
-      st.conversas[id].push({ quem: "ele", texto: r.resposta || "(sem resposta)", ferramentas: r.ferramentas });
+      st.conversas[id].push({ quem: "ele", texto: r.resposta || "(no answer)", ferramentas: r.ferramentas });
       if (depois) await depois(r);
     } catch (e) {
       st.conversas[id].pop();
-      st.conversas[id].push({ quem: "aviso", texto: "Erro: " + e.message });
+      st.conversas[id].push({ quem: "aviso", texto: "Error: " + e.message });
     }
     btn.disabled = false;
     desenharConversa(id);
@@ -158,13 +161,13 @@ function ligarChat(id, url, depois) {
   desenharConversa(id);
 }
 
-// --- vistas ------------------------------------------------------------------------
+// --- views ------------------------------------------------------------------------
 function vistaCriar() {
-  if (!st.conversas.criador) st.conversas.criador = [{ quem: "ele", texto: "Olá! Diga-me o que precisa que passe a ser feito, por exemplo: \"tratar as justificações de faltas que chegam por email\" ou \"calcular os dias úteis de um pedido de férias\". Eu vejo o que já existe e decido se crio um agente novo ou se ensino um agente que já existe." }];
+  if (!st.conversas.criador) st.conversas.criador = [{ quem: "ele", texto: "Hi! Tell me what you need to have done, for example: \"handle the absence justifications that arrive by email\" or \"work out the working days in a holiday request\". I'll look at what already exists and decide whether to create a new agent or teach an existing one." }];
   document.getElementById("principal").innerHTML = `
-    <h2 style="margin-top:0">Criar</h2>
-    <p class="muted">Descreva o que precisa, por palavras suas. O assistente decide se cria um agente novo ou se ensina um agente que já existe, faz perguntas, mostra um resumo e, depois de confirmar, cria-o <b>em fase de teste</b>.</p>
-    <div class="card">${chatHtml("criador", "Escreva aqui…")}</div>`;
+    <h2 style="margin-top:0">Create</h2>
+    <p class="muted">Describe what you need, in your own words. The assistant decides whether to create a new agent or teach an existing one, asks questions, shows a summary and, once you confirm, creates it <b>in the test phase</b>.</p>
+    <div class="card">${chatHtml("criador", "Type here…")}</div>`;
   ligarChat("criador", "/api/criador", async r => {
     if (r.ferramentas.some(f => f.nome.startsWith("guardar_") && f.status === "ok")) await carregar();
   });
@@ -174,11 +177,11 @@ async function vistaComponente(tipo, nome) {
   const c = await api(`/api/componente/${tipo}/${nome}`);
   const alvo = c.agente_de_teste;
   const testeAtivo = c.instancias && c.instancias.teste;
-  const tabs = [["teste", "Teste"], ["relacoes", "Relações"], ["aprovacao", "Aprovação"], ["definicao", "Definição"], ["historico", "Histórico"]];
+  const tabs = [["teste", "Test"], ["relacoes", "Relations"], ["aprovacao", "Approval"], ["definicao", "Definition"], ["historico", "History"]];
   const p = document.getElementById("principal");
   p.innerHTML = `
     <div style="display:flex;align-items:center;gap:10px"><h2 style="margin:0">${esc(c.nome)}</h2>${badge(c.estado)}
-      <span class="muted">${tipo === "skill" ? "skill" : (c.papel === "principal" ? "agente principal da área" : "agente")}${c.dono ? " · dono: " + esc(c.dono) : ""}${c.area ? " · área: " + esc(c.area) : ""}${(c.aprovadores_autorizados || []).length ? " · aprova: " + esc(c.aprovadores_autorizados.join(" ou ")) : ""}</span></div>
+      <span class="muted">${tipo === "skill" ? "skill" : (c.papel === "principal" ? "area main agent" : "agent")}${c.dono ? " · owner: " + esc(c.dono) : ""}${c.area ? " · area: " + esc(c.area) : ""}${(c.aprovadores_autorizados || []).length ? " · approver: " + esc(c.aprovadores_autorizados.join(" or ")) : ""}</span></div>
     <p class="muted" style="margin:6px 0 0">${esc(c.descricao)}</p>
     ${c.erro ? `<p class="erro">${esc(c.erro)}</p>` : ""}
     <div class="tabs">${tabs.map(([k, t]) => `<button class="tab ${st.separador === k ? "ativo" : ""}" data-k="${k}">${t}</button>`).join("")}</div>
@@ -190,36 +193,36 @@ async function vistaComponente(tipo, nome) {
   if (st.separador === "teste") {
     const erroTeste = c.instancias && c.instancias.erro_teste;
     el.innerHTML = `
-      ${c.estado === "producao" ? `<div class="banner teste">Está em produção sem alterações por testar. Para mudar alguma coisa, peça ao assistente de criação; a nova versão aparece aqui em teste.</div>` :
-        `<div class="banner teste"><b>Fase de teste.</b> ${tipo === "skill" ? `Testa-se com a cópia de teste do agente <b>${esc(alvo || "?")}</b>. ` : ""}Os agentes de produção ainda não o encontram, e escrever em Sheets ou enviar emails é <b>simulado</b> (aparece a laranja).</div>`}
+      ${c.estado === "producao" ? `<div class="banner teste">In production with no changes waiting to be tested. To change something, ask the creation assistant; the new version shows up here in testing.</div>` :
+        `<div class="banner teste"><b>Test phase.</b> ${tipo === "skill" ? `It is tested with the test copy of agent <b>${esc(alvo || "?")}</b>. ` : ""}Production agents can't find it yet, and writing to Sheets or sending emails is <b>simulated</b> (shown in orange).</div>`}
       ${erroTeste ? `<p class="erro">${esc(erroTeste)}</p>` : ""}
-      ${(c.pendencias || []).map(x => `<div class="banner teste"><b>Rascunho.</b> ${esc(x.detalhe || x.tipo)} Pode experimentar aqui, mas não pode ser aprovado; os administradores foram avisados.</div>`).join("")}
-      ${c.papel === "principal" ? `<div class="banner teste"><b>Agente principal da área.</b> É o ponto de entrada da área ${esc(c.area)}: encaminha cada pedido para o especialista certo ou para outra área. É aprovado junto com o primeiro especialista da área.</div>` : ""}
+      ${(c.pendencias || []).map(x => `<div class="banner teste"><b>Draft.</b> ${esc(x.detalhe || x.tipo)} You can try it here, but it can't be approved; the administrators have been notified.</div>`).join("")}
+      ${c.papel === "principal" ? `<div class="banner teste"><b>Area main agent.</b> It is the entry point of the ${esc(c.area)} area: it routes each request to the right specialist or to another area. It is approved together with the area's first specialist.</div>` : ""}
       <div class="grid2">
-        <div class="card"><h3 style="margin-top:0">Conversar com ${esc(alvo || nome)} (teste)</h3>
-          ${testeAtivo ? chatHtml("sb-" + chave, "Faça uma pergunta como um colaborador faria…") : `<p class="muted">Não há cópia de teste a correr.</p>`}</div>
-        <div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">Perguntas de teste</h3>
-          <button class="prim" id="correr-todos" ${testeAtivo ? "" : "disabled"}>Correr todas</button></div>
-          <table><thead><tr><th>Pergunta e resultado esperado</th><th>Resposta</th><th></th></tr></thead><tbody>
+        <div class="card"><h3 style="margin-top:0">Chat with ${esc(alvo || nome)} (test)</h3>
+          ${testeAtivo ? chatHtml("sb-" + chave, "Ask a question the way an employee would…") : `<p class="muted">No test copy is running.</p>`}</div>
+        <div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">Test questions</h3>
+          <button class="prim" id="correr-todos" ${testeAtivo ? "" : "disabled"}>Run all</button></div>
+          <table><thead><tr><th>Question and expected result</th><th>Answer</th><th></th></tr></thead><tbody>
           ${c.testes.map((t, i) => `<tr>
-            <td><b>${esc(t.pergunta)}</b>${t.entre_areas ? ' <span class="chip">entre áreas</span>' : ""}<div class="muted">${esc(t.esperado)}</div></td>
-            <td><div class="resposta">${t.resposta == null ? '<span class="muted">Ainda não correu.</span>' : md(t.resposta)}</div>
-              <div class="chips">${(t.ferramentas || []).map(f => `<span class="chip ${f.includes("simulado") ? "sim" : ""}">${esc(f)}</span>`).join("")}</div></td>
+            <td><b>${esc(t.pergunta)}</b>${t.entre_areas ? ' <span class="chip">cross-area</span>' : ""}<div class="muted">${esc(t.esperado)}</div></td>
+            <td><div class="resposta">${t.resposta == null ? '<span class="muted">Not run yet.</span>' : md(t.resposta)}</div>
+              <div class="chips">${(t.ferramentas || []).map(f => `<span class="chip ${f.includes("simulado") || f.includes("simulated") ? "sim" : ""}">${esc(f)}</span>`).join("")}</div></td>
             <td style="white-space:nowrap">
-              <button data-correr="${i}" ${testeAtivo ? "" : "disabled"}>Correr</button><br>
-              <button class="ok" data-marcar="${i}" data-ok="1" ${t.resposta == null ? "disabled" : ""}>${t.ok === true ? "✓ Certo" : "Certo"}</button>
-              <button class="nok" data-marcar="${i}" data-ok="0" ${t.resposta == null ? "disabled" : ""}>${t.ok === false ? "✗ Errado" : "Errado"}</button>
+              <button data-correr="${i}" ${testeAtivo ? "" : "disabled"}>Run</button><br>
+              <button class="ok" data-marcar="${i}" data-ok="1" ${t.resposta == null ? "disabled" : ""}>${t.ok === true ? "✓ Right" : "Right"}</button>
+              <button class="nok" data-marcar="${i}" data-ok="0" ${t.resposta == null ? "disabled" : ""}>${t.ok === false ? "✗ Wrong" : "Wrong"}</button>
             </td></tr>`).join("")}
           </tbody></table>
-          <p class="muted">${c.testes.filter(t => t.ok === true).length} de ${c.testes.length} certas. Para aprovar, todas têm de estar certas nesta versão.</p>
+          <p class="muted">${c.testes.filter(t => t.ok === true).length} of ${c.testes.length} right. To approve, all of them must be right in this version.</p>
         </div>
       </div>
-      <div class="card"><h3 style="margin-top:0">Com quem se relaciona</h3><ul>${c.relacoes.resumo.map(f => `<li>${esc(f)}</li>`).join("")}</ul>
-        <a href="javascript:void(0)" id="ver-mapa">Ver o mapa</a></div>`;
+      <div class="card"><h3 style="margin-top:0">What it relates to</h3><ul>${c.relacoes.resumo.map(f => `<li>${esc(f)}</li>`).join("")}</ul>
+        <a href="javascript:void(0)" id="ver-mapa">See the map</a></div>`;
     document.getElementById("ver-mapa").onclick = () => { st.separador = "relacoes"; vistaComponente(tipo, nome); };
     if (testeAtivo) ligarChat("sb-" + chave, `/api/sandbox/${tipo}/${nome}`);
     const correr = async (indice, btn) => {
-      btn.disabled = true; btn.textContent = "a correr…";
+      btn.disabled = true; btn.textContent = "running…";
       try { await api(`/api/testes/${tipo}/${nome}/correr`, { indice }); } catch (e) { alertar(e); }
       vistaComponente(tipo, nome);
     };
@@ -228,7 +231,7 @@ async function vistaComponente(tipo, nome) {
     el.querySelectorAll("[data-correr]").forEach(b => b.onclick = () => correr(Number(b.dataset.correr), b));
     el.querySelectorAll("[data-marcar]").forEach(b => b.onclick = async () => {
       let nota = "";
-      if (b.dataset.ok === "0") nota = prompt("O que está errado? (fica registado; depois peça ao assistente para corrigir)") || "";
+      if (b.dataset.ok === "0") nota = prompt("What is wrong? (it is recorded; then ask the assistant to fix it)") || "";
       try { await api(`/api/testes/${tipo}/${nome}/marcar`, { indice: Number(b.dataset.marcar), ok: b.dataset.ok === "1", por: st.nome, nota }); } catch (e) { alertar(e); }
       await carregar(); vistaComponente(tipo, nome);
     });
@@ -236,18 +239,18 @@ async function vistaComponente(tipo, nome) {
 
   if (st.separador === "relacoes") {
     const wfs = c.workflow || [];
-    el.innerHTML = `${wfs.map((f, i) => `<div class="card"><h3 style="margin-top:0">Workflow${wfs.length > 1 || tipo === "skill" ? " de " + esc(f.agente.nome) : ""}</h3>
-        <p class="muted" style="margin-top:0">Da esquerda para a direita: por onde chega o pedido, o agente e por onde sai a resposta. Por baixo do agente, o que ele usa pelo caminho: skills, dados e outros agentes.</p>
-        <div class="legend" style="margin-bottom:8px"><span>── declarada</span><span>- - - provável (pelas instruções e palavras-chave)</span><span style="color:var(--prod)">━━ vista nos testes</span><span style="color:#b7791f">▭ simulado em teste</span><span style="color:#c05621">- - - por aprovar</span></div>
+    el.innerHTML = `${wfs.map((f, i) => `<div class="card"><h3 style="margin-top:0">Workflow${wfs.length > 1 || tipo === "skill" ? " of " + esc(f.agente.nome) : ""}</h3>
+        <p class="muted" style="margin-top:0">Left to right: where the request comes in, the agent and where the answer goes out. Below the agent, what it uses along the way: skills, data and other agents.</p>
+        <div class="legend" style="margin-bottom:8px"><span>── declared</span><span>- - - likely (from the instructions and keywords)</span><span style="color:var(--prod)">━━ seen in tests</span><span style="color:#b7791f">▭ simulated in testing</span><span style="color:#c05621">- - - awaiting approval</span></div>
         <div id="wf-${i}"></div></div>`).join("")}
-      <div class="card"><h3 style="margin-top:0">${wfs.length ? "Em resumo" : "Relações"}</h3>
+      <div class="card"><h3 style="margin-top:0">${wfs.length ? "In short" : "Relations"}</h3>
       ${wfs.length ? "" : `<div id="grafo"></div>`}<ul>${c.relacoes.resumo.map(f => `<li>${esc(f)}</li>`).join("")}</ul></div>
-      ${(c.relacoes.ligacoes_por_aprovar || []).length ? `<div class="card"><h3 style="margin-top:0">Ligações por aprovar</h3>
-        <p class="muted" style="margin-top:0">Chamadas observadas nos testes que não estavam declaradas (o agente encontrou o outro por pesquisa). O aprovador da área do agente chamado decide se ficam.</p>
-        <table><tbody>${c.relacoes.ligacoes_por_aprovar.map(l => `<tr><td>${esc(l.de)} → <b>${esc(l.para)}</b>${l.area ? ` <span class="muted">(área ${esc(l.area)})</span>` : ""}</td>
-          <td><button class="ok" data-lig-de="${esc(l.de)}" data-lig-para="${esc(l.para)}">Aprovar ligação</button></td></tr>`).join("")}</tbody></table></div>` : ""}`;
+      ${(c.relacoes.ligacoes_por_aprovar || []).length ? `<div class="card"><h3 style="margin-top:0">Links awaiting approval</h3>
+        <p class="muted" style="margin-top:0">Calls seen in tests that were not declared (the agent found the other one by searching). The approver of the called agent's area decides whether they stay.</p>
+        <table><tbody>${c.relacoes.ligacoes_por_aprovar.map(l => `<tr><td>${esc(l.de)} → <b>${esc(l.para)}</b>${l.area ? ` <span class="muted">(area ${esc(l.area)})</span>` : ""}</td>
+          <td><button class="ok" data-lig-de="${esc(l.de)}" data-lig-para="${esc(l.para)}">Approve link</button></td></tr>`).join("")}</tbody></table></div>` : ""}`;
     el.querySelectorAll("[data-lig-para]").forEach(b => b.onclick = async () => {
-      const por = st.nome || prompt("O seu nome (aprovador da área do agente chamado)") || "";
+      const por = st.nome || prompt("Your name (approver of the called agent's area)") || "";
       try { await api(`/api/ligacoes/${b.dataset.ligPara}/aprovar`, { de: b.dataset.ligDe, por }); } catch (e) { alertar(e); }
       vistaComponente(tipo, nome);
     });
@@ -258,14 +261,14 @@ async function vistaComponente(tipo, nome) {
   if (st.separador === "aprovacao") {
     const motivos = c.motivos_para_nao_aprovar;
     el.innerHTML = `<div class="card">
-      ${c.estado === "producao" ? `<p>Aprovado por <b>${esc(c.aprovado_por)}</b> em ${esc(c.aprovado_em)}. Está em produção.</p>` : ""}
-      ${motivos.length ? `<p><b>Ainda não pode passar a produção:</b></p><ul class="motivos">${motivos.map(m => `<li>${esc(m)}</li>`).join("")}</ul>`
-        : `<p>Todos os testes estão certos. ${esc((c.aprovadores_autorizados || []).join(" ou ") || "O aprovador")} pode aprovar.</p>`}
-      ${c.aprovar_junto_com ? `<p>Ao aprovar, o agente principal da área, <b>${esc(c.aprovar_junto_com)}</b>, passa também a produção (vão juntos). As perguntas de teste dele também têm de estar certas.</p>` : ""}
-      <p class="muted">${c.area ? `Área: <b>${esc(c.area)}</b>. Pode aprovar quem a lista de aprovadores tem para esta área (escreva o nome assim ou o email da área): ` : "Aprovador definido: "}<b>${esc((c.aprovadores_autorizados || []).join(" ou ") || "(qualquer pessoa)")}</b>. Ao aprovar, ${tipo === "skill" ? `a skill passa para a cópia de produção de ${esc((c.agentes_alvo || []).join(", ") || alvo)}` : "o agente passa a ser encontrado pelos agentes de produção, e as ações deixam de ser simuladas"}.</p>
-      <div style="display:flex;gap:8px;max-width:520px"><input id="nome" placeholder="O seu nome ou email" value="${esc(st.nome)}">
-        <button class="prim" id="aprovar" ${motivos.length ? "disabled" : ""}>Aprovar e passar a produção</button></div>
-      ${["producao", "producao_com_alteracoes"].includes(c.estado) ? `<p style="margin-top:20px"><button class="nok" id="retirar">Retirar de produção</button></p>` : ""}
+      ${c.estado === "producao" ? `<p>Approved by <b>${esc(c.aprovado_por)}</b> on ${esc(c.aprovado_em)}. It is in production.</p>` : ""}
+      ${motivos.length ? `<p><b>It can't go to production yet:</b></p><ul class="motivos">${motivos.map(m => `<li>${esc(m)}</li>`).join("")}</ul>`
+        : `<p>All tests are right. ${esc((c.aprovadores_autorizados || []).join(" or ") || "The approver")} can approve.</p>`}
+      ${c.aprovar_junto_com ? `<p>On approval, the area main agent, <b>${esc(c.aprovar_junto_com)}</b>, also goes to production (they go together). Its test questions must be right too.</p>` : ""}
+      <p class="muted">${c.area ? `Area: <b>${esc(c.area)}</b>. Whoever the approvers list has for this area can approve (type the name as shown, or the area email): ` : "Set approver: "}<b>${esc((c.aprovadores_autorizados || []).join(" or ") || "(anyone)")}</b>. On approval, ${tipo === "skill" ? `the skill moves to the production copy of ${esc((c.agentes_alvo || []).join(", ") || alvo)}` : "production agents can find the agent, and its actions are no longer simulated"}.</p>
+      <div style="display:flex;gap:8px;max-width:520px"><input id="nome" placeholder="Your name or email" value="${esc(st.nome)}">
+        <button class="prim" id="aprovar" ${motivos.length ? "disabled" : ""}>Approve and move to production</button></div>
+      ${["producao", "producao_com_alteracoes"].includes(c.estado) ? `<p style="margin-top:20px"><button class="nok" id="retirar">Retire from production</button></p>` : ""}
     </div>`;
     const nomeEl = document.getElementById("nome");
     nomeEl.oninput = () => { st.nome = nomeEl.value; localStorage.setItem("fleet_nome", st.nome); };
@@ -275,7 +278,7 @@ async function vistaComponente(tipo, nome) {
     };
     const ret = document.getElementById("retirar");
     if (ret) ret.onclick = async () => {
-      const motivo = prompt("Porque é que vai ser retirado?");
+      const motivo = prompt("Why is it being retired?");
       if (motivo === null) return;
       try { await api(`/api/retirar/${tipo}/${nome}`, { por: nomeEl.value, motivo }); } catch (e) { alertar(e); }
       await carregar(); vistaComponente(tipo, nome);
@@ -283,48 +286,48 @@ async function vistaComponente(tipo, nome) {
   }
 
   if (st.separador === "definicao") {
-    el.innerHTML = `<div class="card"><p class="muted">Gerado pelo assistente. Para alterar, peça-lhe na conversa de criação.</p><pre>${esc(c.definicao)}</pre></div>`;
+    el.innerHTML = `<div class="card"><p class="muted">Generated by the assistant. To change it, ask in the creation chat.</p><pre>${esc(c.definicao)}</pre></div>`;
   }
 
   if (st.separador === "historico") {
-    el.innerHTML = `<div class="card"><table><thead><tr><th>Quando</th><th>O quê</th><th>Quem</th><th>Versão</th></tr></thead><tbody>
-      ${c.historico.slice().reverse().map(h => `<tr><td>${esc(h.em)}</td><td>${esc(h.evento)} ${esc(h.detalhe || "")}</td><td>${esc(h.por)}</td><td class="muted">${esc(h.versao)}</td></tr>`).join("")}
+    el.innerHTML = `<div class="card"><table><thead><tr><th>When</th><th>What</th><th>Who</th><th>Version</th></tr></thead><tbody>
+      ${c.historico.slice().reverse().map(h => `<tr><td>${esc(h.em)}</td><td>${esc(tr(EVENTO, h.evento))} ${esc(tr(EVENTO, h.detalhe || ""))}</td><td>${esc(h.por)}</td><td class="muted">${esc(h.versao)}</td></tr>`).join("")}
       </tbody></table></div>`;
   }
 }
 
 function alertar(e) { alert(e.message); }
 
-// --- monitorização ----------------------------------------------------------------
+// --- monitoring ----------------------------------------------------------------
 const ESTADO_PROC = { respondido: "b-producao", erro: "b-erro", "em curso": "b-teste" };
-const fmtHora = t => { const d = new Date(t); return isNaN(d) ? t : d.toLocaleString("pt-PT", { dateStyle: "short", timeStyle: "medium" }); };
+const fmtHora = t => { const d = new Date(t); return isNaN(d) ? t : d.toLocaleString("en-GB", { dateStyle: "short", timeStyle: "medium" }); };
 
 async function vistaMonitor() {
   st.filtroStage ??= "";
   const p = document.getElementById("principal");
-  p.innerHTML = `<h2 style="margin-top:0">Monitorização</h2><p class="muted">A carregar o registo de eventos…</p>`;
+  p.innerHTML = `<h2 style="margin-top:0">Monitoring</h2><p class="muted">Loading the event log…</p>`;
   let r;
   try { r = await api("/api/monitor" + (st.filtroStage ? "?stage=" + st.filtroStage : "")); }
-  catch (e) { p.innerHTML = `<h2 style="margin-top:0">Monitorização</h2><p class="erro">${esc(e.message)}</p>`; return; }
-  const filtros = [["", "Tudo"], ["producao", "Produção"], ["teste", "Teste"]];
-  const rotAg = a => a.agente + (a.stage === "teste" ? " (teste)" : "");
+  catch (e) { p.innerHTML = `<h2 style="margin-top:0">Monitoring</h2><p class="erro">${esc(e.message)}</p>`; return; }
+  const filtros = [["", "All"], ["producao", "Production"], ["teste", "Test"]];
+  const rotAg = a => a.agente + (a.stage === "teste" ? " (test)" : "");
   p.innerHTML = `
-    <div style="display:flex;align-items:center;gap:12px"><h2 style="margin:0">Monitorização</h2>
+    <div style="display:flex;align-items:center;gap:12px"><h2 style="margin:0">Monitoring</h2>
       <div style="display:flex;gap:4px">${filtros.map(([k, t]) => `<button class="${st.filtroStage === k ? "prim" : ""}" data-f="${k}">${t}</button>`).join("")}</div>
-      <span style="flex:1"></span><button id="atualizar">Atualizar</button></div>
-    <p class="muted">Lido do registo de eventos dos agentes. ${r.total_processos} pedidos registados.</p>
-    <div class="card"><h3 style="margin-top:0">Pedidos recebidos por agente</h3>
-      ${r.agentes.length ? `<div id="barras"></div>` : `<p class="muted">Ainda não há eventos.</p>`}
-      <table style="margin-top:12px"><thead><tr><th>Agente</th><th>Pedidos recebidos</th><th>dos quais de outros agentes</th><th>Chamadas a outros agentes</th><th>Ferramentas usadas</th><th>Ações simuladas</th><th>Erros</th><th>Último</th></tr></thead><tbody>
+      <span style="flex:1"></span><button id="atualizar">Refresh</button></div>
+    <p class="muted">Read from the agents' event log. ${r.total_processos} requests logged.</p>
+    <div class="card"><h3 style="margin-top:0">Requests received per agent</h3>
+      ${r.agentes.length ? `<div id="barras"></div>` : `<p class="muted">No events yet.</p>`}
+      <table style="margin-top:12px"><thead><tr><th>Agent</th><th>Requests received</th><th>of which from other agents</th><th>Calls to other agents</th><th>Tools used</th><th>Simulated actions</th><th>Errors</th><th>Latest</th></tr></thead><tbody>
       ${r.agentes.map(a => `<tr><td><a href="#agente/${esc(a.agente)}">${esc(rotAg(a))}</a></td><td>${a.pedidos}</td><td>${a.de_outros_agentes}</td><td>${a.chamadas_a_outros}</td><td>${a.ferramentas}</td><td>${a.simuladas}</td><td class="${a.erros ? "erro" : ""}">${a.erros}</td><td class="muted">${esc(fmtHora(a.ultimo))}</td></tr>`).join("")}
       </tbody></table></div>
-    <div class="card"><h3 style="margin-top:0">Pedidos</h3><p class="muted" style="margin-top:0">Clique num pedido para ver o percurso.</p>
-      <table><thead><tr><th>Quando</th><th>Entrada</th><th>Agente</th><th>Pedido</th><th>Agentes envolvidos</th><th>Passos</th><th>Estado</th></tr></thead><tbody>
+    <div class="card"><h3 style="margin-top:0">Requests</h3><p class="muted" style="margin-top:0">Click a request to see its path.</p>
+      <table><thead><tr><th>When</th><th>Entry</th><th>Agent</th><th>Request</th><th>Agents involved</th><th>Steps</th><th>Status</th></tr></thead><tbody>
       ${r.processos.map(x => `<tr class="linha-proc" data-pid="${esc(x.process_id)}" style="cursor:pointer">
         <td class="muted" style="white-space:nowrap">${esc(fmtHora(x.inicio))}</td><td>${esc(x.entrada)}</td>
-        <td>${esc(x.agente)}${x.stage === "teste" ? ' <span class="badge b-teste">teste</span>' : ""}</td>
+        <td>${esc(x.agente)}${x.stage === "teste" ? ' <span class="badge b-teste">test</span>' : ""}</td>
         <td>${esc(x.pergunta)}</td><td>${esc(x.agentes.join(" → "))}</td><td>${x.passos}</td>
-        <td><span class="badge ${ESTADO_PROC[x.estado] || ""}">${esc(x.estado)}</span></td></tr>`).join("") || `<tr><td colspan="7" class="muted">Ainda não há pedidos.</td></tr>`}
+        <td><span class="badge ${ESTADO_PROC[x.estado] || ""}">${esc(tr(ESTADO_PROC_TXT, x.estado))}</span></td></tr>`).join("") || `<tr><td colspan="7" class="muted">No requests yet.</td></tr>`}
       </tbody></table></div>`;
   p.querySelectorAll("[data-f]").forEach(b => b.onclick = () => { st.filtroStage = b.dataset.f; vistaMonitor(); });
   document.getElementById("atualizar").onclick = vistaMonitor;
@@ -333,7 +336,7 @@ async function vistaMonitor() {
 }
 
 function desenharBarras(el, dados) {
-  // Uma série: uma cor, sem legenda; rótulo do valor na ponta de cada barra.
+  // One series: one colour, no legend; value label at the end of each bar.
   const W = 760, LBL = 200, BH = 18, GAP = 10, max = Math.max(1, ...dados.map(d => d.valor));
   const H = dados.length * (BH + GAP) + 24, plotW = W - LBL - 60;
   const passo = max <= 5 ? 1 : Math.ceil(max / 5);
@@ -344,7 +347,7 @@ function desenharBarras(el, dados) {
   }
   const barras = dados.map((d, i) => {
     const y = i * (BH + GAP) + 4, w = Math.max(2, (d.valor / max) * plotW);
-    const dica = `${d.rotulo}: ${d.valor} pedidos (${d.extra.de_outros_agentes} de outros agentes), ${d.extra.chamadas_a_outros} chamadas a outros agentes, ${d.extra.erros} erros`;
+    const dica = `${d.rotulo}: ${d.valor} requests (${d.extra.de_outros_agentes} from other agents), ${d.extra.chamadas_a_outros} calls to other agents, ${d.extra.erros} errors`;
     return `<g><title>${esc(dica)}</title>
       <rect x="0" y="${y - 3}" width="${W}" height="${BH + 6}" fill="transparent"/>
       <text x="${LBL - 10}" y="${y + BH / 2 + 4}" text-anchor="end" fill="#1d2228">${esc(d.rotulo)}</text>
@@ -358,15 +361,15 @@ async function vistaProcesso(pid) {
   const p = document.getElementById("principal");
   let r;
   try { r = await api("/api/monitor/" + encodeURIComponent(pid)); }
-  catch (e) { p.innerHTML = `<p><a href="#monitor">← Monitorização</a></p><p class="erro">${esc(e.message)}</p>`; return; }
+  catch (e) { p.innerHTML = `<p><a href="#monitor">← Monitoring</a></p><p class="erro">${esc(e.message)}</p>`; return; }
   const ev = r.eventos;
   const dur = ((new Date(ev[ev.length - 1].timestamp) - new Date(ev[0].timestamp)) / 1000).toFixed(1);
-  p.innerHTML = `<p style="margin-top:0"><a href="#monitor">← Monitorização</a></p>
-    <h2 style="margin:0">Percurso do pedido</h2>
+  p.innerHTML = `<p style="margin-top:0"><a href="#monitor">← Monitoring</a></p>
+    <h2 style="margin:0">Request path</h2>
     <p class="muted">${esc(pid)} · ${esc(fmtHora(ev[0].timestamp))} · ${dur} s · trace ${esc(ev[0].trace_id || "—")}</p>
     <div class="card"><div id="sequencia"></div>
-      <div class="legend"><span>→ pedido ou chamada</span><span>⇢ resposta</span><span style="color:#2c7a7b">▭ ferramenta</span><span style="color:#b7791f">▭ simulada (teste)</span><span style="color:#c53030">▭ erro</span></div></div>
-    <div class="card"><h3 style="margin-top:0">Eventos</h3><table><thead><tr><th>Quando</th><th>Agente</th><th>Evento</th><th>Detalhe</th></tr></thead><tbody>
+      <div class="legend"><span>→ request or call</span><span>⇢ answer</span><span style="color:#2c7a7b">▭ tool</span><span style="color:#b7791f">▭ simulated (test)</span><span style="color:#c53030">▭ error</span></div></div>
+    <div class="card"><h3 style="margin-top:0">Events</h3><table><thead><tr><th>When</th><th>Agent</th><th>Event</th><th>Detail</th></tr></thead><tbody>
       ${ev.map(e => `<tr><td class="muted" style="white-space:nowrap">${esc(fmtHora(e.timestamp))}</td><td>${esc(e.agente)}</td><td>${esc(e.evento)}</td><td><div class="resposta">${esc(e.detalhe)}</div></td></tr>`).join("")}
     </tbody></table></div>`;
   desenharSequencia(document.getElementById("sequencia"), r);
@@ -376,7 +379,7 @@ function desenharSequencia(el, r) {
   const raias = r.raias, LW = 190, TOP = 56, ROW = 54;
   const W = Math.max(700, raias.length * LW), H = TOP + r.passos.length * ROW + 20;
   const xr = n => (raias.indexOf(n) + 0.5) * (W / raias.length);
-  const nomeRaia = n => n === "entrada" ? "Entrada" : n === "saida" ? "Saída" : n;
+  const nomeRaia = n => n === "entrada" ? "Entry" : n === "saida" ? "Exit" : n;
   let svg = raias.map(n => {
     const x = xr(n), canal = n === "entrada" || n === "saida";
     return `<line x1="${x}" y1="${TOP - 10}" x2="${x}" y2="${H - 10}" stroke="#d5dae0" stroke-dasharray="4 4"/>
@@ -506,7 +509,7 @@ function desenharWorkflow(el, w) {
     nos += `<g><title>${esc(e.nome)}</title><rect x="${x + 3}" y="${y + 4}" width="${NODE}" height="${NODE}" rx="${ag ? 14 : 40}" fill="#000" opacity=".05"/>${forma}
       ${iconeWf(ag ? "agente" : e.tipo, x + NODE / 2, y + NODE / 2, c)}${ag ? porta(x, y + NODE / 2) : ""}${porta(x + NODE, y + NODE / 2)}
       ${legenda(x + NODE / 2, y + NODE + 18, e.nome, e.sub, e.estado ? ROTULO[e.estado] || e.estado : "")}</g>`;
-    curvaH(x + NODE + 6, y + NODE / 2, X(xC) - 8, meio, estiloLig(e), e.por_aprovar ? e.rotulo + " · por aprovar" : e.rotulo);
+    curvaH(x + NODE + 6, y + NODE / 2, X(xC) - 8, meio, estiloLig(e), e.por_aprovar ? e.rotulo + " · awaiting approval" : e.rotulo);
   });
   // saídas
   w.saidas.forEach(s => {
@@ -514,19 +517,19 @@ function desenharWorkflow(el, w) {
     nos += `<g><title>${esc(s.nome)}${s.sub ? " — " + esc(s.sub) : ""}</title><rect x="${x + 3}" y="${y + 4}" width="${NODE}" height="${NODE}" rx="14" fill="#000" opacity=".05"/>
       <rect x="${x}" y="${y}" width="${NODE}" height="${NODE}" rx="14" fill="${sim ? "#fffaf0" : "#fff"}" stroke="${sim ? COR.sim : "#c9ced6"}" stroke-width="1.5" ${sim ? 'stroke-dasharray="5 4"' : ""}/>
       ${iconeWf(s.icone, x + NODE / 2, y + NODE / 2, c)}${porta(x, y + NODE / 2)}
-      ${legenda(x + NODE / 2, y + NODE + 18, s.nome, sim ? "simulado em teste" + (s.via_skill ? " · skill " + s.via_skill : "") : s.sub, "", sim ? COR.sim : "")}</g>`;
+      ${legenda(x + NODE / 2, y + NODE + 18, s.nome, sim ? "simulated in testing" + (s.via_skill ? " · skill " + s.via_skill : "") : s.sub, "", sim ? COR.sim : "")}</g>`;
     curvaH(X(xC) + CW + 6, meio, x - 8, y + NODE / 2, estiloLig(s, { sim }), "");
   });
   // agente (cartão largo, como o nó "AI Agent" do n8n), com portas de ferramentas por baixo
   const tipos = [...new Set(diretos.map(f => f.tipo))];
-  const NOMES_PORTA = { skill: "Skills", dados: "Consulta", agente: "Agentes" };
+  const NOMES_PORTA = { skill: "Skills", dados: "Lookups", agente: "Agents" };
   const portaX = {};
   tipos.forEach((t, i) => { portaX[t] = X(xC) + CW * (i + 1) / (tipos.length + 1); });
   nos += `<g><title>${esc(w.agente.nome)}</title><rect x="${X(xC) + 3}" y="${yC + 4}" width="${CW}" height="${CH}" rx="16" fill="#000" opacity=".06"/>
     <rect x="${X(xC)}" y="${yC}" width="${CW}" height="${CH}" rx="16" fill="#f3f6ff" stroke="${COR.agente}" stroke-width="3"/>
     ${iconeWf("agente", X(xC) + 38, yC + CH / 2 - 8, COR.agente)}
     <text x="${X(xC) + 68}" y="${yC + 36}" font-weight="700" font-size="13" fill="#1d2228">${esc(w.agente.nome.length > 22 ? w.agente.nome.slice(0, 21) + "…" : w.agente.nome)}</text>
-    <text x="${X(xC) + 68}" y="${yC + 54}" font-size="11" fill="#67707b">Agente · ${esc(ROTULO[w.agente.estado] || w.agente.estado)}</text>
+    <text x="${X(xC) + 68}" y="${yC + 54}" font-size="11" fill="#67707b">Agent · ${esc(ROTULO[w.agente.estado] || w.agente.estado)}</text>
     ${porta(X(xC), meio)}${porta(X(xC) + CW, meio)}
     ${tipos.map(t => `<path d="M${portaX[t]},${yC + CH - 6} l6,6 l-6,6 l-6,-6 Z" fill="#fff" stroke="#9aa3ae" stroke-width="1.5"/>
       <text x="${portaX[t]}" y="${yC + CH + 26}" text-anchor="middle" font-size="10.5" fill="#67707b">${NOMES_PORTA[t]}</text>`).join("")}</g>`;
@@ -536,7 +539,7 @@ function desenharWorkflow(el, w) {
     const [x0, cy] = pos[f.id], cx = X(x0);
     const c = f.tipo === "skill" ? COR.skill : f.tipo === "agente" ? COR.agente : COR.dados;
     const pai = f.pai === w.agente.id ? [portaX[f.tipo], yC + CH + 6 + 28] : [X(pos[f.pai][0]), pos[f.pai][1] + R + 4];
-    const rot = f.tipo === "agente" ? (f.por_aprovar ? f.rotulo + " · por aprovar" : f.rotulo) : f.via_skill ? "" : "";
+    const rot = f.tipo === "agente" ? (f.por_aprovar ? f.rotulo + " · awaiting approval" : f.rotulo) : f.via_skill ? "" : "";
     curvaV(pai[0], pai[1], cx, cy - R - 6, estiloLig(f), rot);
     nos += `<g><title>${esc(f.nome)}${f.sub ? " — " + esc(f.sub) : ""}</title><circle cx="${cx + 2}" cy="${cy + 3}" r="${R}" fill="#000" opacity=".05"/>
       <circle cx="${cx}" cy="${cy}" r="${R}" fill="${f.destaque ? "#f5f0ff" : "#fff"}" stroke="${f.destaque ? COR.skill : "#c9ced6"}" stroke-width="${f.destaque ? 3 : 1.5}"/>
@@ -552,13 +555,13 @@ function desenharWorkflow(el, w) {
       ${[["", "#9aa3ae"], ["v", "#2f855a"], ["s", COR.sim], ["l", COR.aprovar]].map(([k, c]) => `<marker id="wfseta${k}" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="${c}"/></marker>`).join("")}
     </defs>
     <rect width="${W}" height="${H}" fill="#fafbfc"/><rect width="${W}" height="${H}" fill="url(#wfpontos)"/>
-    <text x="${X(xE) + NODE / 2}" y="24" text-anchor="middle" font-size="11" font-weight="600" fill="#67707b" letter-spacing=".05em">ENTRADA DO PEDIDO</text>
-    <text x="${X(xC) + CW / 2}" y="24" text-anchor="middle" font-size="11" font-weight="600" fill="#67707b" letter-spacing=".05em">AGENTE</text>
-    <text x="${X(xS) + NODE / 2}" y="24" text-anchor="middle" font-size="11" font-weight="600" fill="#67707b" letter-spacing=".05em">SAÍDA DA RESPOSTA</text>
+    <text x="${X(xE) + NODE / 2}" y="24" text-anchor="middle" font-size="11" font-weight="600" fill="#67707b" letter-spacing=".05em">REQUEST COMES IN</text>
+    <text x="${X(xC) + CW / 2}" y="24" text-anchor="middle" font-size="11" font-weight="600" fill="#67707b" letter-spacing=".05em">AGENT</text>
+    <text x="${X(xS) + NODE / 2}" y="24" text-anchor="middle" font-size="11" font-weight="600" fill="#67707b" letter-spacing=".05em">ANSWER GOES OUT</text>
     ${ligs}${nos}${pils}</svg></div>`;
 }
 
-// --- grafo radial simples -------------------------------------------------------
+// --- relations graph -------------------------------------------------------
 function desenharGrafo(el, rel) {
   // Estilo de workflow (tipo n8n): nós em cartões, colunas da esquerda para a direita,
   // portas de entrada (esquerda) e saída (direita) e ligações curvas com etiqueta.
@@ -614,7 +617,7 @@ function desenharGrafo(el, rel) {
       <path d="M${cx - 15},${cy - 11} v22 a15,6 0 0 0 30,0 v-22" fill="none" stroke="${c}" stroke-width="2.5"/>
       <path d="M${cx - 15},${cy} a15,6 0 0 0 30,0" fill="none" stroke="${c}" stroke-width="2"/>`;
   };
-  const tipoTxt = { agente: "Agente", skill: "Skill", fonte: "Dados" };
+  const tipoTxt = { agente: "Agent", skill: "Skill", fonte: "Data" };
   let ligs = "", etiquetas = "";
   arestas.forEach(a => {
     const [xa, ya] = pos[a.de], [xb, yb] = pos[a.para];
@@ -665,10 +668,10 @@ function desenharGrafo(el, rel) {
       <marker id="n8setav" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2f855a"/></marker>
     </defs>
     <rect width="${W}" height="${H}" fill="#fafbfc"/><rect width="${W}" height="${H}" fill="url(#pontos)"/>
-    ${ligs}${nos}${etiquetas}</svg></div>` + (rel.nos.length > 1 ? "" : `<p class="muted">Ainda não tem relações com outros agentes, skills ou dados.</p>`);
+    ${ligs}${nos}${etiquetas}</svg></div>` + (rel.nos.length > 1 ? "" : `<p class="muted">No relations with other agents, skills or data yet.</p>`);
 }
 
-// --- navegação ------------------------------------------------------------------
+// --- navigation ------------------------------------------------------------------
 async function rota() {
   if (!st.estado) await carregar();
   desenharLista();

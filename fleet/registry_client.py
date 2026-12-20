@@ -60,7 +60,7 @@ async def register(card: dict[str, Any], url: str | None = None, stage: str = PR
             r.raise_for_status()
         return True
     except httpx.HTTPError as e:
-        logger.warning("Não foi possível registar '%s' em %s: %s", card["name"], url, e)
+        logger.warning("Could not register '%s' at %s: %s", card["name"], url, e)
         return False
 
 
@@ -75,7 +75,7 @@ async def unregister(name: str, url: str | None = None, stage: str = PRODUCAO) -
         async with httpx.AsyncClient(timeout=5) as client:
             await client.delete(f"{url}/agents/{name}", params={"stage": stage})
     except httpx.HTTPError as e:
-        logger.warning("Não foi possível retirar '%s' do registo: %s", name, e)
+        logger.warning("Could not remove '%s' from the registry: %s", name, e)
 
 
 async def keep_registered(
@@ -90,7 +90,7 @@ async def keep_registered(
     while True:
         ok = await register(card, url, stage)
         if ok and not registered:
-            logger.info("Agente '%s' (%s) registado em %s", card["name"], stage, registry_url())
+            logger.info("Agent '%s' (%s) registered at %s", card["name"], stage, registry_url())
         registered = ok
         await asyncio.sleep(heartbeat_seconds() if ok else 15)
 

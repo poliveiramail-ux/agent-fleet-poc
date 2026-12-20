@@ -48,9 +48,9 @@ AREAS = [
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Cria a Sheet de aprovadores por área")
-    parser.add_argument("--aprovador", default="Pedro", help="nome a pôr como aprovador nas linhas de exemplo")
-    parser.add_argument("--ferramentas", action="store_true", help="cria o separador Ferramentas")
+    parser = argparse.ArgumentParser(description="Creates the approvers-per-area Sheet")
+    parser.add_argument("--aprovador", default="Pedro", help="name to set as approver in the sample rows")
+    parser.add_argument("--ferramentas", action="store_true", help="creates the Ferramentas tab")
     args = parser.parse_args()
 
     import gspread
@@ -60,7 +60,7 @@ def main() -> None:
     dados = folder("Dados", root)
     sheet_id = find("Aprovadores", SHEET, dados)
     if sheet_id:
-        print("  Aprovadores: já existe (não foi alterada)")
+        print("  Aprovadores: already exists (not changed)")
     else:
         gc = gspread.authorize(google_credentials(SCOPE_SHEETS))
         sh = gc.create("Aprovadores", folder_id=dados)
@@ -70,10 +70,10 @@ def main() -> None:
         ws.freeze(rows=1)
         ws.format("1:1", {"textFormat": {"bold": True}})
         sheet_id = sh.id
-        print("  Aprovadores: criada com áreas de exemplo")
+        print("  Aprovadores: created with sample areas")
     if args.ferramentas:
         criar_ferramentas(sheet_id, args.aprovador)
-    print("\nPonha no .env:")
+    print("\nAdd to .env:")
     print(f"APROVADORES_SHEET_ID={sheet_id}")
     print(f"\nSheet: https://docs.google.com/spreadsheets/d/{sheet_id}/edit")
 
@@ -86,7 +86,7 @@ def criar_ferramentas(sheet_id: str, aprovador: str) -> None:
 
     sh = gspread.authorize(google_credentials(SCOPE_SHEETS)).open_by_key(sheet_id)
     if SEPARADOR in [w.title for w in sh.worksheets()]:
-        print(f"  {SEPARADOR}: já existe (não foi alterado)")
+        print(f"  {SEPARADOR}: already exists (not changed)")
         return
     linhas = set()
     for c in ciclo.listar(ciclo.AGENTE):
@@ -96,7 +96,7 @@ def criar_ferramentas(sheet_id: str, aprovador: str) -> None:
     ws = sh.add_worksheet(title=SEPARADOR, rows=200, cols=len(COLUNAS))
     ws.update([COLUNAS, *[[a, t, f, aprovador] for a, t, f in sorted(linhas)]], value_input_option="RAW")
     ws.freeze(rows=1)
-    print(f"  {SEPARADOR}: criado com {len(linhas)} permissões dos agentes existentes")
+    print(f"  {SEPARADOR}: created with {len(linhas)} permissions from the existing agents")
 
 
 if __name__ == "__main__":

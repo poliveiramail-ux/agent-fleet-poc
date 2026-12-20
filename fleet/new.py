@@ -22,13 +22,13 @@ TEXT_SUFFIXES = {".py", ".md", ".yaml", ".yml", ".txt", ".example"}
 
 def create(kind: str, name: str) -> None:
     if kind == "agent" and not AGENT_NAME_PATTERN.match(name):
-        sys.exit("Nome de agente: minúsculas, dígitos e _ (ex.: pedidos_ferias).")
+        sys.exit("Agent name: lowercase letters, digits and _ (e.g. holiday_requests).")
     if kind == "skill" and not SKILL_NAME_PATTERN.match(name):
-        sys.exit("Nome de skill: minúsculas, dígitos e hífens (ex.: converter-moeda).")
+        sys.exit("Skill name: lowercase letters, digits and hyphens (e.g. convert-currency).")
     template, parent, placeholder = TEMPLATES[kind]
     target = parent / name
     if target.exists():
-        sys.exit(f"{target} já existe.")
+        sys.exit(f"{target} already exists.")
     shutil.copytree(template, target, ignore=shutil.ignore_patterns("__pycache__", "README.md"))
     for path in target.rglob("*"):
         if path.is_file() and (path.suffix in TEXT_SUFFIXES or path.name.startswith(".env")):
@@ -36,13 +36,13 @@ def create(kind: str, name: str) -> None:
             path.write_text(text.replace(placeholder, name), encoding="utf-8")
     print(f"Criado {target.relative_to(REPO_ROOT)}/")
     if kind == "agent":
-        print("Próximo passo: edite agent.yaml (descrição, modelo, instruções, porta).")
+        print("Next step: edit agent.yaml (description, model, instructions, port).")
     else:
-        print("Próximo passo: edite SKILL.md e tools.py, e inclua a skill num agent.yaml.")
+        print("Next step: edit SKILL.md and tools.py, and include the skill in an agent.yaml.")
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Cria um agente ou skill a partir dos templates")
+    parser = argparse.ArgumentParser(description="Creates an agent or skill from the templates")
     parser.add_argument("kind", choices=sorted(TEMPLATES))
     parser.add_argument("name")
     args = parser.parse_args()

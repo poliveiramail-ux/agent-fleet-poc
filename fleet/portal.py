@@ -56,7 +56,7 @@ class Ligacao(BaseModel):
 
 
 def _ferramentas_resumo(ferramentas: list[dict[str, Any]]) -> list[str]:
-    return [f"{f['nome']}" + (" (simulado)" if f.get("status") == "simulado" else "") for f in ferramentas]
+    return [f"{f['nome']}" + (" (simulated)" if f.get("status") == "simulado" else "") for f in ferramentas]
 
 
 def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
@@ -69,10 +69,10 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
 
     def componente(tipo: str, nome: str) -> ciclo.Componente:
         if tipo not in (ciclo.AGENTE, ciclo.SKILL):
-            raise HTTPException(404, "tipo deve ser agente ou skill")
+            raise HTTPException(404, "type must be agente or skill")
         comp = ciclo.Componente(tipo, nome)
         if not comp.existe:
-            raise HTTPException(404, f"Não existe {tipo} '{nome}'")
+            raise HTTPException(404, f"There is no {tipo} '{nome}'")
         return comp
 
     def instancias(nome: str) -> dict[str, Any]:
@@ -126,7 +126,7 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
         alvo = comp.agente_de_teste
         if not alvo or (alvo, STAGE_TESTE) not in plataforma.instancias:
             erro = plataforma.erros.get((alvo or "", STAGE_TESTE), "")
-            raise HTTPException(409, f"Não há cópia de teste a correr para {alvo or comp.nome}. {erro}".strip())
+            raise HTTPException(409, f"No test copy is running for {alvo or comp.nome}. {erro}".strip())
         return alvo
 
     @app.post("/api/sandbox/{tipo}/{nome}")
@@ -180,7 +180,7 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
     async def retirar(tipo: str, nome: str, d: Decisao) -> dict[str, Any]:
         comp = componente(tipo, nome)
         if not d.por.strip():
-            raise HTTPException(409, "Indique o seu nome.")
+            raise HTTPException(409, "Enter your name.")
         comp.retirar(d.por, d.motivo)
         await plataforma.sincronizar()
         return resumo(comp)
@@ -190,7 +190,7 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
         try:
             eventos = monitor.ler_eventos()
         except Exception as e:  # noqa: BLE001
-            raise HTTPException(503, f"Não foi possível ler o registo de eventos: {e}") from e
+            raise HTTPException(503, f"Could not read the event log: {e}") from e
         return monitor.resumo(eventos, stage or None)
 
     @app.get("/api/monitor/{process_id}")
@@ -198,10 +198,10 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
         try:
             eventos = monitor.ler_eventos(force=True)
         except Exception as e:  # noqa: BLE001
-            raise HTTPException(503, f"Não foi possível ler o registo de eventos: {e}") from e
+            raise HTTPException(503, f"Could not read the event log: {e}") from e
         r = monitor.percurso(eventos, process_id)
         if not r["eventos"]:
-            raise HTTPException(404, f"Não há eventos do processo {process_id}")
+            raise HTTPException(404, f"There are no events for process {process_id}")
         return r
 
     return app

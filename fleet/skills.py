@@ -70,13 +70,13 @@ def find_skill_dir(name: str, agent_dir: Path, search_path: list[Path] | None = 
         if (candidate / "SKILL.md").is_file():
             return candidate
     searched = ", ".join(str(p) for p in paths)
-    raise FileNotFoundError(f"Skill '{name}' não encontrada em: {searched}")
+    raise FileNotFoundError(f"Skill '{name}' not found in: {searched}")
 
 
 def load_module(path: Path, module_name: str):
     spec = importlib.util.spec_from_file_location(module_name, path)
     if spec is None or spec.loader is None:
-        raise ImportError(f"Não foi possível importar {path}")
+        raise ImportError(f"Could not import {path}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -108,15 +108,15 @@ def load_skill(
     if wanted:
         if not tools_file.is_file():
             raise FileNotFoundError(
-                f"A skill '{name}' declara adk_additional_tools mas não tem tools.py"
+                f"The skill '{name}' declares adk_additional_tools but has no tools.py"
             )
         module = load_module(tools_file, f"fleet_skill_{name.replace('-', '_')}")
         for tool_name in wanted:
             fn = getattr(module, tool_name, None)
             if not callable(fn):
                 raise AttributeError(
-                    f"A skill '{name}' declara a ferramenta '{tool_name}', "
-                    f"mas tools.py não tem essa função"
+                    f"The skill '{name}' declares the tool '{tool_name}', "
+                    f"but tools.py has no such function"
                 )
             tools.append(fn)
     return LoadedSkill(skill=skill, path=skill_dir, tools=tools)
@@ -137,6 +137,6 @@ def load_local_tools(specs: list[str], agent_dir: Path) -> list[Callable[..., An
             )
         fn = getattr(modules[path], fn_name, None)
         if not callable(fn):
-            raise AttributeError(f"{file_part} não tem a função '{fn_name}'")
+            raise AttributeError(f"{file_part} has no function '{fn_name}'")
         tools.append(fn)
     return tools
