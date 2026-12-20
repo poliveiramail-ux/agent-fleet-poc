@@ -461,7 +461,16 @@ def test_area_define_o_aprovador_e_sobreposicao_obrigatoria(home):
         for i in range(len(c.resultados())):
             c.guardar_resposta(i, "ok")
             c.marcar(i, True)
-    assert comp.motivos_para_nao_aprovar("Marta") == ["Só Pedro pode aprovar (área Faltas e justificações)."]
+    [motivo] = comp.motivos_para_nao_aprovar("Marta")
+    assert motivo.startswith("Só Pedro pode aprovar (área Faltas e justificações)")
+    # Também pelo email da área, ou "Nome <email>"; o nome completo só se for o da lista.
+    aprovadores.limpar_cache()
+    linhas = aprovadores._ler()
+    aprovadores._ler = lambda: [{**r, "email": "pedro@exemplo.pt"} if r["area"] == "Faltas e justificações" else r for r in linhas]
+    assert comp.motivos_para_nao_aprovar("PEDRO@exemplo.pt") == []
+    assert comp.motivos_para_nao_aprovar("Pedro Oliveira <pedro@exemplo.pt>") == []
+    assert comp.motivos_para_nao_aprovar("Pedro Oliveira") != []
+    assert comp.resumo()["aprovadores_autorizados"] == ["Pedro"]
     assert comp.motivos_para_nao_aprovar("pedro") == []
     aprovadores.limpar_cache()
     aprovadores._ler = lambda: [{"area": "Faltas e justificações", "aprovador": "Rui", "suplente": "Marta", "ativo": "sim"}]

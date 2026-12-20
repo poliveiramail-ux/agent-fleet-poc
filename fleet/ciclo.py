@@ -133,6 +133,18 @@ class Componente:
                 return ([self.aprovador] if self.aprovador else []), aviso
         return ([self.aprovador] if self.aprovador else []), ""
 
+    def e_autorizado(self, por: str, autorizados: list[str]) -> bool:
+        """`por` é o aprovador ou o suplente da área (pelo nome, ou pelo email da área)."""
+        from . import aprovadores
+
+        mails: list[str] = []
+        if self.area:
+            try:
+                mails = aprovadores.emails(self.area)
+            except Exception:  # noqa: BLE001
+                mails = []
+        return aprovadores.corresponde(por, autorizados, mails)
+
     @property
     def dono(self) -> str:
         m = self._meta()
@@ -222,7 +234,7 @@ class Componente:
         autorizados, aviso = self.aprovadores_autorizados()
         if not por.strip():
             raise PermissionError("Indique o nome de quem aprova.")
-        if autorizados and normalize(por).strip() not in {normalize(a).strip() for a in autorizados}:
+        if autorizados and not self.e_autorizado(por, autorizados):
             raise PermissionError(f"Só {' ou '.join(autorizados)} pode aprovar ligações a {self.nome}.")
         if not autorizados and aviso:
             raise PermissionError(aviso)
@@ -348,9 +360,12 @@ class Componente:
         if por is not None:
             if not por.strip():
                 motivos.append("Indique o nome de quem aprova.")
-            elif autorizados and normalize(por).strip() not in {normalize(a).strip() for a in autorizados}:
+            elif autorizados and not self.e_autorizado(por, autorizados):
                 onde = f" (área {self.area})" if self.area else ""
-                motivos.append(f"Só {' ou '.join(autorizados)} pode aprovar{onde}.")
+                motivos.append(
+                    f"Só {' ou '.join(autorizados)} pode aprovar{onde}: escreva o nome tal como está na "
+                    "lista de aprovadores, ou o email da área."
+                )
         for skill in self.skills:
             s = Componente(SKILL, skill)
             if not s.existe:
@@ -429,6 +444,7 @@ class Componente:
             "testes": self.resultados(),
             "motivos_para_nao_aprovar": self.motivos_para_nao_aprovar(),
             "papel": d.get("papel", "especialista") if self.tipo == AGENTE else "",
+            "aprovadores_autorizados": self.aprovadores_autorizados()[0],
             "pendencias": self.pendencias(),
             "aprovar_junto_com": getattr(self.principal_a_aprovar_junto(), "nome", None) if not erro else None,
             "historico": ciclo.get("historico", [])[-20:],
