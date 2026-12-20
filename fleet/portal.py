@@ -3,6 +3,9 @@
 Corre dentro da plataforma (fleet arrancar), em http://localhost:8080.
 Nesta fase não há login: quem aprova escreve o nome, que tem de ser o do aprovador
 definido no agente ou skill, e fica registado no histórico (ciclo.json).
+
+O chat dos colaboradores (/chat e /api/chat/*, ver fleet/chat.py) é servido pela
+mesma app, mas só fala com os agentes em produção e não usa as outras rotas.
 """
 
 from __future__ import annotations
@@ -32,6 +35,13 @@ STATIC = Path(__file__).parent / "portal_static"
 class Mensagem(BaseModel):
     texto: str
     sessao: str | None = None
+
+
+class MensagemChat(BaseModel):
+    pessoa: str
+    nome: str = ""
+    texto: str
+    conversa: str | None = None
 
 
 class Marcacao(BaseModel):
@@ -93,6 +103,57 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
     @app.get("/", response_class=HTMLResponse)
     def index() -> str:
         return (STATIC / "index.html").read_text(encoding="utf-8")
+
+    # --- chat dos colaboradores: só agentes em produção --------------------------
+    chat_estado: dict[str, Any] = {}
+
+    def chat() -> Any:
+        if "chat" not in chat_estado:
+            from .chat import NOME, Chat
+
+            fabrica = getattr(plataforma, "model_factory", None)
+            chat_estado["chat"] = Chat(fabrica(NOME, STAGE_PRODUCAO) if fabrica else None)
+        return chat_estado["chat"]
+
+    @app.get("/chat", response_class=HTMLResponse)
+    def pagina_chat() -> str:
+        return (STATIC / "chat.html").read_text(encoding="utf-8")
+
+    @app.get("/api/chat/areas")
+    def chat_areas() -> dict[str, Any]:
+        from .chat import areas_em_producao
+
+        return {"areas": [{"area": a["area"], "trata": a["trata"]} for a in areas_em_producao()]}
+
+    @app.get("/api/chat/conversas")
+    def chat_conversas(pessoa: str) -> dict[str, Any]:
+        from .chat import listar_conversas
+
+        try:
+            return {"conversas": listar_conversas(pessoa)}
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.get("/api/chat/conversas/{conversa}")
+    def chat_conversa(conversa: str, pessoa: str) -> dict[str, Any]:
+        from .chat import obter_conversa
+
+        try:
+            conv = obter_conversa(pessoa, conversa)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        if conv is None:
+            raise HTTPException(404, "Conversation not found.")
+        return conv
+
+    @app.post("/api/chat/mensagem")
+    async def chat_mensagem(m: MensagemChat) -> dict[str, Any]:
+        try:
+            return await chat().mensagem(m.pessoa, m.nome, m.texto, m.conversa)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        except LookupError as e:
+            raise HTTPException(404, str(e)) from e
 
     @app.get("/api/estado")
     def estado() -> dict[str, Any]:

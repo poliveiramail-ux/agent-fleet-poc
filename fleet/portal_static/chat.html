@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ask the organisation</title>
+<style>
+  :root { --bg: #f6f7f9; --card: #fff; --line: #e3e6ea; --text: #1d2228; --muted: #67707b; --accent: #2f5bd3; --erro: #c53030; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--text); background: var(--bg); }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 20px; background: var(--card); border-bottom: 1px solid var(--line); height: 52px; }
+  header h1 { font-size: 16px; margin: 0; }
+  header .sub { color: var(--muted); font-size: 13px; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 7px 12px; cursor: pointer; white-space: nowrap; }
+  button.prim { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  button.link { border: none; background: none; color: var(--accent); padding: 0; }
+  input, textarea { font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; width: 100%; background: #fff; }
+  .layout { display: grid; grid-template-columns: 260px 1fr; height: calc(100vh - 52px); }
+  aside { border-right: 1px solid var(--line); background: var(--card); overflow-y: auto; padding: 12px; }
+  aside h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 16px 6px 6px; }
+  .conv { display: block; width: 100%; text-align: left; border: none; padding: 8px 10px; border-radius: 8px; margin-bottom: 2px; background: none; overflow: hidden; text-overflow: ellipsis; }
+  .conv:hover, .conv.ativo { background: var(--bg); }
+  .conv .quando { display: block; color: var(--muted); font-size: 12px; }
+  main { display: flex; flex-direction: column; min-height: 0; }
+  .msgs { flex: 1; overflow-y: auto; padding: 24px max(24px, calc((100% - 760px) / 2)); display: flex; flex-direction: column; gap: 12px; }
+  .msg { max-width: 80%; padding: 10px 14px; border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .msg.eu { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 4px; }
+  .msg.agente { align-self: flex-start; background: var(--card); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+  .msg.erro { border-color: var(--erro); }
+  .meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; font-size: 11px; color: var(--muted); white-space: normal; }
+  .chip { padding: 1px 8px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); }
+  .escrever { display: flex; gap: 8px; padding: 12px max(24px, calc((100% - 760px) / 2)) 18px; background: var(--bg); }
+  .escrever textarea { resize: none; height: 48px; }
+  .boas-vindas { margin: auto; max-width: 560px; text-align: center; color: var(--muted); }
+  .boas-vindas h2 { color: var(--text); font-size: 20px; margin-bottom: 6px; }
+  .areas { text-align: left; margin-top: 16px; }
+  .areas > div { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; }
+  .areas b { color: var(--text); }
+  .entrar { max-width: 380px; margin: 12vh auto; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 24px; }
+  .entrar h2 { margin: 0 0 4px; font-size: 18px; }
+  .entrar label { display: block; font-size: 13px; color: var(--muted); margin: 14px 0 4px; }
+  .entrar button { margin-top: 18px; width: 100%; }
+  .erro-txt { color: var(--erro); font-size: 13px; margin-top: 8px; }
+  .a-pensar { color: var(--muted); font-style: italic; }
+  @media (max-width: 700px) { .layout { grid-template-columns: 1fr; } aside { display: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Ask the organisation</h1>
+  <span class="sub">Questions and requests to the areas</span>
+  <span style="flex:1"></span>
+  <span id="quem" class="sub"></span>
+  <button id="sair" class="link" hidden>Change person</button>
+</header>
+
+<div id="ecra-entrar" class="entrar" hidden>
+  <h2>Who are you?</h2>
+  <div class="sub" style="color:var(--muted)">Your conversations are kept under your email. You only see your own.</div>
+  <label for="nome">Name</label>
+  <input id="nome" autocomplete="name">
+  <label for="email">Work email</label>
+  <input id="email" type="email" autocomplete="email">
+  <div id="erro-entrar" class="erro-txt"></div>
+  <button id="entrar" class="prim">Start</button>
+</div>
+
+<div id="ecra-chat" class="layout" hidden>
+  <aside>
+    <button id="nova" class="prim" style="width:100%">+ New conversation</button>
+    <h2>Your conversations</h2>
+    <div id="lista"></div>
+  </aside>
+  <main>
+    <div id="msgs" class="msgs"></div>
+    <div class="escrever">
+      <textarea id="texto" placeholder="Write your question or request…"></textarea>
+      <button id="enviar" class="prim">Send</button>
+    </div>
+  </main>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+let pessoa = JSON.parse(localStorage.getItem("fleet-chat-pessoa") || "null");
+let conversa = null;   // id da conversa aberta (null = nova)
+let aEnviar = false;
+
+async function api(caminho, opcoes = {}) {
+  const r = await fetch(caminho, { headers: { "Content-Type": "application/json" }, ...opcoes });
+  const corpo = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(corpo.detail || `Error ${r.status}`);
+  return corpo;
+}
+
+function quando(iso) {
+  const d = new Date(iso);
+  return isNaN(d) ? "" : d.toLocaleString([], { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+function mostrar() {
+  $("ecra-entrar").hidden = !!pessoa;
+  $("ecra-chat").hidden = !pessoa;
+  $("sair").hidden = !pessoa;
+  $("quem").textContent = pessoa ? `${pessoa.nome} · ${pessoa.email}` : "";
+  if (pessoa) { carregarLista(); abrir(null); }
+}
+
+$("entrar").addEventListener("click", () => {
+  const nome = $("nome").value.trim(), email = $("email").value.trim().toLowerCase();
+  if (!nome || !/^[^@\s]+@[^@\s]+$/.test(email)) { $("erro-entrar").textContent = "Enter your name and a valid email."; return; }
+  pessoa = { nome, email };
+  localStorage.setItem("fleet-chat-pessoa", JSON.stringify(pessoa));
+  mostrar();
+});
+$("sair").addEventListener("click", () => { localStorage.removeItem("fleet-chat-pessoa"); pessoa = null; conversa = null; mostrar(); });
+$("nova").addEventListener("click", () => abrir(null));
+$("enviar").addEventListener("click", enviar);
+$("texto").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(); } });
+
+async function carregarLista() {
+  const lista = $("lista");
+  try {
+    const { conversas } = await api(`/api/chat/conversas?pessoa=${encodeURIComponent(pessoa.email)}`);
+    lista.replaceChildren();
+    if (!conversas.length) lista.append(el("div", "conv quando", "No conversations yet."));
+    for (const c of conversas) {
+      const b = el("button", "conv" + (c.id === conversa ? " ativo" : ""), c.titulo);
+      b.append(el("span", "quando", quando(c.atualizada)));
+      b.addEventListener("click", () => abrir(c.id));
+      lista.append(b);
+    }
+  } catch (e) { lista.replaceChildren(el("div", "erro-txt", e.message)); }
+}
+
+async function abrir(id) {
+  conversa = id;
+  const msgs = $("msgs");
+  msgs.replaceChildren();
+  document.querySelectorAll(".conv").forEach((b) => b.classList.remove("ativo"));
+  if (!id) { await boasVindas(); $("texto").focus(); return; }
+  try {
+    const c = await api(`/api/chat/conversas/${encodeURIComponent(id)}?pessoa=${encodeURIComponent(pessoa.email)}`);
+    c.mensagens.forEach(desenhar);
+    carregarLista();
+  } catch (e) { msgs.append(el("div", "erro-txt", e.message)); }
+}
+
+async function boasVindas() {
+  const caixa = el("div", "boas-vindas");
+  caixa.append(el("h2", null, `Hello, ${pessoa.nome.split(" ")[0]}`));
+  caixa.append(el("div", null, "Ask a question or make a request. It goes to the area that handles it."));
+  try {
+    const { areas } = await api("/api/chat/areas");
+    const lista = el("div", "areas");
+    if (!areas.length) lista.append(el("div", null, "No area is taking requests here yet."));
+    for (const a of areas) {
+      const d = el("div");
+      d.append(el("b", null, a.area));
+      if (a.trata.length) d.append(el("div", null, a.trata.join(" · ")));
+      lista.append(d);
+    }
+    caixa.append(lista);
+  } catch (e) { caixa.append(el("div", "erro-txt", e.message)); }
+  $("msgs").append(caixa);
+}
+
+function desenhar(m) {
+  const msgs = $("msgs");
+  msgs.querySelector(".boas-vindas")?.remove();
+  const b = el("div", "msg " + (m.de === "eu" ? "eu" : "agente") + (m.erro ? " erro" : ""), m.texto);
+  if (m.de !== "eu") {
+    const meta = el("div", "meta");
+    for (const a of m.areas || []) meta.append(el("span", "chip", a));
+    if (m.process_id) meta.append(el("span", null, `Ref. ${m.process_id}`));
+    if (meta.childElementCount) b.append(meta);
+  }
+  msgs.append(b);
+  msgs.scrollTop = msgs.scrollHeight;
+  return b;
+}
+
+async function enviar() {
+  const texto = $("texto").value.trim();
+  if (!texto || aEnviar) return;
+  aEnviar = true; $("enviar").disabled = true;
+  $("texto").value = "";
+  desenhar({ de: "eu", texto });
+  const espera = desenhar({ de: "agente", texto: "Looking for the right area…" });
+  espera.classList.add("a-pensar");
+  try {
+    const r = await api("/api/chat/mensagem", { method: "POST", body: JSON.stringify({ pessoa: pessoa.email, nome: pessoa.nome, texto, conversa }) });
+    espera.remove();
+    desenhar(r.mensagem);
+    conversa = r.conversa.id;
+    carregarLista();
+  } catch (e) {
+    espera.remove();
+    desenhar({ de: "agente", texto: `Something went wrong: ${e.message}`, erro: true });
+    $("texto").value = texto;
+  } finally { aEnviar = false; $("enviar").disabled = false; $("texto").focus(); }
+}
+
+mostrar();
+</script>
+</body>
+</html>

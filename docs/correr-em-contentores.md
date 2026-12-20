@@ -5,6 +5,7 @@ Containers on your PC and the agent catalogue in Google Agent Registry:
 | Container | What it runs | Address |
 | --- | --- | --- |
 | `portal` | Portal, creator and test copies (simulated writes) | http://localhost:8080 |
+| | Employee chat (production agents only), same container | http://localhost:8080/chat |
 | `executor` | All production agents; each has its own A2A address `http://executor:8200/agentes/<name>/` and is loaded when it is called | http://localhost:8200/health |
 | `mcp` | fleet-workspace MCP server: the catalogue tools (Sheets, Drive, Gmail), with each area's permissions; registered in Agent Registry | http://localhost:8300/health |
 
@@ -59,6 +60,7 @@ docker compose up --build
 The first time takes a few minutes (it builds the image). Then:
 
 - Portal: http://localhost:8080 (if 8080 is taken by another program, put `FLEET_PORTAL_PORT=8090` in .env and use http://localhost:8090)
+- Employee chat: the portal's address followed by `/chat` (e.g. http://localhost:8090/chat). See [employee chat](chat-colaboradores.md).
 - Executor: http://localhost:8200/health shows the production agents and the ones that are loaded.
 - Agent Registry: [console, project agentes-poc-518218](https://console.cloud.google.com/agent-platform/agent-registry?project=agentes-poc-518218), **Agents** tab.
   Production agents show up with their name; test copies with `(test)`.
