@@ -307,7 +307,7 @@ class Componente:
 
     def guardar_resposta(self, indice: int, resposta: str, ferramentas: list[str] | None = None) -> None:
         res = self.resultados()
-        res[indice].update(resposta=resposta, ferramentas=ferramentas or [], ok=None, nota="", em=agora())
+        res[indice].update(resposta=resposta, ferramentas=ferramentas or [], ok=None, nota="", por="", em=agora())
         self._gravar_resultados(res)
 
     def marcar(self, indice: int, ok: bool, por: str = "", nota: str = "") -> None:
@@ -343,7 +343,7 @@ class Componente:
                 quem = f" ({', '.join(em_teste)})" if em_teste else ""
                 motivos.append(
                     "The main agent doesn't go to production on its own: it is approved together with the "
-                    f"area's first specialist{quem}. Approve the specialist."
+                    f"area's first specialist{quem}. Mark all of this agent's tests right, then approve the specialist."
                 )
         elif self.tipo == AGENTE and self.area and not areas.e_principal(self):
             if areas.principal_da_area(self.area) is None:
@@ -353,7 +353,14 @@ class Componente:
             motivos.append("It has no test questions.")
         elif not all(r["ok"] is True for r in res):
             feitos = sum(1 for r in res if r["ok"] is True)
-            motivos.append(f"Tests right: {feitos} of {len(res)}. All of them must be right.")
+            por_marcar = [str(i + 1) for i, r in enumerate(res) if r["ok"] is None]
+            errados = [str(i + 1) for i, r in enumerate(res) if r["ok"] is False]
+            falta = []
+            if por_marcar:
+                falta.append(f"not marked yet: test {', '.join(por_marcar)}")
+            if errados:
+                falta.append(f"marked wrong: test {', '.join(errados)}")
+            motivos.append(f"Tests right: {feitos} of {len(res)} ({'; '.join(falta)}). All of them must be right.")
         autorizados, aviso = self.aprovadores_autorizados()
         if self.area and not autorizados:
             motivos.append(aviso)

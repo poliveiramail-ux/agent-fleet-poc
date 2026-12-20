@@ -477,7 +477,13 @@ def test_area_define_o_aprovador_e_sobreposicao_obrigatoria(home):
     for c in (comp, principal):
         for i in range(len(c.resultados())):
             c.guardar_resposta(i, "ok")
-            c.marcar(i, True)
+            c.marcar(i, True, por="Pedro")
+    # Correr um teste outra vez apaga a marca e quem marcou; a mensagem diz qual falta.
+    principal.guardar_resposta(0, "outra")
+    assert principal.resultados()[0]["ok"] is None and principal.resultados()[0]["por"] == ""
+    assert any("principal_faltas_e_justificacoes" in m and "not marked yet: test 1" in m
+               for m in comp.motivos_para_nao_aprovar("Pedro"))
+    principal.marcar(0, True, por="Pedro")
     [motivo] = comp.motivos_para_nao_aprovar("Marta")
     assert motivo.startswith("Only Pedro can approve (area Faltas e justificações)")
     # Também pelo email da área, ou "Nome <email>"; o nome completo só se for o da lista.
