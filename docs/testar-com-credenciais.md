@@ -1,11 +1,10 @@
-# Testar com credenciais reais
+# Test with real credentials
 
-Passos para pôr a plataforma a falar com o Gemini, o Claude, a Google Sheet de
-registo e o Cloud Trace. Faz-se uma vez, no computador de quem desenvolve.
-Precisa do [Google Cloud CLI](https://cloud.google.com/sdk/docs/install) e de
-Python 3.11 ou mais recente.
+Steps to get the platform talking to Gemini, Claude, the event-log Google Sheet and
+Cloud Trace. Done once, on the developer's computer. Needs the
+[Google Cloud CLI](https://cloud.google.com/sdk/docs/install) and Python 3.11 or later.
 
-## 1. Código e ambiente
+## 1. Code and environment
 
 ```bash
 git clone https://github.com/poliveiramail-ux/agent-fleet-poc.git
@@ -15,100 +14,100 @@ pip install -e ".[dev]"
 cp .env.example .env
 ```
 
-## 2. Projeto GCP e credenciais
+## 2. GCP project and credentials
 
 ```bash
 gcloud auth login
-gcloud projects list                      # anote o PROJECT_ID do Agentes-POC
+gcloud projects list                      # note the PROJECT_ID of Agentes-POC
 gcloud config set project PROJECT_ID
-gcloud auth application-default login     # credenciais que os agentes usam
+gcloud auth application-default login     # credentials the agents use
 gcloud auth application-default set-quota-project PROJECT_ID
 gcloud services enable aiplatform.googleapis.com sheets.googleapis.com \
   cloudtrace.googleapis.com telemetry.googleapis.com
 ```
 
-No `.env`, ponha `GOOGLE_CLOUD_PROJECT=PROJECT_ID` (o id, que pode ser diferente
-do nome "Agentes-POC").
+In `.env`, set `GOOGLE_CLOUD_PROJECT=PROJECT_ID` (the id, which can differ from the name
+"Agentes-POC").
 
-## 3. Claude no Model Garden
+## 3. Claude in Model Garden
 
-1. Consola GCP → Agent Platform → **Model Garden** → procure "Claude".
-2. Abra o modelo (por exemplo Claude Sonnet 5.5) e carregue em **Enable** /
-   aceite os termos.
-3. Copie o id do modelo mostrado na página para `FLEET_CLAUDE_MODEL` no `.env`.
-   Se a página indicar regiões, e `global` não estiver entre elas, defina
-   `FLEET_CLAUDE_LOCATION` com uma das regiões indicadas.
+1. GCP console → Agent Platform → **Model Garden** → search for "Claude".
+2. Open the model (for example Claude Sonnet 5.5) and click **Enable** / accept the terms.
+3. Copy the model id shown on the page into `FLEET_CLAUDE_MODEL` in `.env`.
+   If the page lists regions and `global` is not among them, set `FLEET_CLAUDE_LOCATION`
+   to one of the listed regions.
 
-O Gemini não precisa deste passo.
+Gemini doesn't need this step.
 
-**Alternativa: Claude pela API da Anthropic.** Se tiver uma chave de
-[console.anthropic.com](https://console.anthropic.com) (com créditos), ponha-a no
-`.env` como `ANTHROPIC_API_KEY=...` (nunca num chat nem no Git) e use nos agentes
-`model: anthropic/claude-sonnet-5-5`. Verifique com
-`python scripts/verificar_ligacoes.py claude-api`. Nesse caso, ignore o Model Garden
-e deixe `FLEET_CLAUDE_MODEL` comentado.
+**Alternative: Claude through the Anthropic API.** If you have a key from
+[console.anthropic.com](https://console.anthropic.com) (with credits), put it in `.env` as
+`ANTHROPIC_API_KEY=...` (never in a chat or in Git) and use
+`model: anthropic/claude-sonnet-5-5` in the agents. Check it with
+`python scripts/verificar_ligacoes.py claude-api`. In that case, skip Model Garden and
+leave `FLEET_CLAUDE_MODEL` commented out.
 
-## 4. Sheet de registo de processos
+## 4. Process event-log Sheet
 
-Com a conta **pmai.demo.mail@gmail.com**, no Google Drive:
+With the **pmai.demo.mail@gmail.com** account, in Google Drive:
 
-1. Crie (se não existir) a pasta `RH-Agentes/Dados/` e, dentro dela, uma Google Sheet
-   chamada `Registo-Processos`.
-2. Copie o id da Sheet: a parte do URL entre `/d/` e `/edit`.
-3. No `.env`: `FLEET_EVENTS_BACKEND=sheet` e `FLEET_EVENTS_SHEET_ID=<id>`.
+1. Create (if it doesn't exist) the folder `RH-Agentes/Dados/` and, inside it, a Google
+   Sheet called `Registo-Processos`.
+2. Copy the Sheet id: the part of the URL between `/d/` and `/edit`.
+3. In `.env`: `FLEET_EVENTS_BACKEND=sheet` and `FLEET_EVENTS_SHEET_ID=<id>`.
 
-Os cabeçalhos são escritos automaticamente na primeira linha.
+The headers are written automatically in the first row.
 
-## 5. Consentimento OAuth da conta Gmail
+## 5. OAuth consent for the Gmail account
 
-A Sheet está numa conta Gmail pessoal, por isso os agentes acedem-lhe com o
-consentimento dessa conta (e não com a service account).
+The Sheet is in a personal Gmail account, so the agents access it with that account's
+consent (not with the service account).
 
-1. Consola GCP → **Google Auth Platform** (ecrã de consentimento OAuth):
-   - tipo **External**, estado **Testing**;
-   - em **Audience / Test users**, adicione `pmai.demo.mail@gmail.com`.
-2. **Clients** → **Create client** → tipo **Desktop app** → descarregue o JSON e
-   guarde-o como `client_secret.json` na raiz do repositório (está no `.gitignore`).
-3. Corra:
+1. GCP console → **Google Auth Platform** (OAuth consent screen):
+   - type **External**, status **Testing**;
+   - under **Audience / Test users**, add `pmai.demo.mail@gmail.com`.
+2. **Clients** → **Create client** → type **Desktop app** → download the JSON and save it
+   as `client_secret.json` at the repository root (it is in `.gitignore`).
+3. Run:
 
    ```bash
    python -m fleet.google_auth --client-secret client_secret.json
    ```
 
-   O browser abre: entre com **pmai.demo.mail@gmail.com** e aceite. O aviso "app
-   não verificada" é normal em modo Testing (Avançadas → Continuar).
+   The browser opens: sign in with **pmai.demo.mail@gmail.com** and accept. The "unverified
+   app" warning is normal in Testing mode (Advanced → Continue).
 
-Em modo Testing o token expira ao fim de 7 dias; quando a escrita na Sheet começar
-a falhar, repita o passo 3.
+In Testing mode the token expires after 7 days; when writing to the Sheet starts failing,
+repeat step 3.
 
-## 6. Verificar
+## 6. Check
 
 ```bash
 set -a; source .env; set +a
 python scripts/verificar_ligacoes.py
 ```
 
-Deve mostrar `OK` em credenciais, gemini, sheet e trace, e no Claude que tiver configurado (claude ou claude-api). Cada falha vem com
-a causa e o que fazer. Para repetir só uma: `python scripts/verificar_ligacoes.py claude`.
+It should show `OK` for credenciais, gemini, sheet and trace, and for whichever Claude you
+configured (claude or claude-api). Each failure comes with the cause and what to do. To
+repeat just one: `python scripts/verificar_ligacoes.py claude`.
 
-## 7. Dois agentes reais a falar por A2A
+## 7. Two real agents talking over A2A
 
 ```bash
 python -m fleet.new agent agente_a
 python -m fleet.new agent agente_b
 ```
 
-Em `agents/agente_b/agent.yaml`, mude `server.port` para `8002` e a descrição
-para algo que o distinga. Depois, em três terminais (com o `.env` carregado e
+In `agents/agente_b/agent.yaml`, change `server.port` to `8002` and the description to
+something that tells it apart. Then, in three terminals (with `.env` loaded and
 `FLEET_TRACE_EXPORTER=gcp`):
 
 ```bash
-uvicorn registry.app:app --port 8000     # registo
-python agents/agente_b/agent.py          # agente B, servido por A2A
-adk web --port 8080 --trace_to_cloud agents   # interface (o 8000 é do registo)
+uvicorn registry.app:app --port 8000     # registry
+python agents/agente_b/agent.py          # agent B, served over A2A
+adk web --port 8080 --trace_to_cloud agents   # UI (8000 belongs to the registry)
 ```
 
-Em http://localhost:8080 escolha `agente_a` e peça-lhe "pergunta ao
-agente_b que horas são". O agente A procura o B no registo e chama-o por A2A. Na Sheet aparecem as linhas dos dois agentes com o
-mesmo process id, e no Cloud Trace (Trace Explorer) um só trace com os dois.
-Estes dois agentes são só para teste; apague as pastas no fim.
+At http://localhost:8080 pick `agente_a` and ask it "ask agente_b what time it is". Agent A
+looks up B in the registry and calls it over A2A. The Sheet shows the rows of both agents
+with the same process id, and Cloud Trace (Trace Explorer) shows a single trace with both.
+These two agents are only for testing; delete their folders at the end.

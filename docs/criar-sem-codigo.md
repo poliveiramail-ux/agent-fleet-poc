@@ -1,12 +1,12 @@
-# Criar agentes e skills sem código
+# Create agents and skills without code
 
-Qualquer pessoa cria um agente ou ensina uma competência nova (skill) a um agente
-que já existe, **só a conversar** com o assistente de criação, no portal. Nada passa
-a produção sem ser **testado e aprovado**.
+Anyone can create an agent or teach a new ability (skill) to an agent that already
+exists, **just by chatting** with the creation assistant in the portal. Nothing goes
+to production without being **tested and approved**.
 
-## Arrancar a plataforma (uma vez, quem gere o PC ou servidor)
+## Start the platform (once, whoever runs the PC or server)
 
-No Windows (PowerShell), na pasta do repositório:
+On Windows (PowerShell), in the repository folder:
 
 ```powershell
 .venv\Scripts\activate
@@ -14,159 +14,162 @@ pip install -e ".[dev]"
 fleet arrancar
 ```
 
-O `.env` é lido sozinho (não é preciso `source`). Uma só janela corre tudo:
+`.env` is read automatically (no `source` needed). A single window runs everything:
 
-| O quê | Onde |
+| What | Where |
 |---|---|
 | Portal | http://localhost:8080 |
-| Registo A2A | http://localhost:8000 |
-| Cada agente | portas a partir de 8101, escolhidas sozinhas |
+| A2A registry | http://localhost:8000 |
+| Each agent | ports from 8101, picked automatically |
 
-Os ids da Sheet de férias e da pasta da base de conhecimento vêm do `.env`
-(`FERIAS_SHEET_ID`, `KB_FOLDER_ID`). As fontes de dados que os agentes podem usar
-estão em [`fontes.yaml`](../fontes.yaml).
+The ids of the holiday Sheet and the knowledge base folder come from `.env`
+(`FERIAS_SHEET_ID`, `KB_FOLDER_ID`). The data sources agents can use are in
+[`fontes.yaml`](../fontes.yaml).
 
-## 1. Criar: conversar com o assistente
+## 1. Create: chat with the assistant
 
-No portal, **+ Criar**, e descreva o que precisa, por palavras suas, por exemplo:
+In the portal, click **+ Create** and describe what you need, in your own words, for example:
 
-- "Tratar as justificações de faltas que chegam por email."
-- "Calcular os dias úteis de um pedido de férias."
+- "Handle the absence justifications that arrive by email."
+- "Work out the working days in a holiday request."
 
-Não é preciso saber se é um agente ou uma skill: **o assistente decide** e diz porquê.
-Procura os agentes que já tratam do mesmo assunto. Se existir um, ensina-lhe a
-competência nova (uma skill); se não existir, ou se for outra responsabilidade (outro
-processo, dono, aprovador ou dados), cria um agente novo.
+You don't need to know whether it is an agent or a skill: **the assistant decides** and says why.
+It looks for agents that already handle the same subject. If one exists, it teaches it
+the new ability (a skill); if none exists, or it is a different responsibility (another
+process, owner, approver or data), it creates a new agent.
 
-O assistente pergunta o objetivo, que dados usa, que ações faz, se pede ajuda a
-outros agentes, se trata emails sozinho e **de que área** é, e propõe perguntas de
-teste. Não pergunta quem aprova: usa o aprovador dessa área na **lista de aprovadores**.
+The assistant asks about the goal, what data it uses, what actions it takes, whether it
+asks other agents for help, whether it handles emails on its own and **which area** it
+belongs to, and suggests test questions. It doesn't ask who approves: it uses that area's
+approver from the **approvers list**.
 
-Antes de gravar, **verifica sobreposições e contradições** com os agentes e skills que
-já existem: procura os parecidos, compara as instruções e diz se outro já faz o mesmo
-(e propõe juntar em vez de duplicar) ou se há regras incompatíveis, que têm de ser
-resolvidas antes. A conclusão fica no histórico. Mostra um resumo e só grava depois
-de confirmar.
+Before saving, it **checks for overlaps and contradictions** with the existing agents and
+skills: it looks for similar ones, compares the instructions and says whether another one
+already does the same (and suggests merging instead of duplicating) or whether there are
+incompatible rules, which must be resolved first. The conclusion is kept in the history.
+It shows a summary and only saves after you confirm.
 
-### Lista de aprovadores por área
+### Approvers list per area
 
-É a Google Sheet `RH-Agentes/Dados/Aprovadores` (separador `Areas`: area, descricao,
-aprovador, email, suplente, ativo), criada uma vez com:
+It is the Google Sheet `RH-Agentes/Dados/Aprovadores` (tab `Areas`: area, descricao,
+aprovador, email, suplente, ativo), created once with:
 
 ```powershell
 python scripts/preparar_aprovadores.py
 ```
 
-e com o id em `APROVADORES_SHEET_ID` no `.env`. Para mudar quem aprova uma área, basta
-editar a Sheet: a aprovação no portal lê sempre o aprovador e o suplente atuais.
+and with its id in `APROVADORES_SHEET_ID` in `.env`. To change who approves an area, just
+edit the Sheet: approval in the portal always reads the current approver and deputy.
 
-Não se escreve código: as ações vêm de um **catálogo de ferramentas prontas**.
+No code is written: actions come from a **catalogue of ready-made tools**.
 
-| Ferramenta | O que faz | Altera dados? |
+| Tool | What it does | Changes data? |
 |---|---|---|
-| `sheet_ler` | lê um separador de uma Google Sheet, com filtro | não |
-| `sheet_acrescentar` | acrescenta uma linha (ex.: registar um pedido) | sim |
-| `sheet_atualizar` | altera uma linha (ex.: aprovar um pedido, mudar um saldo) | sim |
-| `kb_procurar` | procura e lê documentos da base de conhecimento (Drive) | não |
-| `email_ler` | lê emails da caixa do RH | não |
-| `email_responder` | responde a um email e marca-o como lido | sim |
-| `email_enviar` | envia um email novo | sim |
-| `data_hoje` | data de hoje e dia da semana | não |
-| `dias_uteis` | dias úteis entre duas datas, sem fins de semana nem feriados | não |
-| `agentes_chamar` | procura outros agentes e pede-lhes ajuda (A2A) | não |
+| `sheet_ler` | reads a tab of a Google Sheet, with a filter | no |
+| `sheet_acrescentar` | adds a row (e.g. log a request) | yes |
+| `sheet_atualizar` | changes a row (e.g. approve a request, change a balance) | yes |
+| `kb_procurar` | searches and reads documents in the knowledge base (Drive) | no |
+| `email_ler` | reads emails from the HR inbox | no |
+| `email_responder` | replies to an email and marks it as read | yes |
+| `email_enviar` | sends a new email | yes |
+| `data_hoje` | today's date and day of the week | no |
+| `dias_uteis` | working days between two dates, excluding weekends and public holidays | no |
+| `agentes_chamar` | looks up other agents and asks them for help (A2A) | no |
 
-Gatilho: `email_novo` faz um agente de produção tratar sozinho cada email novo da
-caixa do RH (verifica a cada minuto e marca o email com a etiqueta `agentes-recebido`).
+Trigger: `email_novo` makes a production agent handle each new email in the HR inbox on
+its own (it checks every minute and tags the email with the `agentes-recebido` label).
 
-## 2. Testar
+## 2. Test
 
-Depois de criado, o agente ou skill fica **Em teste**:
+Once created, the agent or skill is **In testing**:
 
-- corre só como **cópia de teste**: os agentes de produção não o encontram;
-- tudo o que **altera dados é simulado**: escrever na Sheet ou enviar um email mostra
-  o que teria sido feito, a laranja, mas não faz nada. As leituras usam os dados reais;
-- uma skill testa-se com a cópia de teste do agente a quem foi ensinada; a cópia de
-  produção desse agente continua sem ela.
+- it only runs as a **test copy**: production agents can't find it;
+- everything that **changes data is simulated**: writing to the Sheet or sending an email
+  shows what would have been done, in orange, but does nothing. Reads use the real data;
+- a skill is tested with the test copy of the agent it was taught to; that agent's
+  production copy stays without it.
 
-No separador **Teste** do portal:
+In the portal's **Test** tab:
 
-1. converse com ele como um colaborador faria;
-2. carregue em **Correr todas** para correr as perguntas de teste;
-3. marque cada resposta como **Certo** ou **Errado** (com uma nota do que falhou).
+1. chat with it the way an employee would;
+2. click **Run all** to run the test questions;
+3. mark each answer as **Right** or **Wrong** (with a note of what failed).
 
-Se algo estiver errado, peça a correção ao assistente. Cada alteração cria uma
-versão nova e apaga os resultados dos testes, que têm de ser corridos outra vez.
+If something is wrong, ask the assistant to fix it. Each change creates a new version
+and clears the test results, which have to be run again.
 
-### Com quem se relaciona
+### What it relates to
 
-O separador **Relações** começa com o **fluxo do pedido**: um diagrama com as
-entradas do pedido (portal, caixa do RH se tiver o gatilho de email, outros agentes
-que o chamam), o agente e as suas skills, o que consulta pelo caminho (dados e outros
-agentes) e as saídas da resposta (resposta a quem pediu, emails, escritas em Sheets,
-estas marcadas como simuladas em teste). Numa skill, mostra o fluxo de cada agente
-que a aprende, com a skill em destaque. Depois vem o mapa de relações, que mostra:
+The **Relations** tab shows a **workflow** (n8n style) read from left to right: where
+the request comes in (portal, the HR inbox if it has the email trigger, other agents that
+call it), the agent, and where the answer goes out (answer to the requester, emails,
+writes to Sheets, the latter marked as simulated in testing). Below the agent is what it
+uses along the way: its skills, the data it looks up and the other agents it asks for
+help. For a skill, it shows the workflow of each agent that learns it, with the skill
+highlighted. The links are:
 
-- **declaradas**: skills que usa, agentes que aprendem a skill, fontes de dados, e
-  outros agentes ou skills que usam as mesmas fontes;
-- **prováveis**: agentes a quem deve pedir ajuda (as capacidades deles aparecem nas
-  instruções) e agentes que o devem chamar quando estiver em produção;
-- **observadas**: chamadas reais entre agentes durante os testes.
+- **declared**: skills it uses, agents that learn the skill, data sources, and other
+  agents or skills that use the same sources;
+- **likely**: agents it should ask for help (their capabilities appear in the
+  instructions) and agents that should call it once it is in production;
+- **seen in tests**: real calls between agents during the tests;
+- **awaiting approval**: calls seen in tests that were not declared; the approver of
+  the called agent's area decides whether they stay.
 
-## 3. Aprovar
+## 3. Approve
 
-No separador **Aprovação**, a pessoa definida como aprovador escreve o nome e carrega
-em **Aprovar e passar a produção**. Só é possível se:
+In the **Approval** tab, the person set as approver types their name and clicks
+**Approve and move to production**. This is only possible if:
 
-- todas as perguntas de teste estiverem marcadas como certas **nesta versão**;
-- o nome for o do aprovador (ou suplente) da área, na lista de aprovadores atual;
-- num agente, todas as skills do `agent.yaml` já estiverem em produção.
+- all test questions are marked as right **in this version**;
+- the name is that of the area's approver (or deputy), in the current approvers list;
+- for an agent, all skills in its `agent.yaml` are already in production.
 
-Ao aprovar, a definição é copiada para `publicado/`, o agente regista-se no registo
-como produção (os outros agentes passam a encontrá-lo) e as ações deixam de ser
-simuladas. A aprovação fica no histórico (`ciclo.json`: quem, quando, que versão).
+On approval, the definition is copied to `publicado/`, the agent registers in the registry
+as production (other agents can now find it) and its actions are no longer simulated. The
+approval is kept in the history (`ciclo.json`: who, when, which version).
 
-Alterar um agente em produção não o tira de produção: a versão aprovada continua a
-funcionar e a nova corre ao lado, em teste, até ser aprovada. **Retirar de produção**
-pára-o.
+Changing an agent in production doesn't take it out of production: the approved version
+keeps working and the new one runs alongside, in testing, until it is approved.
+**Retire from production** stops it.
 
-## Monitorização: o que aconteceu a cada pedido
+## Monitoring: what happened to each request
 
-No portal, o botão **Monitorização** mostra o que está no registo de eventos (o CSV
-local ou a Sheet Registo-Processos, conforme `FLEET_EVENTS_BACKEND`):
+In the portal, the **Monitoring** button shows what is in the event log (the local CSV
+or the Registo-Processos Sheet, depending on `FLEET_EVENTS_BACKEND`):
 
-- **Pedidos recebidos por agente**: um gráfico de barras e uma tabela com os pedidos
-  recebidos, quantos vieram de outros agentes, as chamadas a outros agentes, as
-  ferramentas usadas, as ações simuladas e os erros. Pode filtrar-se por Produção ou Teste.
-- **Pedidos**: a lista dos pedidos, com a entrada (portal, teste, caixa de email ou
-  outro agente), os agentes envolvidos e o estado. Ao clicar num pedido, aparece o
-  **percurso do pedido**: um diagrama com uma coluna para a entrada, uma para cada agente
-  e uma para a saída, com o pedido, as chamadas entre agentes e as respostas, cada
-  ferramenta usada (a laranja se foi simulada, a vermelho se deu erro) e a resposta
-  final. Por baixo aparecem todos os eventos, e no topo o trace id, para procurar o
-  mesmo pedido no Cloud Trace.
+- **Requests received per agent**: a bar chart and a table with the requests received,
+  how many came from other agents, the calls to other agents, the tools used, the
+  simulated actions and the errors. It can be filtered by Production or Test.
+- **Requests**: the list of requests, with the entry (portal, test, email inbox or another
+  agent), the agents involved and the status. Clicking a request shows the
+  **request path**: a diagram with one column for the entry, one for each agent and one
+  for the exit, with the request, the calls between agents and the answers, each tool used
+  (in orange if it was simulated, in red if it failed) and the final answer. Below are all
+  the events, and at the top the trace id, to find the same request in Cloud Trace.
 
-Cada pedido que entra pelo portal ou pelo email é um processo novo (um process id).
-Quando um agente chama outro, o process id segue com o pedido, por isso o percurso
-junta todos os agentes.
+Each request that comes in through the portal or by email is a new process (a process id).
+When an agent calls another, the process id follows the request, so the path brings all
+the agents together.
 
-## Onde fica cada coisa
+## Where everything lives
 
 ```
-fontes.yaml                     fontes de dados (nomes -> ids no .env)
-agents/<nome>/agent.yaml        definição atual (gerada pelo assistente)
-agents/<nome>/ciclo.json        estado, testes, aprovações, histórico
-skills/<nome>/SKILL.md          skill (instruções + ferramentas do catálogo)
-publicado/agents|skills/<nome>  versão aprovada, a que corre em produção
+fontes.yaml                     data sources (names -> ids in .env)
+agents/<name>/agent.yaml        current definition (generated by the assistant)
+agents/<name>/ciclo.json        state, tests, approvals, history
+skills/<name>/SKILL.md          skill (instructions + catalogue tools)
+publicado/agents|skills/<name>  approved version, the one that runs in production
 ```
 
-Ainda não há login no portal: o nome de quem aprova é o que se escreve. Para a
-plataforma de produção, o portal passa a usar a conta Google de cada pessoa.
+There is no login in the portal yet: the approver's name is whatever is typed. For the
+production platform, the portal will use each person's Google account.
 
-## Limitações nesta fase
+## Limitations at this stage
 
-- Se o catálogo não tiver a ferramenta de que precisa, o assistente diz o que falta;
-  essa ferramenta tem de ser acrescentada em `fleet/catalogo.py` pela equipa técnica.
-- A base de conhecimento é procurada por palavras (sem Agent Search ainda).
-- Tudo corre num PC (`fleet arrancar`); o deploy no Agent Runtime fica para depois.
-- O caminho técnico (agent.yaml + tools.py à mão) continua a existir:
+- If the catalogue doesn't have the tool you need, the assistant says what is missing;
+  that tool has to be added to `fleet/catalogo.py` by the technical team.
+- The knowledge base is searched by words (no Agent Search yet).
+- Everything runs on one PC (`fleet arrancar`); deploying to Agent Runtime comes later.
+- The technical path (agent.yaml + tools.py by hand) still exists:
   [criar-agente.md](criar-agente.md).

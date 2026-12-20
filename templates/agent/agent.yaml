@@ -1,51 +1,51 @@
-# Configuração do agente. Copie esta pasta com:
-#   python -m fleet.new agent <nome_do_agente>
-# e ajuste os campos abaixo.
+# Agent configuration. Copy this folder with:
+#   python -m fleet.new agent <agent_name>
+# and adjust the fields below.
 
-# Identificador único na organização: minúsculas, dígitos e _ (igual ao nome da pasta).
+# Unique identifier in the organisation: lowercase letters, digits and _ (same as the folder name).
 name: agente_exemplo
 
-# O que o agente faz. Os outros agentes leem isto para decidir se o chamam,
-# por isso seja concreto.
-description: Agente de exemplo que diz a hora atual e responde a perguntas simples.
+# What the agent does. Other agents read this to decide whether to call it,
+# so be specific.
+description: Example agent that tells the current time and answers simple questions.
 
 version: 0.1.0
 owner: equipa-exemplo
 
-# Modelo, via Gemini Enterprise Agent Platform (ex-Vertex AI):
-#   gemini-3.5-flash     Gemini (omissão)
-#   claude-sonnet-5-5    Claude, pelo Model Garden (confirme o id exato do modelo
-#                        no Model Garden e se tem quota no projeto Agentes-POC)
+# Model, via Gemini Enterprise Agent Platform (formerly Vertex AI):
+#   gemini-3.5-flash     Gemini (default)
+#   claude-sonnet-5-5    Claude, through Model Garden (check the exact model id
+#                        in Model Garden and whether the Agentes-POC project has quota)
 #   anthropic/claude-sonnet-5-5
-#                        Claude pela API da Anthropic (chave ANTHROPIC_API_KEY no .env)
+#                        Claude through the Anthropic API (ANTHROPIC_API_KEY in .env)
 model: gemini-3.5-flash
 
-# Instruções de sistema do agente.
+# The agent's system instructions.
 instruction: |
-  És um agente de exemplo da plataforma Agent Fleet. Responde em português de
-  Portugal, de forma curta. Usa a ferramenta hora_atual quando te perguntarem
-  as horas.
+  You are an example agent of the Agent Fleet platform. Answer briefly, in the
+  language you are spoken to in. Use the hora_atual tool when you are asked
+  the time.
 
-# Palavras-chave pelas quais outros agentes o encontram no registo A2A.
+# Keywords by which other agents find it in the A2A registry.
 capabilities:
-  - exemplo
-  - hora
+  - example
+  - time
 
-# Skills a incluir: nomes de pastas em skills/ (na raiz do repositório ou
-# dentro da pasta deste agente). Exemplo:
+# Skills to include: folder names under skills/ (at the repo root or
+# inside this agent's folder). Example:
 #   skills:
 #     - consultar-calendario
 skills: []
 
-# Ferramentas próprias do agente, no formato ficheiro.py:funcao.
+# The agent's own tools, in file.py:function format.
 tools:
   - tools.py:hora_atual
 
-# true: o agente pode procurar e chamar outros agentes (find_agents, call_agent).
+# true: the agent can look up and call other agents (find_agents, call_agent).
 can_call_agents: true
 
 server:
   host: localhost
   port: 8001
-  # URL público, se for diferente de http://host:port/ (ex.: no Agent Runtime).
+  # Public URL, if different from http://host:port/ (e.g. in Agent Runtime).
   # public_url: https://...

@@ -27,22 +27,22 @@ from .telemetry import instrument_app, setup_tracing
 logger = logging.getLogger(__name__)
 
 A2A_INSTRUCTION = """
-Pode pedir ajuda a outros agentes da organização:
-- use find_agents para procurar agentes com a capacidade de que precisa;
-- use call_agent para lhes enviar o pedido, com todo o contexto necessário.
-De outras áreas só se encontra o agente principal de cada área: é a ele que se pede.
-Se nenhum agente servir, diga-o claramente em vez de inventar uma resposta.
+You can ask other agents in the organisation for help:
+- use find_agents to look for agents with the capability you need;
+- use call_agent to send them the request, with all the context they need.
+From other areas you can only find each area's main agent: that is who you ask.
+If no agent fits, say so clearly instead of making up an answer.
 """
 
 
 ANTHROPIC_PREFIX = "anthropic/"
 LAST_ANSWER_KEY = "temp:fleet_ultima_resposta"
-CANAIS = {"portal": "portal", "sandbox": "portal (teste)", "testes": "perguntas de teste", "gatilho": "caixa de email"}
+CANAIS = {"portal": "portal", "sandbox": "portal (test)", "testes": "test questions", "gatilho": "email inbox"}
 
 
 def canal_de(user_id: str) -> str:
     """Por onde entrou o pedido, a partir do user_id da sessão ADK."""
-    return CANAIS.get(user_id or "", user_id or "desconhecido")
+    return CANAIS.get(user_id or "", user_id or "unknown")
 
 
 def resolve_model(model: str | BaseLlm) -> str | BaseLlm:
@@ -60,16 +60,16 @@ def resolve_model(model: str | BaseLlm) -> str | BaseLlm:
 
 
 ENTRADA_INSTRUCTION = """
-É o dono de uma porta de entrada (ex.: a caixa de email): o que lá chega pode não ser
-seu. Se um pedido não é do seu trabalho, procure com find_agents o agente principal da
-área certa e passe-lho com call_agent; responda a quem pediu com a resposta dele.
+You own an entry point (e.g. the email inbox): what arrives there may not be
+yours. If a request is not part of your job, use find_agents to look for the main agent of the
+right area and pass it on with call_agent; reply to the requester with its answer.
 """
 
 
 TEST_INSTRUCTION = """
-ATENÇÃO: está a correr em FASE DE TESTE. As ferramentas que alteram dados ou enviam
-emails não executam e devolvem status "simulado". Responda como se tivessem
-corrido bem, mas diga claramente o que teria sido feito.
+WARNING: you are running in the TEST PHASE. Tools that change data or send
+emails do not run and return status "simulado". Answer as if they had
+worked, but say clearly what would have been done.
 """
 
 
@@ -160,10 +160,10 @@ class FleetAgent:
 
     def _ferramenta_especialistas(self):
         def especialistas_da_area() -> dict[str, Any]:
-            """Lista os especialistas da sua área: nome, o que fazem e palavras-chave.
+            """Lists the specialists in your area: name, what they do and keywords.
 
             Returns:
-                Especialistas a quem pode passar pedidos com call_agent.
+                Specialists you can pass requests to with call_agent.
             """
             return {"status": "ok", "area": self.config.area, "especialistas": self.especialistas()}
 
@@ -181,34 +181,34 @@ class FleetAgent:
             detalhe = f"{pedido.strip()} | {motivo.strip()}"
             self.events.log(tipo, detalhe, tool_context=tool_context)
             if teste:
-                return {"status": "simulado", "tipo": tipo, "o_que_faria": f"Registar '{tipo}' nos pendentes da área {area}"}
+                return {"status": "simulado", "tipo": tipo, "o_que_faria": f"Log '{tipo}' in the pending list of the {area} area"}
             linha = pendentes.registar(tipo, area, nome, detalhe, processo=pid)
             return {"status": "ok", "tipo": tipo, "onde": linha["onde"]}
 
         def registar_sem_dono(pedido: str, motivo: str, tool_context: ToolContext) -> dict[str, Any]:
-            """Regista um pedido que nenhuma área trata (o aprovador da sua área é avisado).
+            """Logs a request that no area handles (your area's approver is notified).
 
-            Use quando nem os especialistas da área nem nenhum agente principal de outra
-            área tratam do assunto. Nunca invente uma resposta nem crie um agente.
+            Use it when neither the area's specialists nor any other area's main agent
+            handle the subject. Never make up an answer or create an agent.
 
             Args:
-                pedido: o pedido, como chegou.
-                motivo: porque é que nenhuma área o trata (o que procurou).
+                pedido: the request, as it arrived.
+                motivo: why no area handles it (what you looked for).
 
             Returns:
-                status e onde ficou registado.
+                status and where it was logged.
             """
             return _registar(pendentes.SEM_DONO, pedido, motivo, tool_context)
 
         def enviar_para_triagem(pedido: str, duvida: str, tool_context: ToolContext) -> dict[str, Any]:
-            """Põe o pedido na fila de triagem humana, quando não tem a certeza de que área é dono.
+            """Puts the request in the human triage queue, when you are not sure which area owns it.
 
             Args:
-                pedido: o pedido, como chegou.
-                duvida: entre que áreas ou agentes hesita, e porquê.
+                pedido: the request, as it arrived.
+                duvida: which areas or agents you are hesitating between, and why.
 
             Returns:
-                status e onde ficou registado.
+                status and where it was logged.
             """
             return _registar(pendentes.TRIAGEM, pedido, duvida, tool_context)
 
@@ -236,8 +236,8 @@ class FleetAgent:
             instruction += "\n" + A2A_INSTRUCTION
         if cfg.depende_de:
             instruction += (
-                "\nAgentes de que depende (chame-os diretamente pelo nome com call_agent; "
-                "use find_agents só para casos novos): " + ", ".join(cfg.depende_de) + ".\n"
+                "\nAgents you depend on (call them directly by name with call_agent; "
+                "use find_agents only for new cases): " + ", ".join(cfg.depende_de) + ".\n"
             )
         if cfg.gatilhos:
             instruction += "\n" + ENTRADA_INSTRUCTION
@@ -263,7 +263,7 @@ class FleetAgent:
         if content and content.parts:
             text = " ".join(p.text for p in content.parts if p.text)
         caller = caller_from_a2a_metadata(callback_context.run_config)
-        canal = f"agente {caller}" if caller else canal_de(getattr(callback_context, "user_id", ""))
+        canal = f"agent {caller}" if caller else canal_de(getattr(callback_context, "user_id", ""))
         self.events.log("pedido_recebido", f"via {canal}: {text}", tool_context=callback_context)
         return None
 

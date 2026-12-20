@@ -29,8 +29,8 @@ def _ler() -> list[dict[str, str]]:
     sheet_id = os.environ.get("APROVADORES_SHEET_ID", "")
     if not sheet_id:
         raise AprovadoresIndisponiveis(
-            "A lista de aprovadores não está configurada (falta APROVADORES_SHEET_ID no .env; "
-            "crie-a com python scripts/preparar_aprovadores.py)."
+            "The approvers list is not configured (APROVADORES_SHEET_ID is missing from .env; "
+            "create it with python scripts/preparar_aprovadores.py)."
         )
     from .google_workspace import open_spreadsheet
 

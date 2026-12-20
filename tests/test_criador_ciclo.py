@@ -177,13 +177,13 @@ async def test_percurso_completo_criar_testar_aprovar(home):
             assert (await portal.post("/api/aprovar/agente/justificacao_faltas", json={"por": "Pedro"})).status_code == 409
             r = (await portal.post("/api/testes/agente/justificacao_faltas/correr", json={})).json()
             assert all(t["resposta"] for t in r["componente"]["testes"])
-            assert "acrescentar_linha_ferias (simulado)" in r["componente"]["testes"][0]["ferramentas"]
+            assert "acrescentar_linha_ferias (simulated)" in r["componente"]["testes"][0]["ferramentas"]
             for i in range(2):
                 await portal.post("/api/testes/agente/justificacao_faltas/marcar", json={"indice": i, "ok": True, "por": "Ana"})
             assert (await portal.post("/api/aprovar/agente/justificacao_faltas", json={"por": "Ana"})).status_code == 409
             # O principal não vai sozinho, e o especialista só vai com os testes do principal certos.
             r = await portal.post("/api/aprovar/agente/principal_faltas_e_justificacoes", json={"por": "pedro"})
-            assert r.status_code == 409 and "não vai sozinho" in r.text
+            assert r.status_code == 409 and "doesn't go to production on its own" in r.text
             r = await portal.post("/api/aprovar/agente/justificacao_faltas", json={"por": "pedro"})
             assert r.status_code == 409 and "principal_faltas_e_justificacoes" in r.text
             await portal.post("/api/testes/agente/principal_faltas_e_justificacoes/correr", json={})
@@ -253,7 +253,7 @@ async def test_percurso_completo_criar_testar_aprovar(home):
             faltas = {(a["agente"], a["stage"]): a for a in mon["agentes"]}
             assert faltas[("justificacao_faltas", "teste")]["simuladas"] >= 1
             assert faltas[("justificacao_faltas", "producao")]["pedidos"] >= 1
-            sandbox_proc = next(p for p in mon["processos"] if p["entrada"] == "portal (teste)")
+            sandbox_proc = next(p for p in mon["processos"] if p["entrada"] == "portal (test)")
             perc = (await portal.get(f"/api/monitor/{sandbox_proc['process_id']}")).json()
             tipos = [x["tipo"] for x in perc["passos"]]
             assert tipos[0] == "pedido" and tipos[-1] == "resposta" and "ferramenta" in tipos
@@ -299,7 +299,7 @@ def test_mapa_de_relacoes(home):
     assert ("agente:faltas", "fonte:ferias", "declarada") in lig
     assert ("agente:ferias", "fonte:ferias", "declarada") in lig
     assert ("agente:faltas", "agente:juridico", "observada") in lig
-    assert any("também é usada por ferias" in f for f in m["resumo"])
+    assert any("also used by ferias" in f for f in m["resumo"])
     assert juridico.estado() == ciclo.TESTE
 
 
@@ -322,8 +322,8 @@ def test_criador_valida_antes_de_gravar(home):
     ))
     assert r["status"] == "erro"
     texto = " ".join(r["erros"])
-    assert "minúsculas" in texto and "inexistente" in texto
-    assert "perguntas de teste" in texto
+    assert "lowercase" in texto and "inexistente" in texto
+    assert "Test questions" in texto
     assert ciclo.listar() == []
 
 
@@ -354,17 +354,17 @@ def test_fluxo_entradas_consultas_e_saidas(home):
         encoding="utf-8")
 
     rec = fluxo(ciclo.Componente(ciclo.AGENTE, "rececionista"))[0]
-    assert [e["nome"] for e in rec["entradas"]] == ["Portal", "Caixa do RH"]
-    assert any(s["nome"] == "Responde por email ao remetente" and s["simulado_em_teste"] for s in rec["saidas"])
+    assert [e["nome"] for e in rec["entradas"]] == ["Portal", "HR inbox"]
+    assert any(s["nome"] == "Replies to the sender by email" and s["simulado_em_teste"] for s in rec["saidas"])
     assert any(c.get("agente") == "faltas" for c in rec["consultas"])
 
     f = fluxo(ciclo.Componente(ciclo.AGENTE, "faltas"))[0]
     assert any(e["tipo"] == "agente" and e["nome"] == "rececionista" for e in f["entradas"])
     assert [s["nome"] for s in f["skills"]] == ["dias-uteis"]
-    assert any(c["nome"].startswith("Calcula dias úteis") and c["via_skill"] == "dias-uteis" for c in f["consultas"])
+    assert any(c["nome"].startswith("Works out working days") and c["via_skill"] == "dias-uteis" for c in f["consultas"])
     assert any(c.get("agente") == "juridico" for c in f["consultas"])
-    assert f["saidas"][0]["nome"] == "Resposta a quem pediu"
-    assert "ao agente rececionista" in f["saidas"][0]["descricao"]
+    assert f["saidas"][0]["nome"] == "Answer to the requester"
+    assert "to agent rececionista" in f["saidas"][0]["descricao"]
 
     s = fluxo(ciclo.Componente(ciclo.SKILL, "dias-uteis"))
     assert [x["agente"]["nome"] for x in s] == ["faltas"] and s[0]["skills"][0]["destaque"]
@@ -376,7 +376,7 @@ def test_fluxo_entradas_consultas_e_saidas(home):
     assert any(e["tipo"] == "agente" and e["nome"] == "rececionista" for e in w["entradas"])
     skill = next(x for x in w["ferramentas"] if x["tipo"] == "skill")
     assert skill["id"] == "skill:dias-uteis" and skill["pai"] == w["agente"]["id"]
-    assert any(x["pai"] == "skill:dias-uteis" and x["nome"].startswith("Calcula dias úteis") for x in w["ferramentas"])
+    assert any(x["pai"] == "skill:dias-uteis" and x["nome"].startswith("Works out working days") for x in w["ferramentas"])
     assert any(x["tipo"] == "agente" and x["nome"] == "juridico" for x in w["ferramentas"])
     assert w["saidas"][0]["tipo"] == "resposta"
     assert any(x.get("simulado_em_teste") and "Sheet ferias" in x["nome"] for x in w["saidas"])
@@ -476,7 +476,7 @@ def test_area_define_o_aprovador_e_sobreposicao_obrigatoria(home):
             c.guardar_resposta(i, "ok")
             c.marcar(i, True)
     [motivo] = comp.motivos_para_nao_aprovar("Marta")
-    assert motivo.startswith("Só Pedro pode aprovar (área Faltas e justificações)")
+    assert motivo.startswith("Only Pedro can approve (area Faltas e justificações)")
     # Também pelo email da área, ou "Nome <email>"; o nome completo só se for o da lista.
     aprovadores.limpar_cache()
     linhas = aprovadores._ler()
@@ -575,17 +575,17 @@ def test_area_que_nao_existe_fica_em_rascunho_ate_os_administradores_a_criarem(h
                 capacidades=["compras"], area="Compras", ferramentas=[{"tipo": "sheet_ler", "fonte": "ferias"}],
                 instrucoes="Regista pedidos de compra.")
     r = asyncio.run(t["guardar_agente"](**novo))
-    assert r["status"] == "ok" and "RASCUNHO" in r["aviso"], r
+    assert r["status"] == "ok" and "DRAFT" in r["aviso"], r
     comp = ciclo.Componente(ciclo.AGENTE, "compras_material")
     assert comp.estado() == ciclo.RASCUNHO and comp.em_teste  # corre na sandbox
     assert r["agente_principal_da_area"] is None and areas.principal_da_area("Compras") is None
-    assert any("rascunho" in m for m in comp.motivos_para_nao_aprovar("Pedro"))
+    assert any("draft" in m for m in comp.motivos_para_nao_aprovar("Pedro"))
     [linha] = pendentes.listar_locais()
     assert linha["tipo"] == "area_em_falta" and linha["area"] == "Compras" and linha["agente"] == "compras_material"
 
     # Nomes de principais estão reservados à plataforma.
     r = asyncio.run(t["guardar_agente"](**dict(novo, nome="principal_compras")))
-    assert r["status"] == "erro" and any("principais" in e for e in r["erros"])
+    assert r["status"] == "erro" and any("main agents" in e for e in r["erros"])
 
     # Os administradores acrescentam a área: na sincronização seguinte volta a teste e ganha principal.
     antigo = aprovadores._ler
@@ -595,7 +595,7 @@ def test_area_que_nao_existe_fica_em_rascunho_ate_os_administradores_a_criarem(h
     assert comp.estado() == ciclo.TESTE and len(mudancas) == 2
     principal = areas.principal_da_area("compras")
     assert principal is not None and principal.nome == "principal_compras" and principal.estado() == ciclo.TESTE
-    assert principal.motivos_para_nao_aprovar()[0].startswith("O agente principal não vai sozinho")
+    assert principal.motivos_para_nao_aprovar()[0].startswith("The main agent doesn't go to production on its own")
     assert areas.manter() == []
 
 
@@ -611,7 +611,7 @@ def test_agente_antigo_com_area_ganha_principal(home):
         encoding="utf-8",
     )
     comp.registar("guardado")
-    assert areas.manter() == ["principal_ferias_e_ausencias: criado para a área Férias e ausências"]
+    assert areas.manter() == ["principal_ferias_e_ausencias: created for the Férias e ausências area"]
     p = ciclo.Componente(ciclo.AGENTE, "principal_ferias_e_ausencias")
     assert p.area == "Férias e ausências" and p.testes[0]["pergunta"] == "quantos dias de férias?"
     assert p.aprovador == "Pedro"
@@ -667,7 +667,7 @@ def test_principal_regista_sem_dono_e_triagem_e_pede_perguntas_entre_areas(home)
     r = asyncio.run(t["guardar_agente"](**dict(ferias, testes=testes)))
     assert r["status"] == "ok", r
     pf = ciclo.Componente(ciclo.AGENTE, r["agente_principal_da_area"])
-    assert pf.testes[-1]["entre_areas"] and "outra área" in pf.testes[-1]["esperado"]
+    assert pf.testes[-1]["entre_areas"] and "other area" in pf.testes[-1]["esperado"]
 
 
 def test_cada_recurso_tem_um_dono_e_os_outros_pedem_lhe(home):
@@ -690,7 +690,7 @@ def test_cada_recurso_tem_um_dono_e_os_outros_pedem_lhe(home):
                 analise_sobreposicao="ok")
     r = asyncio.run(t["guardar_agente"](**novo))
     erros = " ".join(r["erros"])
-    assert "é do agente justificacao_faltas" in erros and "já é vigiada pelo agente justificacao_faltas" in erros
+    assert "belongs to agent justificacao_faltas" in erros and "already watched by agent justificacao_faltas" in erros
     # O dono é de outra área: depende-se do principal dela, não do especialista.
     sem = dict(novo, ferramentas=[{"tipo": "agentes_chamar"}], gatilho_email=False)
     r = asyncio.run(t["guardar_agente"](**dict(sem, depende_de=["justificacao_faltas"])))
@@ -730,13 +730,13 @@ def test_ligacao_descoberta_por_pesquisa_fica_por_aprovar_pelo_dono(home):
     relacoes.registar("faltas_formacao", "justificacao_faltas", "teste")
     m = mapa(faltas)
     assert m["ligacoes_por_aprovar"] == [{"de": "faltas_formacao", "para": "justificacao_faltas", "area": "Faltas e justificações"}]
-    assert any("tem de aprovar" in f for f in m["resumo"])
+    assert any("has to approve" in f for f in m["resumo"])
     with pytest.raises(PermissionError):
         faltas.aprovar_ligacao("faltas_formacao", "Marta")
     faltas.aprovar_ligacao("faltas_formacao", "Pedro")
     m = mapa(faltas)
     assert m["ligacoes_por_aprovar"] == []
-    assert any(l["rotulo"] == "ligação aprovada" for l in m["ligacoes"])
+    assert any(l["rotulo"] == "approved link" for l in m["ligacoes"])
 
     # Declarada na criação (depende_de): nunca fica por aprovar.
     relacoes.limpar()
@@ -744,7 +744,7 @@ def test_ligacao_descoberta_por_pesquisa_fica_por_aprovar_pelo_dono(home):
     assert r["status"] == "ok", r
     relacoes.registar("faltas_formacao", "justificacao_faltas", "teste")
     m = mapa(ciclo.Componente(ciclo.AGENTE, "faltas_formacao"))
-    assert m["ligacoes_por_aprovar"] == [] and "Depende de: justificacao_faltas." in m["resumo"]
+    assert m["ligacoes_por_aprovar"] == [] and "Depends on: justificacao_faltas." in m["resumo"]
 
 
 def test_ferramenta_em_falta_ou_sem_autorizacao_deixa_em_rascunho(home, monkeypatch):
@@ -766,7 +766,7 @@ def test_ferramenta_em_falta_ou_sem_autorizacao_deixa_em_rascunho(home, monkeypa
         {"tipo": "assinar_pdf", "descricao": "Assina digitalmente um PDF"},
     ])
     r = asyncio.run(t["guardar_agente"](**pedido))
-    assert r["status"] == "ok" and "RASCUNHO" in r["aviso"], r
+    assert r["status"] == "ok" and "DRAFT" in r["aviso"], r
     comp = ciclo.Componente(ciclo.AGENTE, "justificacao_faltas")
     assert comp.estado() == ciclo.RASCUNHO
     assert {p["tipo"] for p in comp.pendencias()} == {"ferramenta_em_falta", "permissao_em_falta"}
@@ -778,7 +778,7 @@ def test_ferramenta_em_falta_ou_sem_autorizacao_deixa_em_rascunho(home, monkeypa
     # O aprovador confirma a ferramenta: a pendência de autorização resolve-se sozinha.
     linhas.append({"area": "Faltas e justificações", "ferramenta": "sheet_acrescentar", "fonte": "", "confirmado_por": "Pedro"})
     permissoes.limpar_cache()
-    assert "justificacao_faltas: ferramentas autorizadas pela área" in areas.manter()
+    assert "justificacao_faltas: tools authorised by the area" in areas.manter()
     assert [p["tipo"] for p in comp.pendencias()] == ["ferramenta_em_falta"]
     # A equipa técnica não tem a ferramenta: o criador grava sem ela e o rascunho sai.
     r = asyncio.run(t["guardar_agente"](**dict(AGENTE_FALTAS, ferramentas=[{"tipo": "sheet_acrescentar", "fonte": "ferias"}],
@@ -844,7 +844,7 @@ async def test_ferramentas_pelo_servidor_mcp(home, monkeypatch):
         monkeypatch.setattr(permissoes, "_ler", lambda: [])
         permissoes.limpar_cache()
         r = await pergunta("producao")
-        assert "não tem autorização" in str(r["ferramentas"][0]["resultado"]) and len(ws.appended) == 1
+        assert "is not authorised" in str(r["ferramentas"][0]["resultado"]) and len(ws.appended) == 1
     finally:
         permissoes.limpar_cache()
         server.should_exit = True

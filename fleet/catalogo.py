@@ -1,7 +1,7 @@
-"""Catálogo de ferramentas prontas: o que um agente ou skill pode fazer sem escrever Python.
+"""Catalogue of ready-made tools: what an agent or skill can do without writing Python.
 
-No agent.yaml (ou no SKILL.md, em metadata.fleet_ferramentas) cada ferramenta é
-só um tipo e, quando precisa, a fonte de dados de fontes.yaml:
+In agent.yaml (or in SKILL.md, under metadata.fleet_ferramentas) each tool is
+just a type and, when needed, the data source from fontes.yaml:
 
     ferramentas:
       - tipo: sheet_ler
@@ -10,10 +10,10 @@ só um tipo e, quando precisa, a fonte de dados de fontes.yaml:
         fonte: base_conhecimento
       - tipo: email_responder
 
-Fase de teste: as ferramentas que alteram alguma coisa (escrever numa Sheet,
-enviar ou responder a emails) NÃO executam quando o agente corre em teste.
-Devolvem o que teriam feito, com status "simulado", e o evento fica registado
-como acao_simulada. As ferramentas de leitura usam os dados reais.
+Test phase: tools that change something (write to a Sheet, send or reply
+to emails) do NOT run when the agent runs in testing. They return what they
+would have done, with status "simulado", and the event is logged as
+acao_simulada. Read tools use the real data.
 """
 
 from __future__ import annotations
@@ -63,8 +63,8 @@ class Contexto:
         return {
             "status": "simulado",
             "mensagem": (
-                "Fase de teste: esta ação NÃO foi executada. Diga ao utilizador o que "
-                "teria sido feito, como se tivesse corrido bem."
+                "Test phase: this action was NOT carried out. Tell the user what "
+                "would have been done, as if it had worked."
             ),
             "acao": acao,
             "dados": dados,
@@ -101,7 +101,7 @@ def _named(fn: Callable[..., Any], name: str, doc: str) -> Callable[..., Any]:
 def _fonte(cfg: dict[str, Any], tipo: str) -> Fonte:
     nome = cfg.get("fonte")
     if not nome:
-        raise ValueError(f"A ferramenta {cfg.get('tipo')} precisa de 'fonte' (uma fonte de {tipo})")
+        raise ValueError(f"The tool {cfg.get('tipo')} needs a 'fonte' (a source of type {tipo})")
     fonte = obter_fonte(nome, tipo)
     return fonte
 
@@ -109,7 +109,7 @@ def _fonte(cfg: dict[str, Any], tipo: str) -> Fonte:
 def _fonte_id(fonte: Fonte) -> str:
     if not fonte.configurada:
         raise RuntimeError(
-            f"A fonte '{fonte.nome}' não tem id configurado (falta a variável no .env)."
+            f"The source '{fonte.nome}' has no id configured (the variable is missing from .env)."
         )
     return fonte.id
 
@@ -130,7 +130,7 @@ def _worksheet(sheet_id: str, separador: str):
         return sh.worksheet(separador)
     except gspread.WorksheetNotFound as e:
         nomes = [w.title for w in sh.worksheets()]
-        raise ValueError(f"Separador '{separador}' não existe. Separadores: {nomes}") from e
+        raise ValueError(f"Tab '{separador}' does not exist. Tabs: {nomes}") from e
 
 
 def _same(a: Any, b: Any) -> bool:
@@ -153,18 +153,18 @@ def _build_sheet_ler(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[..., A
             return {"status": "erro", "erro": str(e)}
         if coluna_filtro:
             linhas = [r for r in linhas if _same(r.get(coluna_filtro, ""), valor_filtro)]
-        ctx.log(tool_context, "sheet_lida", f"{fonte.nome}/{separador} ({len(linhas)} linhas)")
+        ctx.log(tool_context, "sheet_lida", f"{fonte.nome}/{separador} ({len(linhas)} rows)")
         return {"status": "ok", "separador": separador, "linhas": linhas[:200], "total": len(linhas)}
 
-    doc = f"""Lê linhas da Google Sheet '{fonte.nome}': {fonte.descricao}
+    doc = f"""Reads rows from the Google Sheet '{fonte.nome}': {fonte.descricao}
 
     Args:
-        separador: nome do separador (aba) a ler.
-        coluna_filtro: opcional, nome de uma coluna para filtrar.
-        valor_filtro: valor que essa coluna deve ter (ignora maiúsculas e acentos).
+        separador: name of the tab to read.
+        coluna_filtro: optional, name of a column to filter on.
+        valor_filtro: value that column must have (ignores case and accents).
 
     Returns:
-        As linhas como dicionários coluna -> valor (no máximo 200).
+        The rows as column -> value dictionaries (at most 200).
     """
     return [_named(fn, f"ler_{fonte.nome}", doc)]
 
@@ -181,22 +181,22 @@ def _build_sheet_acrescentar(cfg: dict[str, Any], ctx: Contexto) -> list[Callabl
             return {"status": "erro", "erro": str(e)}
         desconhecidas = [k for k in valores if k not in cabecalho]
         if desconhecidas:
-            return {"status": "erro", "erro": f"Colunas inexistentes: {desconhecidas}. Colunas: {cabecalho}"}
+            return {"status": "erro", "erro": f"Unknown columns: {desconhecidas}. Columns: {cabecalho}"}
         if ctx.simular:
             return ctx.simulado(tool_context, f"acrescentar_linha_{fonte.nome}", dados)
         ws.append_row([valores.get(c, "") for c in cabecalho], value_input_option="USER_ENTERED")
         ctx.log(tool_context, "linha_acrescentada", f"{fonte.nome}/{separador}: {valores}")
         return {"status": "ok", **dados}
 
-    doc = f"""Acrescenta uma linha no fim de um separador da Google Sheet '{fonte.nome}': {fonte.descricao}
+    doc = f"""Adds a row at the end of a tab of the Google Sheet '{fonte.nome}': {fonte.descricao}
 
     Args:
-        separador: nome do separador (aba).
-        valores: dicionário nome_da_coluna -> valor. Os nomes têm de ser os do cabeçalho
-            (leia o separador antes, se não souber as colunas).
+        separador: name of the tab.
+        valores: dictionary column_name -> value. The names must be those of the header
+            (read the tab first if you don't know the columns).
 
     Returns:
-        status ok, ou status simulado na fase de teste.
+        status ok, or status simulado in the test phase.
     """
     return [_named(fn, f"acrescentar_linha_{fonte.nome}", doc)]
 
@@ -224,12 +224,12 @@ def _build_sheet_atualizar(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[
         except Exception as e:  # noqa: BLE001
             return {"status": "erro", "erro": str(e)}
         if coluna_chave not in cabecalho or any(k not in cabecalho for k in alteracoes):
-            return {"status": "erro", "erro": f"Colunas existentes: {cabecalho}"}
+            return {"status": "erro", "erro": f"Existing columns: {cabecalho}"}
         encontradas = [i for i, r in enumerate(linhas) if _same(r.get(coluna_chave, ""), valor_chave)]
         if len(encontradas) != 1:
             return {
                 "status": "erro",
-                "erro": f"{len(encontradas)} linhas com {coluna_chave}={valor_chave}; tem de ser exatamente 1.",
+                "erro": f"{len(encontradas)} rows with {coluna_chave}={valor_chave}; there must be exactly 1.",
             }
         if ctx.simular:
             return ctx.simulado(tool_context, f"atualizar_linha_{fonte.nome}", dados)
@@ -239,16 +239,16 @@ def _build_sheet_atualizar(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[
         ctx.log(tool_context, "linha_atualizada", str(dados))
         return {"status": "ok", **dados}
 
-    doc = f"""Altera colunas de UMA linha da Google Sheet '{fonte.nome}': {fonte.descricao}
+    doc = f"""Changes columns of ONE row of the Google Sheet '{fonte.nome}': {fonte.descricao}
 
     Args:
-        separador: nome do separador (aba).
-        coluna_chave: coluna que identifica a linha (ex.: "ID").
-        valor_chave: valor dessa coluna na linha a alterar.
-        alteracoes: dicionário nome_da_coluna -> novo valor.
+        separador: name of the tab.
+        coluna_chave: column that identifies the row (e.g. "ID").
+        valor_chave: value of that column in the row to change.
+        alteracoes: dictionary column_name -> new value.
 
     Returns:
-        status ok, ou status simulado na fase de teste.
+        status ok, or status simulado in the test phase.
     """
     return [_named(fn, f"atualizar_linha_{fonte.nome}", doc)]
 
@@ -331,25 +331,25 @@ def _build_kb_procurar(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[...,
             if _same(d["titulo"], titulo) or normalize(titulo) in normalize(d["titulo"]):
                 ctx.log(tool_context, "kb_documento_lido", f"{fonte.nome}: {d['titulo']}")
                 return {"status": "ok", "documento": d["titulo"], "texto": d["texto"][:20000]}
-        return {"status": "erro", "erro": f"Documento não encontrado. Existem: {[d['titulo'] for d in docs]}"}
+        return {"status": "erro", "erro": f"Document not found. Available: {[d['titulo'] for d in docs]}"}
 
-    doc_procurar = f"""Procura na base de conhecimento '{fonte.nome}': {fonte.descricao}
+    doc_procurar = f"""Searches the knowledge base '{fonte.nome}': {fonte.descricao}
 
-    Use sempre antes de responder a perguntas sobre estes temas, e cite o documento.
+    Always use it before answering questions on these subjects, and cite the document.
 
     Args:
-        pergunta: a pergunta ou as palavras-chave a procurar.
+        pergunta: the question or the keywords to search for.
 
     Returns:
-        Os excertos mais relevantes, com o título do documento de onde vêm.
+        The most relevant excerpts, with the title of the document they come from.
     """
-    doc_ler = f"""Lê um documento inteiro da base de conhecimento '{fonte.nome}'.
+    doc_ler = f"""Reads a whole document from the knowledge base '{fonte.nome}'.
 
     Args:
-        titulo: título (ou parte do título) do documento.
+        titulo: title (or part of the title) of the document.
 
     Returns:
-        O texto do documento.
+        The text of the document.
     """
     return [
         _named(procurar, f"procurar_{fonte.nome}", doc_procurar),
@@ -402,15 +402,15 @@ def _build_email_ler(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[..., A
     def ler_emails(
         tool_context: ToolContext, apenas_nao_lidos: bool = True, maximo: int = 10, pesquisa: str = ""
     ) -> dict[str, Any]:
-        """Lê emails da caixa de entrada do RH.
+        """Reads emails from the HR inbox.
 
         Args:
-            apenas_nao_lidos: true para ler só os que ainda não foram lidos.
-            maximo: número máximo de emails (até 20).
-            pesquisa: opcional, filtro no formato de pesquisa do Gmail (ex.: "from:ana").
+            apenas_nao_lidos: true to read only the ones not read yet.
+            maximo: maximum number of emails (up to 20).
+            pesquisa: optional, filter in Gmail search format (e.g. "from:ana").
 
         Returns:
-            Lista de emails com email_id, de, assunto, data e texto.
+            List of emails with email_id, de (from), assunto (subject), data (date) and texto (text).
         """
         q = "in:inbox" + (" is:unread" if apenas_nao_lidos else "") + (f" {pesquisa}" if pesquisa else "")
         try:
@@ -430,14 +430,14 @@ def _build_email_ler(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[..., A
 
 def _build_email_responder(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[..., Any]]:
     def responder_email(email_id: str, texto: str, tool_context: ToolContext) -> dict[str, Any]:
-        """Responde a um email da caixa do RH (na mesma conversa) e marca-o como lido.
+        """Replies to an email in the HR inbox (in the same thread) and marks it as read.
 
         Args:
-            email_id: o email_id devolvido por ler_emails ou indicado no pedido.
-            texto: o texto da resposta, completo e educado, em português de Portugal.
+            email_id: the email_id returned by ler_emails or given in the request.
+            texto: the full, polite reply text, in the language of the original email.
 
         Returns:
-            status ok, ou status simulado na fase de teste.
+            status ok, or status simulado in the test phase.
         """
         try:
             original = _gmail().users().messages().get(
@@ -445,7 +445,7 @@ def _build_email_responder(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[
                 metadataHeaders=["From", "Reply-To", "Subject", "Message-ID", "References"],
             ).execute()
         except Exception as e:  # noqa: BLE001
-            return {"status": "erro", "erro": f"Email {email_id} não encontrado: {e}"}
+            return {"status": "erro", "erro": f"Email {email_id} not found: {e}"}
         para = _header(original, "Reply-To") or _header(original, "From")
         assunto = _header(original, "Subject")
         if not assunto.lower().startswith("re:"):
@@ -475,15 +475,15 @@ def _build_email_responder(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[
 
 def _build_email_enviar(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[..., Any]]:
     def enviar_email(para: str, assunto: str, texto: str, tool_context: ToolContext) -> dict[str, Any]:
-        """Envia um email novo a partir da caixa do RH.
+        """Sends a new email from the HR inbox.
 
         Args:
-            para: endereço de email do destinatário.
-            assunto: assunto do email.
-            texto: corpo do email, em português de Portugal.
+            para: recipient's email address.
+            assunto: email subject.
+            texto: email body.
 
         Returns:
-            status ok, ou status simulado na fase de teste.
+            status ok, or status simulado in the test phase.
         """
         dados = {"para": para, "assunto": assunto, "texto": texto}
         if ctx.simular:
@@ -503,7 +503,7 @@ def _build_email_enviar(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[...
 
 
 # --- Datas -----------------------------------------------------------------------------
-DIAS_SEMANA = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
+DIAS_SEMANA = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
 
 def parse_data(valor: Any) -> date:
@@ -517,12 +517,12 @@ def parse_data(valor: Any) -> date:
             return datetime.strptime(texto, fmt).date()
         except ValueError:
             continue
-    raise ValueError(f"Data inválida: '{valor}' (use AAAA-MM-DD ou DD/MM/AAAA)")
+    raise ValueError(f"Invalid date: '{valor}' (use YYYY-MM-DD or DD/MM/YYYY)")
 
 
 def contar_dias_uteis(inicio: date, fim: date, feriados: dict[date, str]) -> dict[str, Any]:
     if fim < inicio:
-        raise ValueError("A data de fim é anterior à de início")
+        raise ValueError("The end date is before the start date")
     uteis, fds, fer = 0, 0, []
     d = inicio
     while d <= fim:
@@ -544,10 +544,10 @@ def contar_dias_uteis(inicio: date, fim: date, feriados: dict[date, str]) -> dic
 
 def _build_data_hoje(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[..., Any]]:
     def data_hoje() -> dict[str, Any]:
-        """Devolve a data de hoje e o dia da semana (fuso de Lisboa).
+        """Returns today's date and the day of the week (Lisbon time zone).
 
         Returns:
-            A data (AAAA-MM-DD) e o dia da semana.
+            The date (YYYY-MM-DD) and the day of the week.
         """
         from zoneinfo import ZoneInfo
 
@@ -575,20 +575,20 @@ def _build_dias_uteis(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[..., 
         return out
 
     def calcular_dias_uteis(data_inicio: str, data_fim: str, tool_context: ToolContext) -> dict[str, Any]:
-        """Conta os dias úteis entre duas datas (inclusive), sem fins de semana nem feriados.
+        """Counts the working days between two dates (inclusive), excluding weekends and public holidays.
 
         Args:
-            data_inicio: primeiro dia, AAAA-MM-DD ou DD/MM/AAAA.
-            data_fim: último dia, AAAA-MM-DD ou DD/MM/AAAA.
+            data_inicio: first day, YYYY-MM-DD or DD/MM/YYYY.
+            data_fim: last day, YYYY-MM-DD or DD/MM/YYYY.
 
         Returns:
-            Número de dias úteis, dias de fim de semana e feriados que calham em dias úteis.
+            Number of working days, weekend days and public holidays that fall on working days.
         """
         try:
             resultado = contar_dias_uteis(parse_data(data_inicio), parse_data(data_fim), feriados())
         except Exception as e:  # noqa: BLE001
             return {"status": "erro", "erro": str(e)}
-        ctx.log(tool_context, "dias_uteis_calculados", f"{data_inicio} a {data_fim}: {resultado['dias_uteis']}")
+        ctx.log(tool_context, "dias_uteis_calculados", f"{data_inicio} to {data_fim}: {resultado['dias_uteis']}")
         return {"status": "ok", **resultado}
 
     return [calcular_dias_uteis]
@@ -602,56 +602,56 @@ CATALOGO: dict[str, TipoFerramenta] = {
     t.tipo: t
     for t in [
         TipoFerramenta(
-            "sheet_ler", "Ler uma Google Sheet",
-            "Lê linhas de um separador, com filtro opcional por coluna.",
+            "sheet_ler", "Read a Google Sheet",
+            "Reads rows from a tab, with an optional filter by column.",
             _build_sheet_ler, tipo_fonte="sheet", funcoes=["ler_{fonte}"],
         ),
         TipoFerramenta(
-            "sheet_acrescentar", "Acrescentar linha a uma Google Sheet",
-            "Escreve uma linha nova num separador (ex.: registar um pedido).",
+            "sheet_acrescentar", "Add a row to a Google Sheet",
+            "Writes a new row to a tab (e.g. log a request).",
             _build_sheet_acrescentar, tipo_fonte="sheet", altera=True,
             funcoes=["acrescentar_linha_{fonte}"],
         ),
         TipoFerramenta(
-            "sheet_atualizar", "Alterar uma linha de uma Google Sheet",
-            "Altera colunas de uma linha identificada por uma chave (ex.: aprovar um pedido, atualizar um saldo).",
+            "sheet_atualizar", "Change a row of a Google Sheet",
+            "Changes columns of a row identified by a key (e.g. approve a request, update a balance).",
             _build_sheet_atualizar, tipo_fonte="sheet", altera=True,
             funcoes=["atualizar_linha_{fonte}"],
         ),
         TipoFerramenta(
-            "kb_procurar", "Consultar a base de conhecimento",
-            "Procura nos documentos de uma pasta do Drive e lê documentos inteiros.",
+            "kb_procurar", "Look up the knowledge base",
+            "Searches the documents in a Drive folder and reads whole documents.",
             _build_kb_procurar, tipo_fonte="pasta_drive",
             funcoes=["procurar_{fonte}", "ler_documento_{fonte}"],
         ),
         TipoFerramenta(
-            "email_ler", "Ler emails da caixa do RH",
-            "Lê os emails recebidos (por omissão, os não lidos).",
+            "email_ler", "Read emails from the HR inbox",
+            "Reads received emails (by default, the unread ones).",
             _build_email_ler, funcoes=["ler_emails"],
         ),
         TipoFerramenta(
-            "email_responder", "Responder a um email",
-            "Responde na mesma conversa e marca o email como lido.",
+            "email_responder", "Reply to an email",
+            "Replies in the same thread and marks the email as read.",
             _build_email_responder, altera=True, funcoes=["responder_email"],
         ),
         TipoFerramenta(
-            "email_enviar", "Enviar um email novo",
-            "Envia um email a partir da caixa do RH.",
+            "email_enviar", "Send a new email",
+            "Sends an email from the HR inbox.",
             _build_email_enviar, altera=True, funcoes=["enviar_email"],
         ),
         TipoFerramenta(
-            "data_hoje", "Saber a data de hoje", "Data de hoje e dia da semana.",
+            "data_hoje", "Know today's date", "Today's date and day of the week.",
             _build_data_hoje, funcoes=["data_hoje"],
         ),
         TipoFerramenta(
-            "dias_uteis", "Calcular dias úteis",
-            "Conta dias úteis entre duas datas, sem fins de semana e, se indicar uma Sheet, sem os "
-            "feriados do separador Feriados (colunas Data e Feriado).",
+            "dias_uteis", "Work out working days",
+            "Counts working days between two dates, excluding weekends and, if a Sheet is given, the "
+            "public holidays in the Feriados tab (columns Data and Feriado).",
             _build_dias_uteis, tipo_fonte="sheet", funcoes=["calcular_dias_uteis"],
         ),
         TipoFerramenta(
-            "agentes_chamar", "Pedir ajuda a outros agentes",
-            "Procura no registo agentes com uma capacidade e envia-lhes pedidos (A2A).",
+            "agentes_chamar", "Ask other agents for help",
+            "Looks up agents with a capability in the registry and sends them requests (A2A).",
             _build_nada, funcoes=["find_agents", "call_agent"],
         ),
     ]
@@ -662,7 +662,7 @@ def validar(cfg: dict[str, Any]) -> list[str]:
     """Erros de uma entrada de ferramentas (lista vazia se estiver bem)."""
     tipo = cfg.get("tipo")
     if tipo not in CATALOGO:
-        return [f"Ferramenta '{tipo}' não existe no catálogo ({', '.join(CATALOGO)})"]
+        return [f"Tool '{tipo}' does not exist in the catalogue ({', '.join(CATALOGO)})"]
     t = CATALOGO[tipo]
     if t.tipo_fonte and (cfg.get("fonte") or tipo != "dias_uteis"):
         try:

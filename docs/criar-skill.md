@@ -1,80 +1,79 @@
-# Como criar uma skill
+# How to create a skill
 
-Uma skill é uma capacidade reutilizável (instruções + ferramentas) que qualquer
-agente pode incluir. Não tem endereço próprio: corre dentro do agente que a usa.
-Segue a norma aberta Agent Skills (`SKILL.md`), que o Google ADK suporta de raiz.
+A skill is a reusable capability (instructions + tools) that any agent can include. It
+has no address of its own: it runs inside the agent that uses it. It follows the open
+Agent Skills standard (`SKILL.md`), which Google ADK supports out of the box.
 
 ```
-skills/<nome>/
-  SKILL.md     descrição + instruções
-  tools.py     ferramentas Python (opcional)
-  references/  documentos de apoio que o modelo pode ler (opcional)
+skills/<name>/
+  SKILL.md     description + instructions
+  tools.py     Python tools (optional)
+  references/  supporting documents the model can read (optional)
 ```
 
-## 1. Criar a pasta a partir do template
+## 1. Create the folder from the template
 
 ```bash
 python -m fleet.new skill converter-moeda
 ```
 
-Cria `skills/converter-moeda/`. O nome é em minúsculas com hífens e tem de ser
-igual ao nome da pasta.
+Creates `skills/converter-moeda/`. The name is lowercase with hyphens and must match the
+folder name.
 
-## 2. Editar `SKILL.md`
+## 2. Edit `SKILL.md`
 
-O topo do ficheiro (entre `---`) é a ficha da skill:
+The top of the file (between `---`) is the skill's card:
 
 ```yaml
 ---
 name: converter-moeda
-description: Converte valores entre euros e outras moedas. Usar quando o pedido envolver câmbios.
+description: Converts amounts between euros and other currencies. Use when the request involves exchange rates.
 metadata:
-  adk_additional_tools:      # funções de tools.py que a skill disponibiliza
+  adk_additional_tools:      # functions in tools.py the skill makes available
     - converter_moeda
-  tags: [câmbio, moeda]      # vão para o Agent Card de quem a incluir
+  tags: [exchange rate, currency]   # go into the Agent Card of whoever includes it
   examples:
-    - Quanto são 100 dólares em euros?
+    - How much is 100 dollars in euros?
 ---
 ```
 
-- **description** é o que o modelo lê para decidir se carrega a skill: diga o que
-  faz e quando usar.
-- **tags** e **examples** entram no Agent Card dos agentes que incluem a skill, e o
-  registo A2A usa-os nas pesquisas. Uma skill nova torna, assim, o agente
-  encontrável por essas capacidades.
+- **description** is what the model reads to decide whether to load the skill: say what
+  it does and when to use it.
+- **tags** and **examples** go into the Agent Card of the agents that include the skill,
+  and the A2A registry uses them in searches. A new skill therefore makes the agent
+  findable by those capabilities.
 
-Abaixo da ficha ficam as instruções, em Markdown: os passos que o modelo deve seguir
-quando usa a skill.
+Below the card come the instructions, in Markdown: the steps the model should follow when
+it uses the skill.
 
-## 3. Escrever as ferramentas (`tools.py`)
+## 3. Write the tools (`tools.py`)
 
-Funções Python com type hints e docstring, uma por cada nome em
-`adk_additional_tools`. Os nomes têm de ser únicos dentro de um agente (prefira
-`converter_moeda` a `converter`). Para registar um passo do processo, use
-`log_event(tool_context, "evento", "detalhe")`, como nos agentes.
+Python functions with type hints and a docstring, one for each name in
+`adk_additional_tools`. Names must be unique within an agent (prefer `converter_moeda`
+to `converter`). To log a process step, use `log_event(tool_context, "event", "detail")`,
+as in agents.
 
-## 4. Incluir a skill num agente
+## 4. Include the skill in an agent
 
-No `agent.yaml` do agente:
+In the agent's `agent.yaml`:
 
 ```yaml
 skills:
   - converter-moeda
 ```
 
-O agente procura a skill primeiro em `agents/<agente>/skills/` e depois em
-`skills/` na raiz do repositório (e em `FLEET_SKILLS_PATH`, se definido). Uma skill
-só usada por um agente pode viver dentro da pasta dele; uma skill partilhada vai
-para `skills/`.
+The agent looks for the skill first in `agents/<agent>/skills/` and then in `skills/` at
+the repository root (and in `FLEET_SKILLS_PATH`, if set). A skill used by only one agent
+can live inside its folder; a shared skill goes in `skills/`.
 
-## Como o agente usa a skill
+## How the agent uses the skill
 
-O ADK mostra ao modelo só o nome e a descrição de cada skill. Quando um pedido
-precisa dela, o modelo chama `load_skill`, recebe as instruções do `SKILL.md`, e
-só então as ferramentas da skill passam a estar disponíveis. Assim, um agente pode
-incluir muitas skills sem encher o contexto do modelo.
+ADK only shows the model each skill's name and description. When a request needs it, the
+model calls `load_skill`, gets the instructions from `SKILL.md`, and only then do the
+skill's tools become available. That way an agent can include many skills without filling
+up the model's context.
 
-## Testar
+## Testing
 
-`pytest` na raiz corre os testes da plataforma; `tests/test_skills.py` mostra como
-testar uma skill com um modelo falso, sem gastar chamadas ao modelo real.
+`pytest` at the root runs the platform tests; `tests/test_skills.py` shows how to test a
+skill with a fake model, without spending calls on the real model.

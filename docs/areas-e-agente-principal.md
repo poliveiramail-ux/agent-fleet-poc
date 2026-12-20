@@ -1,115 +1,114 @@
-# Áreas e agente principal
+# Areas and main agent
 
-Documento de arquitetura completo: "Arquitetura: agentes por área" (Claude Doc do projeto).
-Este guia resume o que já está implementado.
+Full architecture document: "Architecture: agents per area" (the project's Claude Doc).
+This guide summarises what is already implemented.
 
-## Regras
+## Rules
 
-- **Cada área tem um agente principal.** As áreas são as da Sheet de aprovadores
-  (separador `Areas`). O principal chama-se `principal_<área>` (ex.:
-  `principal_ferias_e_ausencias`), é o ponto de entrada da área e o único agente dela
-  que se encontra de fora. Encaminha e orquestra; não resolve casos.
-- **É criado sozinho.** Quando o criador grava o primeiro agente de uma área, a
-  plataforma cria o principal a partir do modelo em `fleet/areas.py`, com as perguntas
-  de teste desse agente (o principal tem de as encaminhar). Agentes antigos que já têm
-  área ganham o principal na sincronização seguinte do portal.
-- **Testados e aprovados juntos.** O principal não pode ser aprovado sozinho. Aprovar o
-  primeiro especialista aprova os dois, e para isso as perguntas de teste dos dois têm de
-  estar certas. Depois de o principal estar em produção, cada especialista novo é
-  aprovado sozinho.
-- **Visibilidade.** No cartão A2A (e no Agent Registry), o principal leva a etiqueta
-  `fleet-principal` e as capacidades de todos os especialistas da área; cada
-  especialista leva `fleet-interno`. As ferramentas `find_agents` e `call_agent` só
-  mostram e deixam chamar especialistas da mesma área; de outras áreas, só principais.
-  Agentes sem área continuam visíveis para todos.
-- **Área que não existe = rascunho.** Se a área não está na Sheet de aprovadores (ou não
-  tem aprovador), o agente é gravado em **rascunho**: corre na sandbox para ser
-  experimentado, mas não pode ser aprovado. Fica um pendente `area_em_falta` no
-  separador `Pendentes` da Sheet de aprovadores (ou em `pendentes.csv`, se a Sheet não
-  estiver acessível), que os administradores da plataforma veem. Não há aprovador por
-  omissão. Quando um administrador acrescenta a área, o agente volta a teste e ganha o
-  principal na sincronização seguinte.
+- **Each area has a main agent.** The areas are those in the approvers Sheet
+  (tab `Areas`). The main agent is called `principal_<area>` (e.g.
+  `principal_ferias_e_ausencias`); it is the area's entry point and the only agent of the
+  area that can be found from outside. It routes and orchestrates; it doesn't solve cases.
+- **It is created automatically.** When the creator saves an area's first agent, the
+  platform creates the main agent from the template in `fleet/areas.py`, with that agent's
+  test questions (the main agent has to route them). Older agents that already have an
+  area get their main agent at the portal's next sync.
+- **Tested and approved together.** The main agent can't be approved on its own. Approving
+  the first specialist approves both, and for that the test questions of both must be
+  right. Once the main agent is in production, each new specialist is approved on its own.
+- **Visibility.** In the A2A card (and in Agent Registry), the main agent carries the
+  `fleet-principal` label and the capabilities of all the area's specialists; each
+  specialist carries `fleet-interno`. The `find_agents` and `call_agent` tools only show
+  and allow calls to specialists of the same area; from other areas, only main agents.
+  Agents with no area stay visible to everyone.
+- **Area that doesn't exist = draft.** If the area is not in the approvers Sheet (or has
+  no approver), the agent is saved as a **draft**: it runs in the sandbox so it can be
+  tried out, but it can't be approved. A pending item `area_em_falta` is left in the
+  `Pendentes` tab of the approvers Sheet (or in `pendentes.csv`, if the Sheet can't be
+  reached), which the platform administrators see. There is no default approver. When an
+  administrator adds the area, the agent goes back to testing and gets its main agent at
+  the next sync.
 
-## Pedidos entre áreas
+## Cross-area requests
 
-- Quem recebe um pedido que toca várias áreas **orquestra**: divide-o, passa cada parte
-  ao principal da área dona da ação ou dos dados (não à área de quem pede), espera e
-  junta as respostas, dizendo que área deu cada parte. O número do processo segue em
-  cada chamada A2A, por isso a Monitorização mostra o percurso inteiro.
-- Se não tem a certeza de que área é dona, pergunta a quem pediu; se não der (ex.: veio
-  por email), usa `enviar_para_triagem`: fica um pendente `triagem` para uma pessoa.
-- Se nenhuma área trata do pedido, usa `registar_sem_dono`: fica um pendente `sem_dono`
-  com a área que o recebeu, para o aprovador dessa área decidir. Nunca se cria um agente
-  sozinho por causa disso.
-- Na fase de teste estas duas ferramentas são simuladas (não escrevem nos pendentes).
-- **Perguntas de teste entre áreas.** Quando já há outras áreas com principal em
-  produção, o criador só grava um agente novo com pelo menos uma pergunta de teste que
-  misture a área dele com outra (`entre_areas: true`). O principal herda-a e tem de a
-  dividir e juntar.
+- Whoever receives a request that touches several areas **orchestrates**: splits it, passes
+  each part to the main agent of the area that owns the action or the data (not the
+  requester's area), waits and combines the answers, saying which area gave each part. The
+  process number follows every A2A call, so Monitoring shows the whole path.
+- If it isn't sure which area is the owner, it asks the requester; if it can't (e.g. it
+  came by email), it uses `enviar_para_triagem`: a `triagem` pending item is left for a person.
+- If no area handles the request, it uses `registar_sem_dono`: a `sem_dono` pending item
+  is left with the area that received it, for that area's approver to decide. An agent is
+  never created automatically because of it.
+- In the test phase these two tools are simulated (they don't write to the pending list).
+- **Cross-area test questions.** When other areas already have a main agent in production,
+  the creator only saves a new agent with at least one test question that mixes its area
+  with another (`entre_areas: true`). The main agent inherits it and has to split and
+  combine it.
 
-## Recursos partilhados: um dono por recurso
+## Shared resources: one owner per resource
 
-- Cada fonte de dados (Sheet, pasta do Drive, caixa de email) tem **um agente dono**:
-  o `dono` em `fontes.yaml`, se estiver lá; senão, o primeiro agente que a usou (os de
-  produção primeiro). Um agente novo que precise de uma fonte sem dono fica dono dela.
-- Um agente novo que precise de uma fonte com dono **não lhe mexe**: o criador recusa
-  gravar e explica que deve pedir ao dono (`agentes_chamar` + `depende_de`). Se só
-  precisa do conhecimento, ensina-se-lhe uma skill do dono.
-- Uma caixa de email com dono já tem quem a vigie: não se põe outro gatilho
-  `email_novo`. O dono de uma porta de entrada encaminha o que não é seu para o
-  principal da área certa.
-- O criador mostra os donos com `ver_donos_de_recursos`.
+- Each data source (Sheet, Drive folder, email inbox) has **one owning agent**: the
+  `dono` in `fontes.yaml`, if it is there; otherwise, the first agent that used it
+  (production ones first). A new agent that needs a source with no owner becomes its owner.
+- A new agent that needs a source with an owner **doesn't touch it**: the creator refuses
+  to save and explains that it should ask the owner (`agentes_chamar` + `depende_de`). If
+  only the knowledge is needed, it is taught a skill of the owner.
+- An email inbox with an owner already has someone watching it: no other `email_novo`
+  trigger is added. The owner of an entry point routes what isn't its own to the main
+  agent of the right area.
+- The creator shows the owners with `ver_donos_de_recursos`.
 
-## Dependências e ligações observadas
+## Dependencies and observed links
 
-- Na criação ficam registados os agentes de que o novo depende (`depende_de` no
-  `agent.yaml`). Chama-os pelo nome; `find_agents` fica para casos novos. De outra
-  área, só se pode depender do principal dela.
-- Nas Relações, uma chamada observada nos testes que não estava declarada (o agente
-  encontrou o outro por pesquisa) aparece em **Ligações por aprovar**. O aprovador da
-  área do agente chamado aprova-a ali. Chamadas a um principal, e de um principal aos
-  especialistas da sua área, não precisam de aprovação.
+- At creation, the agents the new one depends on are recorded (`depende_de` in
+  `agent.yaml`). It calls them by name; `find_agents` is for new cases. From another
+  area, it can only depend on that area's main agent.
+- In Relations, a call seen in tests that was not declared (the agent found the other one
+  by searching) shows up under **Links awaiting approval**. The approver of the called
+  agent's area approves it there. Calls to a main agent, and from a main agent to the
+  specialists of its area, need no approval.
 
-## Ferramentas: servidor MCP e permissões por área
+## Tools: MCP server and per-area permissions
 
-- As ferramentas do catálogo (Sheets, Drive, Gmail, dias úteis...) são servidas pelo
-  servidor MCP **fleet-workspace** (`fleet mcp`, contentor `mcp`, porta 8300), que se
-  regista no Agent Registry como servidor MCP com a lista de ferramentas. Os agentes
-  usam-no pelo `McpToolset` do ADK quando `FLEET_MCP_URL` está definido (no
-  docker-compose está); sem ele, as mesmas ferramentas correm no processo do agente.
-- Só a equipa técnica acrescenta ferramentas ao catálogo. Se o criador precisa de uma que
-  não existe, grava o agente em **rascunho** com a ferramenta em `ferramentas_pedidas` e
-  fica um pendente `ferramenta_em_falta` para a equipa técnica.
-- **Permissões por área**: separador `Ferramentas` da Sheet de aprovadores
-  (`area | ferramenta | fonte | confirmado_por`). Uma ferramenta sem linha confirmada
-  para a área deixa o agente em rascunho (pendente `permissao_em_falta` para o
-  aprovador da área) e o servidor MCP recusa a chamada. Quando o aprovador confirma, o
-  rascunho sai sozinho. Sem o separador, o protótipo não restringe; crie-o com
-  `python scripts/preparar_aprovadores.py --ferramentas` (já com as ferramentas que os
-  agentes existentes usam).
-- Dados de outra área obtêm-se pedindo ao agente dono (principal dessa área), não
-  partilhando a ferramenta.
-- O servidor sabe quem chama por cabeçalhos HTTP (agente, área, fase, processo); na fase
-  de teste simula as escritas, como antes.
+- The catalogue tools (Sheets, Drive, Gmail, working days...) are served by the
+  **fleet-workspace** MCP server (`fleet mcp`, `mcp` container, port 8300), which registers
+  in Agent Registry as an MCP server with its list of tools. Agents use it through ADK's
+  `McpToolset` when `FLEET_MCP_URL` is set (it is in docker-compose); without it, the same
+  tools run in the agent's process.
+- Only the technical team adds tools to the catalogue. If the creator needs one that
+  doesn't exist, it saves the agent as a **draft** with the tool in `ferramentas_pedidas`
+  and a `ferramenta_em_falta` pending item is left for the technical team.
+- **Per-area permissions**: the `Ferramentas` tab of the approvers Sheet
+  (`area | ferramenta | fonte | confirmado_por`). A tool with no confirmed row for the area
+  leaves the agent as a draft (pending item `permissao_em_falta` for the area approver) and
+  the MCP server refuses the call. When the approver confirms, the draft clears on its own.
+  Without the tab, the prototype doesn't restrict anything; create it with
+  `python scripts/preparar_aprovadores.py --ferramentas` (already filled with the tools
+  the existing agents use).
+- Another area's data is obtained by asking the owning agent (that area's main agent), not
+  by sharing the tool.
+- The server knows who is calling from HTTP headers (agent, area, stage, process); in the
+  test phase it simulates writes, as before.
 
-## Onde está no código
+## Where it is in the code
 
-| Ficheiro | O quê |
+| File | What |
 |---|---|
-| `fleet/areas.py` | modelo do principal, criação, `manter()` (rascunhos e principais em falta) |
-| `fleet/ciclo.py` | estado `rascunho`, pendências, aprovação conjunta |
-| `fleet/agent_card.py` | etiquetas `fleet-principal` e `fleet-interno` |
-| `fleet/a2a_tools.py` | `visivel()`: filtro de `find_agents` e `call_agent` |
-| `fleet/builder.py` | ferramentas do principal: `especialistas_da_area`, `registar_sem_dono`, `enviar_para_triagem` |
-| `fleet/recursos.py` | dono de cada fonte e verificação na criação |
-| `fleet/relacoes_mapa.py` | `depende_de`, ligações por aprovar e aprovadas |
-| `fleet/mcp_workspace.py` | servidor MCP fleet-workspace e registo no Agent Registry |
-| `fleet/permissoes.py` | separador `Ferramentas`: permissões por área |
-| `fleet/pendentes.py` | separador `Pendentes` da Sheet de aprovadores (`area_em_falta`, `sem_dono`, `triagem`) |
+| `fleet/areas.py` | main agent template, creation, `manter()` (drafts and missing main agents) |
+| `fleet/ciclo.py` | `rascunho` state, pending issues, joint approval |
+| `fleet/agent_card.py` | `fleet-principal` and `fleet-interno` labels |
+| `fleet/a2a_tools.py` | `visivel()`: filter for `find_agents` and `call_agent` |
+| `fleet/builder.py` | main agent tools: `especialistas_da_area`, `registar_sem_dono`, `enviar_para_triagem` |
+| `fleet/recursos.py` | owner of each source and the check at creation |
+| `fleet/relacoes_mapa.py` | `depende_de`, links awaiting approval and approved links |
+| `fleet/mcp_workspace.py` | fleet-workspace MCP server and registration in Agent Registry |
+| `fleet/permissoes.py` | `Ferramentas` tab: per-area permissions |
+| `fleet/pendentes.py` | `Pendentes` tab of the approvers Sheet (`area_em_falta`, `sem_dono`, `triagem`) |
 
-## Limites do protótipo
+## Prototype limits
 
-A visibilidade é garantida pelas nossas ferramentas, não por permissões IAM: quem souber
-o endereço de um especialista consegue chamá-lo diretamente (por exemplo com
-`fleet chamar`, que é uma ferramenta de administração). Do mesmo modo, o servidor MCP
-confia nos cabeçalhos que os agentes enviam: só serve a rede interna da plataforma.
+Visibility is enforced by our tools, not by IAM permissions: anyone who knows a
+specialist's address can call it directly (for example with `fleet chamar`, which is an
+admin tool). Likewise, the MCP server trusts the headers the agents send: it only serves
+the platform's internal network.

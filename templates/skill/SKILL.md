@@ -1,32 +1,32 @@
 ---
-# Nome da skill: igual ao nome da pasta, em minúsculas com hífens.
+# Skill name: same as the folder name, lowercase with hyphens.
 name: skill-exemplo
-# Quando usar esta skill. O modelo lê esta frase para decidir se a carrega,
-# por isso diga o que faz e em que situações.
-description: Converte valores entre euros e outras moedas. Usar quando o pedido envolver câmbios ou valores noutra moeda.
+# When to use this skill. The model reads this sentence to decide whether to load it,
+# so say what it does and in which situations.
+description: Converts amounts between euros and other currencies. Use when the request involves exchange rates or amounts in another currency.
 metadata:
-  # Ferramentas de tools.py que ficam disponíveis quando a skill é carregada.
+  # Tools from tools.py that become available when the skill is loaded.
   adk_additional_tools:
     - converter_moeda
-  # Palavras-chave e exemplos: entram no Agent Card dos agentes que incluem
-  # esta skill, e o registo A2A usa-os para os encontrar.
+  # Keywords and examples: they go into the Agent Card of the agents that include
+  # this skill, and the A2A registry uses them to find them.
   tags:
-    - câmbio
-    - moeda
+    - exchange rate
+    - currency
   examples:
-    - Quanto são 100 dólares em euros?
+    - How much is 100 dollars in euros?
 ---
 
-# Conversão de moeda
+# Currency conversion
 
-Quando o utilizador pedir para converter um valor:
+When the user asks to convert an amount:
 
-1. Identifique o valor, a moeda de origem e a de destino (códigos ISO, ex.: USD, EUR).
-2. Use a ferramenta `converter_moeda`.
-3. Responda com o valor convertido, arredondado a 2 casas decimais, e indique que
-   as taxas são indicativas.
+1. Identify the amount, the source currency and the target currency (ISO codes, e.g. USD, EUR).
+2. Use the `converter_moeda` tool.
+3. Answer with the converted amount, rounded to 2 decimal places, and say that
+   the rates are indicative.
 
-Se a moeda não for suportada, diga quais são as suportadas em vez de inventar uma taxa.
+If the currency is not supported, say which ones are supported instead of making up a rate.
 
-Material de apoio pode ir na pasta `references/` desta skill; o modelo pode
-lê-lo quando precisar (ex.: `references/taxas.md`).
+Supporting material can go in this skill's `references/` folder; the model can
+read it when it needs to (e.g. `references/taxas.md`).

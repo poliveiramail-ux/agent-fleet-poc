@@ -54,7 +54,7 @@ def donos() -> list[dict[str, Any]]:
     out = []
     for nome, f in carregar_fontes().items():
         dono = dono_da_fonte(nome)
-        out.append({**f.resumo(), "dono": dono or "(sem dono: o próximo agente que a usar fica dono)"})
+        out.append({**f.resumo(), "dono": dono or "(no owner: the next agent that uses it becomes the owner)"})
     return out
 
 
@@ -73,13 +73,13 @@ def verificar(nome: str, ferramentas: list[dict[str, Any]], gatilho_email: bool)
         tipo = carregar_fontes().get(fonte)
         if gatilho_email and tipo and tipo.tipo == "gmail":
             erros.append(
-                f"A caixa '{fonte}' já é vigiada pelo agente {dono}, que encaminha o que lá chega. "
-                f"Não ponha outro gatilho: o {dono} passa-lhe os pedidos que forem seus."
+                f"The inbox '{fonte}' is already watched by agent {dono}, which routes what arrives there. "
+                f"Don't add another trigger: {dono} passes on the requests that belong to this agent."
             )
         else:
             erros.append(
-                f"A fonte '{fonte}' é do agente {dono}. Não lhe mexa diretamente: tire as ferramentas "
-                f"dessa fonte, ponha {dono} em depende_de (e a ferramenta agentes_chamar) e peça-lhe o que "
-                f"precisa. Se só precisa do conhecimento (regras, instruções), ensine-lhe uma skill do {dono}."
+                f"The source '{fonte}' belongs to agent {dono}. Don't touch it directly: remove the tools "
+                f"for that source, put {dono} in depende_de (and the agentes_chamar tool) and ask it for what "
+                f"you need. If only the knowledge is needed (rules, instructions), teach it a skill of {dono}."
             )
     return erros, proprios

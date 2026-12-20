@@ -24,7 +24,7 @@ GOOGLE_SCOPES = [
 ]
 SCOPE_SHEETS, SCOPE_DRIVE, SCOPE_GMAIL = GOOGLE_SCOPES
 DEFAULT_TOKEN = Path.home() / ".config" / "agent-fleet" / "google-token.json"
-REAUTH_HINT = "Corra: python -m fleet.google_auth --client-secret client_secret.json"
+REAUTH_HINT = "Run: python -m fleet.google_auth --client-secret client_secret.json"
 
 
 def token_path() -> Path:
@@ -38,13 +38,13 @@ def google_credentials(*needed: str):
 
     path = token_path()
     if not path.is_file():
-        raise RuntimeError(f"Token OAuth em falta ({path}). {REAUTH_HINT}")
+        raise RuntimeError(f"OAuth token missing ({path}). {REAUTH_HINT}")
     # Sem pedir scopes: usa os que foram concedidos, para a renovação não falhar.
     creds = Credentials.from_authorized_user_file(str(path))
     missing = [s for s in needed if s not in (creds.scopes or [])]
     if missing:
         raise RuntimeError(
-            f"O token OAuth não tem permissão para {', '.join(missing)}. {REAUTH_HINT}"
+            f"The OAuth token has no permission for {', '.join(missing)}. {REAUTH_HINT}"
         )
     if not creds.valid:
         if not creds.refresh_token:
@@ -53,8 +53,8 @@ def google_credentials(*needed: str):
             creds.refresh(Request())
         except Exception as e:  # noqa: BLE001
             raise RuntimeError(
-                f"Não foi possível renovar o token OAuth ({e}). Em modo Testing ele "
-                f"expira ao fim de 7 dias. {REAUTH_HINT}"
+                f"Could not renew the OAuth token ({e}). In Testing mode it "
+                f"expires after 7 days. {REAUTH_HINT}"
             ) from e
         path.write_text(creds.to_json(), encoding="utf-8")
     return creds

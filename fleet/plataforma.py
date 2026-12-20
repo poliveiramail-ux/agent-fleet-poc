@@ -92,7 +92,7 @@ def copias_desejadas(erros: dict[tuple[str, str], str]) -> dict[tuple[str, str],
                     "assinatura": "|".join([*versoes, *extra, *_assinatura_da_area(comp, True)]),
                 }
         except Exception as e:  # noqa: BLE001
-            erros[(comp.nome, STAGE_TESTE)] = f"Definição inválida: {e}"
+            erros[(comp.nome, STAGE_TESTE)] = f"Invalid definition: {e}"
     return out
 
 
@@ -228,7 +228,7 @@ class Plataforma:
                 from . import areas
 
                 for m in await asyncio.to_thread(areas.manter):
-                    logger.info("Áreas: %s", m)
+                    logger.info("Areas: %s", m)
             desejado = self.desejado()
             for key in list(self.instancias):
                 if key not in desejado or desejado[key]["assinatura"] != self.instancias[key].assinatura:
@@ -251,7 +251,7 @@ class Plataforma:
                 skills_path=spec["skills_path"], extra_skills=spec["extra"],
             )
         except Exception as e:  # noqa: BLE001
-            logger.exception("Não foi possível criar %s (%s)", nome, stage)
+            logger.exception("Could not create %s (%s)", nome, stage)
             self.erros[key] = str(e)
             return
         finally:
@@ -261,14 +261,14 @@ class Plataforma:
         try:
             server, task = await self._serve(fa.a2a_app(), port)
         except Exception as e:  # noqa: BLE001
-            self.erros[key] = f"Não arrancou na porta {port}: {e}"
+            self.erros[key] = f"Did not start on port {port}: {e}"
             return
         self.erros.pop(key, None)
         runner = Runner(
             app_name=f"{nome}_{stage}", agent=fa.agent, session_service=InMemorySessionService()
         )
         self.instancias[key] = Instancia(nome, stage, spec["assinatura"], fa, port, server, task, runner)
-        logger.info("Agente %s (%s) a correr em %s", nome, stage, fa.config.server.url)
+        logger.info("Agent %s (%s) running at %s", nome, stage, fa.config.server.url)
 
     async def _parar_instancia(self, key: tuple[str, str]) -> None:
         inst = self.instancias.pop(key, None)
@@ -277,7 +277,7 @@ class Plataforma:
         inst.server.should_exit = True
         with contextlib.suppress(Exception):
             await asyncio.wait_for(inst.task, 10)
-        logger.info("Agente %s (%s) parado", inst.nome, inst.stage)
+        logger.info("Agent %s (%s) stopped", inst.nome, inst.stage)
 
     # --- conversar com uma cópia (sandbox do portal, gatilhos) --------------
     async def perguntar(
@@ -285,7 +285,7 @@ class Plataforma:
     ) -> dict[str, Any]:
         inst = self.instancias.get((nome, stage))
         if inst is None:
-            raise LookupError(f"O agente {nome} não está a correr em {stage}")
+            raise LookupError(f"The agent {nome} is not running in {stage}")
         return await conversar(inst.runner, texto, sessao, user_id)
 
 
@@ -330,12 +330,12 @@ async def conversar(runner: Runner, texto: str, sessao: str | None, user_id: str
 async def correr(plataforma: Plataforma) -> None:
     await plataforma.iniciar()
     print(f"\nPortal:  {plataforma.portal_url}")
-    print(f"Registo: {plataforma.registry_url}")
+    print(f"Registry: {plataforma.registry_url}")
     for (nome, stage), inst in sorted(plataforma.instancias.items()):
-        print(f"  {nome} ({stage}) em {inst.url}")
+        print(f"  {nome} ({stage}) at {inst.url}")
     for (nome, stage), erro in plataforma.erros.items():
-        print(f"  ERRO em {nome} ({stage}): {erro}")
-    print("\nCtrl+C para parar.\n")
+        print(f"  ERROR in {nome} ({stage}): {erro}")
+    print("\nCtrl+C to stop.\n")
     try:
         while True:
             await asyncio.sleep(3600)
@@ -350,14 +350,14 @@ def main(argv: list[str] | None = None, modo: str = "tudo") -> None:
 
     from .paths import load_dotenv_file
 
-    parser = argparse.ArgumentParser(description="Arranca o portal e os agentes")
+    parser = argparse.ArgumentParser(description="Starts the portal and the agents")
     parser.add_argument("--host", default=os.environ.get("FLEET_HOST", "localhost"),
-                        help="endereço onde escutar (0.0.0.0 dentro de um contentor)")
+                        help="address to listen on (0.0.0.0 inside a container)")
     parser.add_argument("--host-publico", default=os.environ.get("FLEET_PUBLIC_HOST"),
-                        help="nome pelo qual os outros chegam às cópias de teste (ex.: portal)")
-    parser.add_argument("--registo", type=int, default=8000, help="porta do registo local")
-    parser.add_argument("--portal", type=int, default=8080, help="porta do portal")
-    parser.add_argument("--porta-agentes", type=int, default=8101, help="primeira porta das cópias")
+                        help="name by which others reach the test copies (e.g. portal)")
+    parser.add_argument("--registo", type=int, default=8000, help="local registry port")
+    parser.add_argument("--portal", type=int, default=8080, help="portal port")
+    parser.add_argument("--porta-agentes", type=int, default=8101, help="first port for the copies")
     args = parser.parse_args(argv)
     load_dotenv_file()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")

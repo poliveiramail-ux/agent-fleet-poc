@@ -78,7 +78,7 @@ class AgentConfig(BaseModel):
     def _check_name(cls, v: str) -> str:
         if not AGENT_NAME_PATTERN.match(v):
             raise ValueError(
-                "name deve ter só minúsculas, dígitos e _ (ex.: pedidos_ferias)"
+                "name must have only lowercase letters, digits and _ (e.g. holiday_requests)"
             )
         return v
 

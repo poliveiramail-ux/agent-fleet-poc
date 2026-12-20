@@ -129,7 +129,7 @@ def fleet(tmp_path, monkeypatch):
 
 def test_registry_search_finds_skill_tags(fleet):
     results = httpx.get(
-        f"http://127.0.0.1:{fleet['reg_port']}/agents/search", params={"q": "câmbio"}
+        f"http://127.0.0.1:{fleet['reg_port']}/agents/search", params={"q": "currency"}
     ).json()
     assert [r["card"]["name"] for r in results] == ["agente_b"]
     skills = {s["name"] for s in results[0]["card"]["skills"]}

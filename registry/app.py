@@ -52,7 +52,7 @@ def _key(name: str, stage: str) -> str:
 
 def _check_stage(stage: str) -> str:
     if stage not in STAGES:
-        raise HTTPException(status_code=422, detail=f"stage deve ser um de {STAGES}")
+        raise HTTPException(status_code=422, detail=f"stage must be one of {STAGES}")
     return stage
 
 
@@ -124,10 +124,10 @@ def register(card: dict[str, Any] = Body(...), stage: str = PRODUCAO) -> dict[st
     try:
         parse_agent_card(dict(card))  # valida que é um Agent Card A2A
     except Exception as e:  # noqa: BLE001
-        raise HTTPException(status_code=422, detail=f"Agent Card inválido: {e}") from e
+        raise HTTPException(status_code=422, detail=f"Invalid Agent Card: {e}") from e
     name = card.get("name")
     if not name:
-        raise HTTPException(status_code=422, detail="Agent Card sem name")
+        raise HTTPException(status_code=422, detail="Agent Card without name")
     now = time.time()
     key = _key(name, stage)
     with _lock:
@@ -179,7 +179,7 @@ def get_agent(name: str, stage: str = PRODUCAO) -> dict[str, Any]:
             entry = _agents.get(_key(name, st))
             if entry is not None:
                 return _public(entry)
-    raise HTTPException(status_code=404, detail=f"Agente '{name}' não registado ({stage})")
+    raise HTTPException(status_code=404, detail=f"Agent '{name}' not registered ({stage})")
 
 
 @app.delete("/agents/{name}")

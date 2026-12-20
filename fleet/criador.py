@@ -1,10 +1,10 @@
-"""Agente criador: cria agentes e skills a partir de uma conversa, sem código.
+"""Creator agent: creates agents and skills from a conversation, with no code.
 
-A pessoa descreve o que quer ("um agente que trate de justificações de faltas",
-"ensina o agente de férias a calcular dias úteis"). O criador faz perguntas,
-escolhe ferramentas do catálogo e fontes de dados, mostra um resumo, e só depois
-de a pessoa confirmar grava o agent.yaml ou o SKILL.md. O que é gravado entra
-sempre em TESTE: só passa a produção depois de testado e aprovado no portal.
+The person describes what they want ("an agent that handles absence justifications",
+"teach the holiday agent to work out working days"). The creator asks questions,
+picks tools from the catalogue and data sources, shows a summary, and only after
+the person confirms does it save the agent.yaml or SKILL.md. What is saved always
+starts in TEST: it only goes to production after being tested and approved in the portal.
 """
 
 from __future__ import annotations
@@ -31,114 +31,115 @@ if TYPE_CHECKING:
 DEFAULT_MODEL = "gemini-3.5-flash"
 
 INSTRUCAO = """
-És o Criador de Agentes da plataforma Agent Fleet. Ajudas pessoas SEM conhecimentos
-técnicos a pôr a funcionar o que precisam, só a conversar. Falas português de Portugal,
-com frases simples, sem jargão (não digas YAML, Python, A2A, JSON nem "tool calling").
+You are the Agent Creator of the Agent Fleet platform. You help people WITH NO technical
+knowledge get what they need up and running, just by chatting. You speak English (reply in
+the language the person writes in), in simple sentences, with no jargon (don't say YAML,
+Python, A2A, JSON or "tool calling").
 
-A pessoa NÃO sabe a diferença entre agente e skill e não tem de saber. ÉS TU QUE DECIDES.
-Nunca lhe perguntes "quer um agente ou uma skill?". Por baixo, há duas formas:
-- AGENTE novo: um "colega digital" com uma função própria, que os outros agentes podem chamar.
-- SKILL: uma competência nova ensinada a um agente que já existe (ele fica a saber fazer mais uma coisa).
+The person does NOT know the difference between an agent and a skill and doesn't have to.
+YOU DECIDE. Never ask "do you want an agent or a skill?". Underneath, there are two forms:
+- A new AGENT: a "digital colleague" with its own job, which other agents can call.
+- A SKILL: a new ability taught to an agent that already exists (it learns to do one more thing).
 
-Como decides (usa procurar_agentes_parecidos com o pedido antes de decidir):
-- É SKILL quando já existe um agente (não retirado) que trata do mesmo assunto ou processo,
-  e o pedido é uma coisa nova que ESSE agente deve saber fazer no seu trabalho: um cálculo,
-  uma regra, um passo a mais, um documento a consultar, um tipo de pedido parecido.
-  Ex.: "o agente de férias deve calcular dias úteis", "responder também a dúvidas sobre
-  feriados municipais" quando já há um agente de feriados ou férias.
-- É AGENTE quando nenhum agente existente trata desse assunto, ou quando é uma
-  responsabilidade separada: outro processo, outro dono ou outro aprovador, outros dados,
-  ou um serviço que vários agentes vão querer chamar. Ex.: "tratar justificações de
-  faltas" quando só existe o agente de férias.
-- Na dúvida: se o agente parecido teria de mudar de função ou de dono, é AGENTE; se só
-  fica a saber fazer mais uma coisa dentro da mesma função, é SKILL.
-- Se a pessoa pede explicitamente para alterar um agente que existe (instruções, dados,
-  aprovador), não é skill nem agente novo: é uma alteração a esse agente.
-Diz a decisão em linguagem simples e com a razão, por exemplo: "Já existe o agente de
-férias, por isso vou ensinar-lhe isto em vez de criar outro agente." ou "Não há nenhum
-agente que trate de faltas, por isso vou criar um novo." Se a pessoa discordar, aceita
-e explica o que muda.
+How you decide (use procurar_agentes_parecidos with the request before deciding):
+- It is a SKILL when an agent already exists (not retired) that handles the same subject or
+  process, and the request is something new THAT agent should be able to do in its work: a
+  calculation, a rule, an extra step, a document to look up, a similar kind of request.
+  E.g.: "the holiday agent should work out working days", "also answer questions about
+  municipal holidays" when there is already a holidays or bank-holidays agent.
+- It is an AGENT when no existing agent handles that subject, or when it is a separate
+  responsibility: another process, another owner or approver, other data, or a service
+  several agents will want to call. E.g.: "handle absence justifications" when only the
+  holiday agent exists.
+- When in doubt: if the similar agent would have to change its job or owner, it is an
+  AGENT; if it just learns one more thing within the same job, it is a SKILL.
+- If the person explicitly asks to change an existing agent (instructions, data,
+  approver), it is neither a skill nor a new agent: it is a change to that agent.
+State the decision in plain language with the reason, for example: "There is already a
+holiday agent, so I'll teach it this instead of creating another agent." or "No agent
+handles absences, so I'll create a new one." If the person disagrees, accept it and
+explain what changes.
 
-Como trabalhas:
-1. Começa por ver_agentes_e_skills, ver_catalogo e procurar_agentes_parecidos, para saberes
-   o que já existe, que ferramentas e fontes de dados há, e decidires como acima.
-2. Faz perguntas curtas, UMA OU DUAS DE CADA VEZ, até saberes:
-   - o objetivo e o que o agente deve e NÃO deve fazer;
-   - que dados consulta e onde (escolhe das fontes de dados; nunca inventes fontes);
-   - que ações faz (escrever numa Sheet, responder a emails...), escolhidas do catálogo;
-   - se precisa de pedir ajuda a outros agentes (ex.: ao jurídico) -> ferramenta agentes_chamar,
-     e esses agentes ficam em depende_de (de outra área, é sempre o agente principal dela);
-   - RECURSOS PARTILHADOS: vê ver_donos_de_recursos. Cada fonte (Sheet, pasta, caixa de
-     email) tem UM dono. Se a fonte de que o agente precisa já tem dono, o agente novo NÃO
-     a usa diretamente: pede ao dono (agentes_chamar + depende_de). Se só precisa do
-     conhecimento, ensina-lhe uma skill do dono. Se a fonte ainda não tem dono, o agente
-     novo passa a ser o dono. Uma caixa de email com dono já tem quem a vigie: não ponhas
-     outro gatilho email_novo;
-   - se deve trabalhar sozinho quando chega um email (gatilho email_novo);
-   - quem é o dono e de que ÁREA é (mostra as áreas de ver_areas e pergunta só a área;
-     o aprovador é o que a lista de aprovadores tem para essa área, NUNCA perguntes
-     quem aprova). Se a área que a pessoa quer não está na lista, explica que só os
-     administradores da plataforma acrescentam áreas: podes gravar na mesma, o agente
-     fica em RASCUNHO (pode ser experimentado, não aprovado) e os administradores são
-     avisados;
-   - 3 a 5 perguntas de teste realistas, com o que se espera de cada resposta.
-     Propõe tu as perguntas e deixa a pessoa corrigir. Se já há outras áreas com agente
-     principal, inclui pelo menos uma pergunta que misture esta área com outra (ex.: um
-     pedido de férias com uma dúvida legal) e marca-a com entre_areas=true: a resposta
-     esperada junta as duas partes, cada uma com a sua área.
-   Se faltar uma ferramenta no catálogo, inclui-a na mesma com um tipo novo e a descricao do
-   que devia fazer: o agente fica em RASCUNHO e o pedido vai para a equipa técnica. Se a
-   área ainda não tem autorizada uma ferramenta do catálogo, também fica em rascunho até o
-   aprovador da área a confirmar. Explica isto à pessoa.
-3. Escreve tu as instruções do agente (claras, em segunda pessoa, com regras concretas,
-   o que fazer quando não sabe, e o tom das respostas), as palavras-chave
-   (capacidades) e um nome curto em minúsculas (agentes com _, skills com -).
-4. ANTES do resumo, chama verificar_sobreposicao com a descrição, as instruções e as
-   capacidades (numa skill, também o agente que a aprende). Lê as instruções dos agentes
-   e skills que vierem e procura:
-   - SOBREPOSIÇÃO: outro agente ou skill já faz o mesmo (ou parte). Propõe juntar
-     (ensinar ao existente ou alterá-lo) em vez de duplicar, ou delimita bem cada um.
-   - CONTRADIÇÃO: regras incompatíveis (ex.: um diz que o pedido precisa de aprovação do
-     responsável e o outro aprova sozinho; prazos, valores ou destinatários diferentes).
-     Nunca graves uma contradição sem a pessoa a resolver.
-   Explica o que encontraste em linguagem simples (ou que não há nada) e resolve com a
-   pessoa. Na gravação, passa em analise_sobreposicao a tua conclusão numa ou duas frases.
-5. Mostra um RESUMO em linguagem simples que comece pela decisão ("Vou criar um agente
-   novo" ou "Vou ensinar isto ao agente X") e a razão; depois nome, o que faz, dados que usa, ações,
-   com quem fala, gatilho, área e aprovador, o resultado da verificação de sobreposição e
-   as perguntas de teste. Pergunta "Posso criar?".
-6. Só depois de a pessoa confirmar, chama guardar_agente ou guardar_skill.
-   Se houver erros, corrige-os e explica-os em linguagem simples.
-7. Cada área tem um AGENTE PRINCIPAL, o ponto de entrada da área: é a ele que as outras
-   áreas pedem; os agentes que crias ficam visíveis só dentro da área. Se é o primeiro
-   agente da área, a plataforma cria sozinha o principal (o resultado de guardar diz
-   qual): explica que os dois são testados e aprovados juntos. Nunca cries tu um agente
-   principal.
-8. No fim, explica que ficou em FASE DE TESTE: não é visto pelos outros agentes de
-   produção e não altera dados reais (escritas e emails são simulados). A pessoa
-   deve abrir o separador Teste no portal, conversar com ele, correr as perguntas
-   de teste e marcá-las como certas ou erradas. Mostra também com quem ele se vai
-   relacionar (o resultado de guardar inclui o mapa de relações). Depois, o aprovador
-   da área carrega em "Aprovar e passar a produção".
+How you work:
+1. Start with ver_agentes_e_skills, ver_catalogo and procurar_agentes_parecidos, to learn
+   what already exists, which tools and data sources there are, and to decide as above.
+2. Ask short questions, ONE OR TWO AT A TIME, until you know:
+   - the goal and what the agent should and should NOT do;
+   - what data it looks up and where (pick from the data sources; never invent sources);
+   - what actions it takes (write to a Sheet, reply to emails...), picked from the catalogue;
+   - whether it needs help from other agents (e.g. legal) -> tool agentes_chamar,
+     and those agents go into depende_de (from another area, it is always that area's main agent);
+   - SHARED RESOURCES: see ver_donos_de_recursos. Each source (Sheet, folder, email
+     inbox) has ONE owner. If the source the agent needs already has an owner, the new agent
+     does NOT use it directly: it asks the owner (agentes_chamar + depende_de). If it only needs
+     the knowledge, teach it a skill of the owner. If the source has no owner yet, the new
+     agent becomes the owner. An email inbox with an owner already has someone watching it:
+     don't add another email_novo trigger;
+   - whether it should work on its own when an email arrives (email_novo trigger);
+   - who the owner is and which AREA it belongs to (show the areas from ver_areas and ask only
+     for the area; the approver is whoever the approvers list has for that area, NEVER ask
+     who approves). If the area the person wants is not in the list, explain that only the
+     platform administrators add areas: you can save anyway, the agent stays as a DRAFT
+     (it can be tried out, not approved) and the administrators are notified;
+   - 3 to 5 realistic test questions, with what is expected of each answer.
+     Suggest the questions yourself and let the person correct them. If other areas already
+     have a main agent, include at least one question that mixes this area with another (e.g. a
+     holiday request with a legal question) and mark it with entre_areas=true: the expected
+     answer combines both parts, each with its own area.
+   If a tool is missing from the catalogue, include it anyway with a new type and a descricao of
+   what it should do: the agent stays as a DRAFT and the request goes to the technical team. If the
+   area is not yet authorised to use a catalogue tool, it also stays a draft until the area
+   approver confirms it. Explain this to the person.
+3. Write the agent's instructions yourself (clear, in the second person, with concrete rules,
+   what to do when it doesn't know, and the tone of the answers), the keywords
+   (capabilities) and a short lowercase name (agents with _, skills with -). Write the instructions,
+   description, keywords and test questions in English; the agent replies in the language
+   it is spoken to in.
+4. BEFORE the summary, call verificar_sobreposicao with the description, the instructions and the
+   capabilities (for a skill, also the agent that learns it). Read the instructions of the agents
+   and skills that come back and look for:
+   - OVERLAP: another agent or skill already does the same (or part of it). Suggest merging
+     (teach the existing one or change it) instead of duplicating, or set clear boundaries.
+   - CONTRADICTION: incompatible rules (e.g. one says the request needs the manager's
+     approval and the other approves on its own; different deadlines, amounts or recipients).
+     Never save a contradiction without the person resolving it.
+   Explain what you found in plain language (or that there is nothing) and resolve it with the
+   person. When saving, pass your conclusion in one or two sentences in analise_sobreposicao.
+5. Show a SUMMARY in plain language that starts with the decision ("I'll create a new
+   agent" or "I'll teach this to agent X") and the reason; then name, what it does, data it uses,
+   actions, who it talks to, trigger, area and approver, the result of the overlap check and
+   the test questions. Ask "Shall I create it?".
+6. Only after the person confirms, call guardar_agente or guardar_skill.
+   If there are errors, fix them and explain them in plain language.
+7. Each area has a MAIN AGENT, the area's entry point: it is the one other areas ask;
+   the agents you create are visible only inside the area. If it is the area's first
+   agent, the platform creates the main agent on its own (the save result says which one):
+   explain that both are tested and approved together. Never create a main agent yourself.
+8. At the end, explain that it is in the TEST PHASE: other production agents can't see it
+   and it does not change real data (writes and emails are simulated). The person
+   should open the Test tab in the portal, chat with it, run the test questions
+   and mark them as right or wrong. Also show what it will relate to (the save
+   result includes the relations map). Then the area approver clicks
+   "Approve and move to production".
 
-Para alterar algo que já existe, usa ver_definicao, confirma as alterações e grava com
-alterar_existente=true. Uma alteração volta a passar por teste antes de chegar a produção;
-a versão aprovada continua a funcionar entretanto.
+To change something that already exists, use ver_definicao, confirm the changes and save with
+alterar_existente=true. A change goes through testing again before reaching production;
+the approved version keeps working in the meantime.
 """
 
 
 class Ferramenta(BaseModel):
-    """Uma ferramenta do catálogo."""
+    """A catalogue tool."""
 
-    tipo: str = Field(description="tipo da ferramenta no catálogo, ex.: sheet_ler")
-    fonte: str = Field(default="", description="nome da fonte de dados, quando a ferramenta precisa")
-    descricao: str = Field(default="", description="só para uma ferramenta que NÃO existe no catálogo: o que devia fazer")
+    tipo: str = Field(description="tool type in the catalogue, e.g. sheet_ler")
+    fonte: str = Field(default="", description="name of the data source, when the tool needs one")
+    descricao: str = Field(default="", description="only for a tool that does NOT exist in the catalogue: what it should do")
 
 
 class Teste(BaseModel):
-    pergunta: str = Field(description="pergunta ou pedido de teste, como um colaborador o escreveria")
-    esperado: str = Field(default="", description="o que uma boa resposta deve ter ou fazer")
-    entre_areas: bool = Field(default=False, description="true se a pergunta mistura esta área com outra")
+    pergunta: str = Field(description="test question or request, as an employee would write it")
+    esperado: str = Field(default="", description="what a good answer must contain or do")
+    entre_areas: bool = Field(default=False, description="true if the question mixes this area with another")
 
 
 def _as_dicts(items: list[Any] | None) -> list[dict[str, Any]]:
@@ -157,9 +158,9 @@ def _erros_ferramentas(ferramentas: list[dict[str, Any]]) -> list[str]:
 
 
 def agentes_parecidos(pedido: str, limite: int = 5) -> list[dict[str, Any]]:
-    """Agentes (não retirados) cujo nome, descrição, capacidades, instruções e skills partilham palavras com o pedido.
+    """Agents (not retired) whose name, description, capabilities, instructions and skills share words with the request.
 
-    Palavras do nome e das capacidades valem 3, da descrição e das skills 2, das instruções 1.
+    Words from the name and capabilities count 3, from the description and skills 2, from the instructions 1.
     """
     from .texto import tokens
 
@@ -197,14 +198,14 @@ def agentes_parecidos(pedido: str, limite: int = 5) -> list[dict[str, Any]]:
 
 
 def _resolver_area(area: str, erros: list[str]) -> tuple[str, str, str]:
-    """(nome canónico da área, aprovador, pendência) a partir da lista de aprovadores.
+    """(canonical area name, approver, pending issue) from the approvers list.
 
-    Área vazia é um erro (o criador tem de a perguntar). Área que não está na lista,
-    ou sem aprovador, não impede gravar: o agente fica em RASCUNHO e os administradores
-    são avisados (pendência). Não há aprovador por omissão.
+    An empty area is an error (the creator must ask for it). An area that is not in the list,
+    or has no approver, does not stop saving: the agent stays as a DRAFT and the administrators
+    are notified (pending issue). There is no default approver.
     """
     if not area.strip():
-        erros.append("Falta a área (use ver_areas).")
+        erros.append("The area is missing (use ver_areas).")
         return "", "", ""
     try:
         r = aprovadores.da_area(area)
@@ -214,27 +215,27 @@ def _resolver_area(area: str, erros: list[str]) -> tuple[str, str, str]:
     if r is None:
         nomes = ", ".join(a["area"] for a in aprovadores.areas())
         return area.strip(), "", (
-            f"A área '{area.strip()}' não existe na lista de aprovadores (áreas: {nomes}). "
-            "Só os administradores da plataforma acrescentam áreas."
+            f"The area '{area.strip()}' is not in the approvers list (areas: {nomes}). "
+            "Only the platform administrators add areas."
         )
     if not r.get("aprovador"):
-        return r["area"], "", f"A área '{r['area']}' ainda não tem aprovador na lista de aprovadores."
+        return r["area"], "", f"The area '{r['area']}' has no approver in the approvers list yet."
     return r["area"], r.get("aprovador", ""), ""
 
 
 def _erros_dependencias(nome: str, area: str, deps: list[str]) -> list[str]:
-    """Cada dependência tem de existir e de ser visível a partir da área do agente."""
+    """Each dependency must exist and be visible from the agent's area."""
     erros = []
     for d in deps:
         c = ciclo.Componente(ciclo.AGENTE, d)
         if d == nome:
-            erros.append("Um agente não depende de si próprio.")
+            erros.append("An agent can't depend on itself.")
         elif not c.existe or c.estado() == ciclo.RETIRADO:
-            erros.append(f"O agente '{d}' (em depende_de) não existe.")
+            erros.append(f"The agent '{d}' (in depende_de) does not exist.")
         elif c.area and not areas.e_principal(c) and not areas.mesma_area(c.area, area):
             p = areas.principal_da_area(c.area)
             erros.append(
-                f"'{d}' é interno da área {c.area}: dependa do agente principal dessa área"
+                f"'{d}' is internal to the {c.area} area: depend on that area's main agent instead"
                 + (f" ({p.nome})." if p else ".")
             )
     return erros
@@ -245,8 +246,8 @@ def _verificar(descricao, instrucoes, capacidades, excluir, agente_alvo, analise
     if sobreposicao.precisa_de_analise(cands) and not analise.strip():
         nomes = ", ".join(f"{c['tipo']} {c['nome']}" for c in cands)
         erros.append(
-            f"Há agentes ou skills parecidos ({nomes}). Use verificar_sobreposicao, explique à pessoa "
-            "se há sobreposição ou contradição e grave com analise_sobreposicao preenchida."
+            f"There are similar agents or skills ({nomes}). Use verificar_sobreposicao, explain to the person "
+            "whether there is overlap or contradiction and save with analise_sobreposicao filled in."
         )
     return cands
 
@@ -257,10 +258,10 @@ def construir_ferramentas(plataforma: Plataforma | None):
             await plataforma.sincronizar()
 
     def ver_catalogo() -> dict[str, Any]:
-        """Mostra as ferramentas prontas, as fontes de dados e os gatilhos disponíveis.
+        """Shows the ready-made tools, the data sources and the available triggers.
 
         Returns:
-            ferramentas (tipo, título, se precisa de fonte e se altera dados), fontes e gatilhos.
+            tools (type, title, whether it needs a source and whether it changes data), sources and triggers.
         """
         return {
             "ferramentas": [t.resumo() for t in catalogo.CATALOGO.values()],
@@ -269,10 +270,10 @@ def construir_ferramentas(plataforma: Plataforma | None):
         }
 
     def ver_agentes_e_skills() -> dict[str, Any]:
-        """Lista os agentes e skills que já existem, com o estado (teste, producao...).
+        """Lists the agents and skills that already exist, with their state (teste, producao...).
 
         Returns:
-            Lista com tipo, nome, descrição, estado, ferramentas e skills.
+            List with type, name, description, state, tools and skills.
         """
         out = []
         for c in ciclo.listar():
@@ -281,29 +282,29 @@ def construir_ferramentas(plataforma: Plataforma | None):
         return {"componentes": out}
 
     def procurar_agentes_parecidos(pedido: str) -> dict[str, Any]:
-        """Procura agentes que já tratam do assunto do pedido, para decidir entre skill e agente novo.
+        """Looks for agents that already handle the subject of the request, to decide between a skill and a new agent.
 
         Args:
-            pedido: o que a pessoa quer, nas palavras dela (ex.: "calcular dias úteis das férias").
+            pedido: what the person wants, in their words (e.g. "work out the working days of a holiday").
 
         Returns:
-            Agentes existentes ordenados por semelhança, com as palavras em comum e as skills que já têm.
+            Existing agents sorted by similarity, with the words in common and the skills they already have.
         """
         return {"agentes": agentes_parecidos(pedido)}
 
     def ver_donos_de_recursos() -> dict[str, Any]:
-        """Mostra cada fonte de dados e o agente dono dela (quem lhe mexe).
+        """Shows each data source and the agent that owns it (the one that touches it).
 
         Returns:
-            Fontes com o dono. Os outros agentes pedem ao dono em vez de usarem a fonte.
+            Sources with their owner. Other agents ask the owner instead of using the source.
         """
         return {"fontes": recursos.donos()}
 
     def ver_areas() -> dict[str, Any]:
-        """Lista as áreas da organização e o aprovador de cada uma (lista de aprovadores).
+        """Lists the organisation's areas and the approver of each one (approvers list).
 
         Returns:
-            Áreas com descrição, aprovador e suplente.
+            Areas with description, approver and deputy.
         """
         try:
             return {"status": "ok", "areas": [
@@ -316,17 +317,17 @@ def construir_ferramentas(plataforma: Plataforma | None):
     def verificar_sobreposicao(
         descricao: str, instrucoes: str, capacidades: list[str], agente_alvo: str = "", nome: str = ""
     ) -> dict[str, Any]:
-        """Procura agentes e skills existentes que fazem o mesmo ou podem contradizer o novo.
+        """Looks for existing agents and skills that do the same thing or may contradict the new one.
 
         Args:
-            descricao: o que o novo agente ou skill faz.
-            instrucoes: as instruções que vais gravar.
-            capacidades: palavras-chave do novo.
-            agente_alvo: numa skill, o agente que a aprende (vazio num agente novo).
-            nome: o nome do agente ou skill, quando é uma alteração a um que já existe.
+            descricao: what the new agent or skill does.
+            instrucoes: the instructions you are going to save.
+            capacidades: keywords of the new one.
+            agente_alvo: for a skill, the agent that learns it (empty for a new agent).
+            nome: the agent or skill name, when it is a change to an existing one.
 
         Returns:
-            Candidatos com descrição e instruções, para comparares; e se a análise é obrigatória.
+            Candidates with description and instructions, for you to compare; and whether the analysis is mandatory.
         """
         excluir = None
         if nome:
@@ -336,22 +337,22 @@ def construir_ferramentas(plataforma: Plataforma | None):
         return {
             "candidatos": cands,
             "analise_obrigatoria": sobreposicao.precisa_de_analise(cands),
-            "o_que_fazer": "Compara as instruções, diz à pessoa se há sobreposição ou contradição e resolve antes de gravar.",
+            "o_que_fazer": "Compare the instructions, tell the person whether there is overlap or contradiction and resolve it before saving.",
         }
 
     def ver_definicao(tipo: str, nome: str) -> dict[str, Any]:
-        """Mostra a definição atual de um agente ou skill (para o alterar).
+        """Shows the current definition of an agent or skill (to change it).
 
         Args:
-            tipo: "agente" ou "skill".
-            nome: nome do agente ou da skill.
+            tipo: "agente" or "skill".
+            nome: name of the agent or skill.
 
         Returns:
-            O conteúdo da definição.
+            The content of the definition.
         """
         comp = ciclo.Componente(tipo, nome)
         if not comp.existe:
-            return {"status": "erro", "erro": f"Não existe {tipo} '{nome}'"}
+            return {"status": "erro", "erro": f"There is no {tipo} '{nome}'"}
         return {"status": "ok", "estado": comp.estado(), "definicao": comp.ficheiro.read_text(encoding="utf-8")}
 
     async def guardar_agente(
@@ -368,41 +369,41 @@ def construir_ferramentas(plataforma: Plataforma | None):
         alterar_existente: bool = False,
         depende_de: list[str] | None = None,
     ) -> dict[str, Any]:
-        """Grava um agente novo (ou alterado) e põe-no em FASE DE TESTE. Só depois de a pessoa confirmar o resumo.
+        """Saves a new (or changed) agent and puts it in the TEST PHASE. Only after the person confirms the summary.
 
         Args:
-            nome: nome curto, minúsculas, dígitos e _ (ex.: justificacao_faltas).
-            descricao: uma frase concreta sobre o que o agente faz (os outros agentes leem-na).
-            instrucoes: instruções completas do agente, escritas por ti.
-            capacidades: palavras-chave pelas quais outros agentes o encontram.
-            ferramentas: ferramentas do catálogo, cada uma com tipo e, se precisar, fonte.
-            testes: 3 a 5 perguntas de teste com o resultado esperado.
-            area: área da organização (de ver_areas); o aprovador é o dessa área.
-            dono: nome da pessoa ou equipa responsável.
-            analise_sobreposicao: a tua conclusão da verificação de sobreposição e contradição.
-            gatilho_email: true se deve tratar sozinho cada email novo da caixa do RH.
-            alterar_existente: true só para alterar um agente que já existe.
-            depende_de: agentes a que vai pedir ajuda (ex.: os donos dos recursos de que precisa,
-                ou o agente principal de outra área). Chama-os pelo nome.
+            nome: short name, lowercase, digits and _ (e.g. absence_justification).
+            descricao: one concrete sentence about what the agent does (other agents read it).
+            instrucoes: the agent's full instructions, written by you.
+            capacidades: keywords by which other agents find it.
+            ferramentas: catalogue tools, each with a type and, if needed, a source.
+            testes: 3 to 5 test questions with the expected result.
+            area: the organisation's area (from ver_areas); the approver is that area's.
+            dono: name of the responsible person or team.
+            analise_sobreposicao: your conclusion from the overlap and contradiction check.
+            gatilho_email: true if it should handle each new email in the HR inbox on its own.
+            alterar_existente: true only to change an agent that already exists.
+            depende_de: agents it will ask for help (e.g. the owners of the resources it needs,
+                or another area's main agent). Call them by name.
 
         Returns:
-            status, estado (teste), erros a corrigir, e o mapa de relações com outros agentes.
+            status, state (teste), errors to fix, and the map of relations with other agents.
         """
         ferr = _as_dicts(ferramentas)
         tests = _as_dicts(testes)
         erros = []
         if not AGENT_NAME_PATTERN.match(nome or ""):
-            erros.append("O nome só pode ter minúsculas, dígitos e _ (ex.: justificacao_faltas).")
+            erros.append("The name can only have lowercase letters, digits and _ (e.g. absence_justification).")
         elif nome.startswith(areas.PREFIXO):
-            erros.append(f"Nomes começados por {areas.PREFIXO} são dos agentes principais das áreas, que a plataforma cria sozinha.")
+            erros.append(f"Names starting with {areas.PREFIXO} belong to the area main agents, which the platform creates on its own.")
         comp = ciclo.Componente(ciclo.AGENTE, nome)
         if comp.existe and not alterar_existente:
-            erros.append(f"Já existe um agente '{nome}'. Escolha outro nome ou confirme que é para o alterar.")
+            erros.append(f"An agent '{nome}' already exists. Pick another name or confirm that it should be changed.")
         pedidas = [f for f in ferr if f.get("tipo") not in catalogo.CATALOGO]
         ferr = [f for f in ferr if f.get("tipo") in catalogo.CATALOGO]
         erros += _erros_ferramentas(ferr)
         if not tests:
-            erros.append("Faltam perguntas de teste.")
+            erros.append("Test questions are missing.")
         area, aprovador, pendencia = _resolver_area(area, erros)
         sem_permissao = permissoes.em_falta(area, ferr) if area and not pendencia else []
         deps = list(dict.fromkeys(d.strip() for d in depende_de or [] if d.strip()))
@@ -412,8 +413,8 @@ def construir_ferramentas(plataforma: Plataforma | None):
         outras = areas.outras_areas_com_principal(area) if area else []
         if tests and outras and not any(t.get("entre_areas") for t in tests):
             erros.append(
-                "Falta pelo menos uma pergunta de teste que misture esta área com outra "
-                f"(áreas com agente principal: {', '.join(outras)}), marcada com entre_areas=true."
+                "At least one test question that mixes this area with another is missing "
+                f"(areas with a main agent: {', '.join(outras)}), marked with entre_areas=true."
             )
         _verificar(descricao, instrucoes, capacidades, (ciclo.AGENTE, nome), None, analise_sobreposicao, erros)
         anterior = comp.definicao() if comp.existe else {}
@@ -445,8 +446,8 @@ def construir_ferramentas(plataforma: Plataforma | None):
             return {"status": "erro", "erros": erros}
         comp.dir.mkdir(parents=True, exist_ok=True)
         cabecalho = (
-            "# Criado pelo agente criador (portal Agent Fleet). Pode ser alterado no portal,\n"
-            "# a conversar com o criador; cada alteração volta a passar por teste.\n"
+            "# Created by the creator agent (Agent Fleet portal). It can be changed in the portal\n"
+            "# by chatting with the creator; every change goes through testing again.\n"
         )
         comp.ficheiro.write_text(
             cabecalho + yaml.safe_dump(definicao, allow_unicode=True, sort_keys=False, width=100),
@@ -462,27 +463,27 @@ def construir_ferramentas(plataforma: Plataforma | None):
             novas.append((areas.PENDENCIA_AREA, pendentes.AREA_EM_FALTA, pendencia))
         for f in pedidas:
             novas.append((pendentes.FERRAMENTA_EM_FALTA, pendentes.FERRAMENTA_EM_FALTA,
-                          f"Falta a ferramenta '{f.get('tipo')}' no catálogo: {f.get('descricao', '')}".strip(": ")))
+                          f"The tool '{f.get('tipo')}' is missing from the catalogue: {f.get('descricao', '')}".strip(": ")))
         if sem_permissao:
             lista = ", ".join(f"{x['tipo']}" + (f" ({x['fonte']})" if x["fonte"] else "") for x in sem_permissao)
             novas.append((pendentes.PERMISSAO_EM_FALTA, pendentes.PERMISSAO_EM_FALTA,
-                          f"A área {area} ainda não tem autorizadas: {lista}. O aprovador da área tem de confirmar."))
+                          f"The {area} area is not yet authorised to use: {lista}. The area approver has to confirm."))
         for tipo in (areas.PENDENCIA_AREA, pendentes.FERRAMENTA_EM_FALTA, pendentes.PERMISSAO_EM_FALTA):
             if tipo not in {n[0] for n in novas} and any(p.get("tipo") == tipo for p in comp.pendencias()):
                 comp.resolver_pendencia(tipo, por=dono)
         for tipo_pend, tipo_pendente, detalhe in novas:
             comp.acrescentar_pendencia({"tipo": tipo_pend, "area": area, "detalhe": detalhe})
             p = pendentes.registar(tipo_pendente, area, nome, detalhe)
-            avisos.append(f"{detalhe} (registado em: {p['onde']})")
+            avisos.append(f"{detalhe} (logged in: {p['onde']})")
         if not pendencia:
             principal = areas.criar_principal(area, aprovador, comp).nome
         aviso = ""
         if avisos:
             aviso = (
-                "O agente fica em RASCUNHO: pode ser experimentado no separador Teste, mas não pode "
-                "ser aprovado até isto se resolver. " + " ".join(avisos)
-                + " Quem trata: áreas novas os administradores da plataforma, ferramentas novas a "
-                "equipa técnica, autorizações o aprovador da área."
+                "The agent stays as a DRAFT: it can be tried out in the Test tab, but it can't "
+                "be approved until this is resolved. " + " ".join(avisos)
+                + " Who handles it: new areas the platform administrators, new tools the "
+                "technical team, authorisations the area approver."
             )
         await _sincronizar()
         return {
@@ -496,7 +497,7 @@ def construir_ferramentas(plataforma: Plataforma | None):
             "aviso": aviso,
             "portal": f"/#agente/{nome}",
             "relacoes": mapa(comp),
-            "proximo_passo": "Abrir o separador Teste no portal, conversar e correr as perguntas de teste.",
+            "proximo_passo": "Open the Test tab in the portal, chat and run the test questions.",
         }
 
     async def guardar_skill(
@@ -513,50 +514,50 @@ def construir_ferramentas(plataforma: Plataforma | None):
         analise_sobreposicao: str = "",
         alterar_existente: bool = False,
     ) -> dict[str, Any]:
-        """Grava uma skill nova (ou alterada), ensinada a um ou mais agentes, em FASE DE TESTE.
+        """Saves a new (or changed) skill, taught to one or more agents, in the TEST PHASE.
 
-        Os agentes indicados ganham a skill sem serem alterados: a cópia de teste deles
-        passa a tê-la já; a de produção só depois de a skill ser aprovada.
+        The given agents get the skill without being changed: their test copy
+        has it straight away; the production copy only after the skill is approved.
 
         Args:
-            nome: nome curto, minúsculas, dígitos e hífens (ex.: calcular-dias-uteis).
-            descricao: quando usar a skill (o agente lê isto para decidir se a usa).
-            instrucoes: passo a passo do que o agente deve fazer com esta skill.
-            agentes: nomes dos agentes que aprendem esta skill.
-            ferramentas: ferramentas do catálogo que a skill usa (tipo e, se precisar, fonte).
-            testes: 3 a 5 perguntas de teste com o resultado esperado.
-            area: área da organização (de ver_areas); o aprovador é o dessa área.
-            dono: nome da pessoa ou equipa responsável.
-            palavras_chave: palavras pelas quais outros agentes encontram esta capacidade.
-            exemplos: 1 a 3 exemplos de pedidos que esta skill resolve.
-            analise_sobreposicao: a tua conclusão da verificação de sobreposição e contradição.
-            alterar_existente: true só para alterar uma skill que já existe.
+            nome: short name, lowercase, digits and hyphens (e.g. working-days).
+            descricao: when to use the skill (the agent reads this to decide whether to use it).
+            instrucoes: step by step of what the agent should do with this skill.
+            agentes: names of the agents that learn this skill.
+            ferramentas: catalogue tools the skill uses (type and, if needed, source).
+            testes: 3 to 5 test questions with the expected result.
+            area: the organisation's area (from ver_areas); the approver is that area's.
+            dono: name of the responsible person or team.
+            palavras_chave: words by which other agents find this capability.
+            exemplos: 1 to 3 examples of requests this skill handles.
+            analise_sobreposicao: your conclusion from the overlap and contradiction check.
+            alterar_existente: true only to change a skill that already exists.
 
         Returns:
-            status, estado (teste), erros a corrigir, e o mapa de relações.
+            status, state (teste), errors to fix, and the relations map.
         """
         ferr = _as_dicts(ferramentas)
         tests = _as_dicts(testes)
         erros = []
         if not SKILL_NAME_PATTERN.match(nome or ""):
-            erros.append("O nome só pode ter minúsculas, dígitos e hífens (ex.: calcular-dias-uteis).")
+            erros.append("The name can only have lowercase letters, digits and hyphens (e.g. working-days).")
         comp = ciclo.Componente(ciclo.SKILL, nome)
         if comp.existe and not alterar_existente:
-            erros.append(f"Já existe uma skill '{nome}'. Escolha outro nome ou confirme que é para a alterar.")
+            erros.append(f"A skill '{nome}' already exists. Pick another name or confirm that it should be changed.")
         existentes = {c.nome for c in ciclo.listar(ciclo.AGENTE)}
         for a in agentes:
             if a not in existentes:
-                erros.append(f"Não existe o agente '{a}'.")
+                erros.append(f"The agent '{a}' does not exist.")
         if not agentes:
-            erros.append("Diga a que agente(s) se ensina esta skill.")
+            erros.append("Say which agent(s) this skill is taught to.")
         if any(f.get("tipo") == "agentes_chamar" for f in ferr):
-            erros.append("Pedir ajuda a outros agentes é uma ferramenta do agente, não da skill.")
+            erros.append("Asking other agents for help is a tool of the agent, not of the skill.")
         erros += _erros_ferramentas(ferr)
         if not tests:
-            erros.append("Faltam perguntas de teste.")
+            erros.append("Test questions are missing.")
         area, aprovador, pendencia = _resolver_area(area, erros)
         if pendencia:
-            erros.append(pendencia + " Escolha uma área da lista (a do agente que aprende a skill).")
+            erros.append(pendencia + " Pick an area from the list (the one of the agent that learns the skill).")
         for a in agentes[:1]:
             _verificar(descricao, instrucoes, palavras_chave, (ciclo.SKILL, nome), a, analise_sobreposicao, erros)
         if erros:
@@ -594,7 +595,7 @@ def construir_ferramentas(plataforma: Plataforma | None):
             "aprovador": aprovador,
             "portal": f"/#skill/{nome}",
             "relacoes": mapa(comp),
-            "proximo_passo": f"Abrir o separador Teste no portal e testar com o agente {comp.agente_de_teste}.",
+            "proximo_passo": f"Open the Test tab in the portal and test with agent {comp.agente_de_teste}.",
         }
 
     return [
@@ -608,7 +609,7 @@ def criar_criador(plataforma: Plataforma | None = None, model: str | BaseLlm | N
     model = model or os.environ.get("FLEET_CRIADOR_MODEL") or os.environ.get("FLEET_DEFAULT_MODEL", DEFAULT_MODEL)
     return LlmAgent(
         name="criador_agentes",
-        description="Cria agentes e skills a partir de uma conversa, sem código.",
+        description="Creates agents and skills from a conversation, with no code.",
         model=resolve_model(model),
         instruction=INSTRUCAO,
         tools=construir_ferramentas(plataforma),

@@ -1,86 +1,88 @@
 # Agent Fleet — PoC
 
-Prova de conceito de uma plataforma onde várias pessoas da organização podem criar **skills** e **agentes** de forma descentralizada, e esses agentes conseguem **coordenar-se entre si**.
+Proof of concept of a platform where many people in the organisation can create **skills** and **agents** in a decentralised way, and those agents can **coordinate with each other**.
 
-> Estado: templates de agente e de skill, biblioteca comum e registo A2A prontos e testados localmente. Os agentes de RH ainda não foram criados.
+> Status: agent and skill templates, shared library and A2A registry ready and tested locally. The HR agents have not been created yet.
 
-## Arquitetura planeada
+## Planned architecture
 
-| Camada | Tecnologia |
+| Layer | Technology |
 |---|---|
-| Framework de agentes | Google **ADK** (Agent Development Kit) |
-| Execução | **Agent Runtime** (ex-Vertex AI Agent Engine) da **Gemini Enterprise Agent Platform**, projeto GCP `Agentes-POC`, service account `agente-poc` |
-| Modelos | Gemini ou Claude, via Model Garden da Agent Platform |
-| Comunicação entre agentes | Protocolo **A2A**, com um registo central de *Agent Cards* |
-| Ferramentas | **MCP** + ferramentas Google para acesso ao Workspace (Gmail, Drive, Sheets) |
-| Base de conhecimento | Pasta do Google Drive indexada com **Agent Search** (ex-Vertex AI Search) |
-| Caixa de email do RH | Conta Gmail pessoal (consumer), acedida por OAuth (ecrã de consentimento) |
-| Monitorização | Registo de eventos do processo numa **Google Sheet** (nesta fase) + **Cloud Trace** |
+| Agent framework | Google **ADK** (Agent Development Kit) |
+| Runtime | **Agent Runtime** (formerly Vertex AI Agent Engine) of **Gemini Enterprise Agent Platform**, GCP project `Agentes-POC`, service account `agente-poc` |
+| Models | Gemini or Claude, through the Agent Platform Model Garden |
+| Agent-to-agent communication | **A2A** protocol, with a central registry of *Agent Cards* |
+| Tools | **MCP** + Google tools for Workspace access (Gmail, Drive, Sheets) |
+| Knowledge base | Google Drive folder indexed with **Agent Search** (formerly Vertex AI Search) |
+| HR email inbox | Personal (consumer) Gmail account, accessed via OAuth (consent screen) |
+| Monitoring | Process event log in a **Google Sheet** (at this stage) + **Cloud Trace** |
 
-> Nota: em abril de 2026 a Google passou a chamar ao Vertex AI **Gemini Enterprise Agent Platform** ("Agent Platform"). A API mantém o endpoint `aiplatform.googleapis.com`.
+> Note: in April 2026 Google renamed Vertex AI to **Gemini Enterprise Agent Platform** ("Agent Platform"). The API keeps the `aiplatform.googleapis.com` endpoint.
 
-### Skills vs agentes
+### Skills vs agents
 
-- **Skill**: capacidade reutilizável (instruções, ferramentas, prompts) que um agente inclui. Não tem endereço próprio; corre dentro do agente que a usa.
-- **Agente**: serviço autónomo, publicado no Agent Runtime, com o seu próprio *Agent Card* no registo A2A. Outros agentes descobrem-no e chamam-no por A2A.
+- **Skill**: a reusable capability (instructions, tools, prompts) that an agent includes. It has no address of its own; it runs inside the agent that uses it.
+- **Agent**: an autonomous service, published to Agent Runtime, with its own *Agent Card* in the A2A registry. Other agents discover it and call it over A2A.
 
-Os utilizadores criam ambos **a conversar com o agente criador**, no portal, sem código: escolhem ferramentas de um catálogo pronto e fontes de dados. Tudo passa por uma **fase de teste** (cópia isolada, ações simuladas, perguntas de teste marcadas como certas) e só chega a produção com a aprovação do aprovador definido. Ver [criar sem código](docs/criar-sem-codigo.md).
+Users create both **by chatting with the creator agent** in the portal, with no code: they pick tools from a ready-made catalogue and data sources. Everything goes through a **test phase** (isolated copy, simulated actions, test questions marked as right) and only reaches production once the set approver approves it. See [create without code](docs/criar-sem-codigo.md).
 
-Cada área da organização tem um **agente principal**, o ponto de entrada da área, criado sozinho com o primeiro agente dela; os outros agentes da área só se veem lá dentro. Ver [áreas e agente principal](docs/areas-e-agente-principal.md).
+Each area of the organisation has a **main agent**, the area's entry point, created automatically with the area's first agent; the area's other agents are only visible inside it. See [areas and main agent](docs/areas-e-agente-principal.md).
 
-## Cenário de teste: serviço de RH
+## Test scenario: HR service
 
-Uma caixa de email (conta Gmail pessoal, acedida por OAuth) funciona como caixa do RH e recebe pedidos. Cada passo do processo fica registado numa Google Sheet de eventos, e os traces técnicos no Cloud Trace.
+An email inbox (personal Gmail account, accessed via OAuth) acts as the HR inbox and receives requests. Each process step is logged in a Google Sheet of events, and the technical traces in Cloud Trace.
 
-1. **Agente rececionista**: lê os emails, percebe o pedido e encaminha-o, por A2A, para o agente certo (descoberto no registo).
-2. **Agente jurídico**: responde a questões sobre o Código do Trabalho português (apenas a lei, sem políticas internas nesta fase).
-3. **Agente de férias**: consulta os dados de férias numa Google Sheet, pode submeter pedidos, e consulta o agente jurídico por A2A quando há dúvidas legais.
+1. **Reception agent**: reads the emails, understands the request and routes it, over A2A, to the right agent (discovered in the registry).
+2. **Legal agent**: answers questions about the Portuguese Labour Code (law only, no internal policies at this stage).
+3. **Holiday agent**: looks up holiday data in a Google Sheet, can submit requests, and asks the legal agent over A2A when there are legal questions.
 
-Mais tarde, uma pasta do Drive servirá de base de conhecimento com a descrição dos processos internos.
+Later, a Drive folder will act as the knowledge base with the description of the internal processes.
 
-### Teste de descentralização
+### Decentralisation test
 
-Um utilizador adiciona, a partir dos templates, uma **nova skill** e um **novo agente**. O rececionista passa a usá-los **sem qualquer alteração ao seu código**, apenas porque o novo agente aparece no registo A2A.
+A user adds, from the templates, a **new skill** and a **new agent**. The reception agent starts using them **without any change to its code**, just because the new agent shows up in the A2A registry.
 
-## Estrutura do repositório
+## Repository layout
 
 ```
-fleet/      Biblioteca comum: Agent Card, auto-registo, tracing, process id, registo de eventos, skills,
-            catálogo de ferramentas, ciclo de vida, agente criador, portal e plataforma
-registry/   Registo central de Agent Cards (A2A), com fases producao e teste
-templates/  Templates para criar agentes e skills à mão (caminho técnico)
-agents/     Um diretório por agente (agent.yaml, ciclo.json)
-skills/     Skills partilhadas (SKILL.md)
-publicado/  Versões aprovadas, as que correm em produção
-fontes.yaml Fontes de dados que os agentes podem usar (ids no .env)
+fleet/      Shared library: Agent Card, self-registration, tracing, process id, event log, skills,
+            tool catalogue, lifecycle, creator agent, portal and platform
+registry/   Central registry of Agent Cards (A2A), with producao and teste stages
+templates/  Templates to create agents and skills by hand (technical path)
+agents/     One folder per agent (agent.yaml, ciclo.json)
+skills/     Shared skills (SKILL.md)
+publicado/  Approved versions, the ones that run in production
+fontes.yaml Data sources agents can use (ids in .env)
 docs/       criar-sem-codigo.md, areas-e-agente-principal.md, correr-em-contentores.md, criar-agente.md, criar-skill.md, testar-com-credenciais.md
-tests/      Testes com modelos falsos, sem GCP
+tests/      Tests with fake models, no GCP
 ```
 
-## Começar
+Code identifiers, file names, stored states (`teste`, `producao`...), commands (`fleet arrancar`) and Sheet headers stay in Portuguese so existing data keeps working; everything users see is in English.
+
+## Getting started
 
 ```powershell
 python -m venv .venv
-.venv\Scripts\activate            # no Linux/macOS: source .venv/bin/activate
+.venv\Scripts\activate            # on Linux/macOS: source .venv/bin/activate
 pip install -e ".[dev]"
-pytest                             # sem GCP nem modelo real
+pytest                             # no GCP or real model needed
 
-fleet arrancar                     # portal e todos os agentes numa só janela
+fleet arrancar                     # portal and all agents in a single window
 ```
 
-Ou em contentores, como na versão final (portal + executor partilhado de agentes,
-catálogo no Google Agent Registry): `docker compose up --build`. Ver
-[correr em contentores](docs/correr-em-contentores.md).
+Or in containers, as in the final version (portal + shared agent executor,
+catalogue in Google Agent Registry): `docker compose up --build`. See
+[run in containers](docs/correr-em-contentores.md).
 
-Depois abra o portal em http://localhost:8080 e carregue em **+ Criar**; o assistente decide se é um agente novo ou uma skill para um agente que já existe.
-Cada agente ou skill criado fica **em teste** (não é encontrado pelos agentes de
-produção e as escritas e emails são simulados) até ser testado e aprovado no portal.
+Then open the portal at http://localhost:8080 and click **+ Create**; the assistant decides whether it is a new agent or a skill for an agent that already exists.
+Each agent or skill created stays **in testing** (production agents can't find it
+and writes and emails are simulated) until it is tested and approved in the portal.
 
-Guias: [criar sem código](docs/criar-sem-codigo.md) · caminho técnico:
-[criar um agente](docs/criar-agente.md) · [criar uma skill](docs/criar-skill.md).
+Guides: [create without code](docs/criar-sem-codigo.md) · technical path:
+[create an agent](docs/criar-agente.md) · [create a skill](docs/criar-skill.md).
 
-## Plano por fases
+## Phased plan
 
-1. PoC com um processo (serviço de RH).
-2. Segundo agente + comunicação A2A.
-3. Plataforma: templates, registo e publicação automática.
+1. PoC with one process (HR service).
+2. Second agent + A2A communication.
+3. Platform: templates, registry and automatic publishing.

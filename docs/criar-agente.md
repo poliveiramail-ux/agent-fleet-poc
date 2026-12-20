@@ -1,88 +1,87 @@
-# Como criar um agente
+# How to create an agent
 
-Um agente é um serviço autónomo: tem um nome, um Agent Card A2A, regista-se no
-registo central e pode ser chamado por outros agentes. Cada agente é uma pasta em
-`agents/` com três ficheiros:
+An agent is an autonomous service: it has a name and an A2A Agent Card, registers in the
+central registry and can be called by other agents. Each agent is a folder in `agents/`
+with three files:
 
-| Ficheiro | Para quê |
+| File | What for |
 |---|---|
-| `agent.yaml` | nome, descrição, modelo, instruções, capacidades, skills, ferramentas, porta |
-| `tools.py` | ferramentas próprias do agente (funções Python) |
-| `agent.py` | ponto de entrada; normalmente não se mexe |
+| `agent.yaml` | name, description, model, instructions, capabilities, skills, tools, port |
+| `tools.py` | the agent's own tools (Python functions) |
+| `agent.py` | entry point; normally left untouched |
 
-Tudo o resto (Agent Card, auto-registo, tracing, process id, registo de eventos)
-vem da biblioteca comum `fleet/`, igual para todos os agentes.
+Everything else (Agent Card, self-registration, tracing, process id, event log) comes
+from the shared library `fleet/`, the same for every agent.
 
-## 1. Criar a pasta a partir do template
+## 1. Create the folder from the template
 
 ```bash
 python -m fleet.new agent pedidos_ferias
 ```
 
-Cria `agents/pedidos_ferias/`, já com o nome substituído. Os nomes de agentes usam
-`_` (não hífens), porque o ADK exige identificadores Python.
+Creates `agents/pedidos_ferias/`, with the name already filled in. Agent names use `_`
+(not hyphens), because ADK requires Python identifiers.
 
-## 2. Editar `agent.yaml`
+## 2. Edit `agent.yaml`
 
-- **description**: o que o agente faz. Os outros agentes leem isto para decidir se o
-  chamam; seja concreto.
+- **description**: what the agent does. Other agents read this to decide whether to call
+  it; be specific.
 - **model**:
-  - `gemini-3.5-flash` (Gemini), pela Gemini Enterprise Agent Platform (ex-Vertex AI);
-  - `claude-sonnet-5-5`, Claude pelo Model Garden da mesma plataforma (precisa de
-    quota no projeto Agentes-POC);
-  - `anthropic/claude-sonnet-5-5`, Claude pela API da Anthropic, com a chave em
-    `ANTHROPIC_API_KEY` no `.env`. É faturado na conta Anthropic e não no GCP.
-- **instruction**: as instruções de sistema.
-- **capabilities**: palavras-chave pelas quais o agente é encontrado no registo
-  (ex.: `férias`, `ausências`).
-- **skills**: skills a incluir, pelo nome da pasta (ver [criar-skill.md](criar-skill.md)).
-- **tools**: ferramentas de `tools.py`, como `tools.py:nome_da_funcao`.
-- **can_call_agents**: `true` dá ao agente as ferramentas `find_agents` e `call_agent`,
-  para descobrir e chamar outros agentes por A2A.
-- **server.port**: uma porta livre, diferente da dos outros agentes, para correr localmente.
+  - `gemini-3.5-flash` (Gemini), through Gemini Enterprise Agent Platform (formerly Vertex AI);
+  - `claude-sonnet-5-5`, Claude through the same platform's Model Garden (needs quota in
+    the Agentes-POC project);
+  - `anthropic/claude-sonnet-5-5`, Claude through the Anthropic API, with the key in
+    `ANTHROPIC_API_KEY` in `.env`. It is billed to the Anthropic account, not to GCP.
+- **instruction**: the system instructions.
+- **capabilities**: keywords by which the agent is found in the registry
+  (e.g. `holidays`, `absences`).
+- **skills**: skills to include, by folder name (see [criar-skill.md](criar-skill.md)).
+- **tools**: tools from `tools.py`, as `tools.py:function_name`.
+- **can_call_agents**: `true` gives the agent the `find_agents` and `call_agent` tools,
+  to discover and call other agents over A2A.
+- **server.port**: a free port, different from the other agents', to run locally.
 
-## 3. Escrever as ferramentas (`tools.py`)
+## 3. Write the tools (`tools.py`)
 
-Uma ferramenta é uma função Python com type hints e docstring. O ADK mostra a
-docstring ao modelo, por isso explique quando e como a usar.
+A tool is a Python function with type hints and a docstring. ADK shows the docstring to
+the model, so explain when and how to use it.
 
-Para registar um passo do processo na folha de registo, receba `tool_context` e
-chame `log_event`:
+To log a process step in the event log, take `tool_context` and call `log_event`:
 
 ```python
 from google.adk.tools import ToolContext
 from fleet import log_event
 
 def submeter_pedido(colaborador: str, dias: int, tool_context: ToolContext) -> dict:
-    """Submete um pedido de férias."""
+    """Submits a holiday request."""
     ...
-    log_event(tool_context, "pedido_submetido", f"{colaborador}: {dias} dias")
+    log_event(tool_context, "pedido_submetido", f"{colaborador}: {dias} days")
     return {"status": "ok"}
 ```
 
-O process id e o trace id são preenchidos automaticamente.
+The process id and the trace id are filled in automatically.
 
-## 4. Correr localmente
+## 4. Run locally
 
-Na raiz do repositório, uma vez:
+At the repository root, once:
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-cp .env.example .env      # e ajuste
-gcloud auth application-default login   # para o modelo (Agent Platform)
+cp .env.example .env      # and adjust it
+gcloud auth application-default login   # for the model (Agent Platform)
 ```
 
-Depois, em terminais separados:
+Then, in separate terminals:
 
 ```bash
 set -a; source .env; set +a
-uvicorn registry.app:app --port 8000        # registo A2A
-python agents/pedidos_ferias/agent.py       # o agente
+uvicorn registry.app:app --port 8000        # A2A registry
+python agents/pedidos_ferias/agent.py       # the agent
 ```
 
-O agente regista-se sozinho no arranque e volta a registar-se a cada 30 segundos
-(heartbeat). Para confirmar:
+The agent registers itself on start-up and registers again every 30 seconds (heartbeat).
+To check:
 
 ```bash
 curl localhost:8000/agents
@@ -90,59 +89,58 @@ curl "localhost:8000/agents/search?q=ferias"
 curl localhost:8001/.well-known/agent-card.json
 ```
 
-Para conversar com o agente numa interface web, use a do ADK:
-`adk web --port 8080 agents` (o porto 8000 é do registo; escolha o agente na lista).
+To chat with the agent in a web UI, use ADK's:
+`adk web --port 8080 agents` (port 8000 belongs to the registry; pick the agent in the list).
 
-## 5. Publicar
+## 5. Publish
 
-Abra um pull request com a pasta nova. Nesta fase a publicação no Agent Runtime
-(ex-Agent Engine) do projeto Agentes-POC ainda é manual; o passo automático
-(merge → deploy → registo) está previsto para a fase "plataforma". Referência:
-[Create an Agent2Agent agent no Agent Runtime](https://docs.cloud.google.com/gemini-enterprise-agent-platform/build/runtime/create-an-a2a-agent).
-Quando o agente corre fora da máquina local, defina `server.public_url` (ou
-`AGENT_PUBLIC_URL`) com o URL pelo qual os outros agentes lhe chegam.
+Open a pull request with the new folder. At this stage publishing to Agent Runtime
+(formerly Agent Engine) in the Agentes-POC project is still manual; the automatic step
+(merge → deploy → registration) is planned for the "platform" phase. Reference:
+[Create an Agent2Agent agent in Agent Runtime](https://docs.cloud.google.com/gemini-enterprise-agent-platform/build/runtime/create-an-a2a-agent).
+When the agent runs outside the local machine, set `server.public_url` (or
+`AGENT_PUBLIC_URL`) to the URL other agents reach it at.
 
-## Como os agentes se encontram e falam
+## How agents find and talk to each other
 
 ```
- agente A                        registo A2A                      agente B
+ agent A                         A2A registry                      agent B
     | --- POST /agents (card) -->     |     <-- POST /agents (card) --- |
     |                                 |                                 |
-    | find_agents("férias")           |                                 |
+    | find_agents("holidays")         |                                 |
     | --- GET /agents/search -------> |                                 |
-    | <-- [agente B, ...] ----------- |                                 |
+    | <-- [agent B, ...] ------------ |                                 |
     |                                                                   |
     | call_agent("agente_b", "...")                                     |
     | --- A2A message/send ------------------------------------------>  |
     |     metadata.process_id = proc-...                                |
     |     header traceparent = 00-<trace id>-...                        |
-    | <-- resposta -----------------------------------------------------|
+    | <-- answer -------------------------------------------------------|
 ```
 
-- O **process id** nasce no primeiro agente que trata o pedido (ou vem nos metadados
-  A2A, se quem chamou já o tinha) e fica no estado da sessão. Viaja em cada chamada
-  A2A, por isso todos os eventos de um processo têm o mesmo id, em todos os agentes.
-- O **trace id** viaja no cabeçalho W3C `traceparent`, por isso o Cloud Trace mostra
-  a cadeia de chamadas completa como um só trace.
+- The **process id** is born in the first agent that handles the request (or comes in the
+  A2A metadata, if the caller already had one) and stays in the session state. It travels
+  with every A2A call, so all events of a process have the same id, in every agent.
+- The **trace id** travels in the W3C `traceparent` header, so Cloud Trace shows the whole
+  chain of calls as a single trace.
 
-## Monitorização
+## Monitoring
 
-**Registo de eventos** (`FLEET_EVENTS_BACKEND`):
+**Event log** (`FLEET_EVENTS_BACKEND`):
 
-- `local` (omissão): ficheiro CSV `process-events.csv`.
-- `sheet`: Google Sheet `RH-Agentes/Dados/Registo-Processos`, no Drive de
-  pmai.demo.mail@gmail.com. Colunas: timestamp, process_id, trace_id, agente,
-  evento, detalhe. Como é uma conta Gmail pessoal, o acesso é por OAuth dessa conta:
-  1. Na consola GCP (Agentes-POC), ative a Google Sheets API e crie um OAuth client
-     ID do tipo **Desktop**; descarregue o `client_secret.json`.
-  2. `python -m fleet.google_auth --client-secret client_secret.json` e entre com a
-     conta pmai.demo.mail@gmail.com.
-  3. Defina `FLEET_EVENTS_SHEET_ID` com o id da Sheet (está no URL).
+- `local` (default): CSV file `process-events.csv`.
+- `sheet`: Google Sheet `RH-Agentes/Dados/Registo-Processos`, in the Drive of
+  pmai.demo.mail@gmail.com. Columns: timestamp, process_id, trace_id, agente,
+  evento, detalhe. As it is a personal Gmail account, access is through that account's OAuth:
+  1. In the GCP console (Agentes-POC), enable the Google Sheets API and create a **Desktop**
+     OAuth client ID; download `client_secret.json`.
+  2. `python -m fleet.google_auth --client-secret client_secret.json` and sign in with the
+     pmai.demo.mail@gmail.com account.
+  3. Set `FLEET_EVENTS_SHEET_ID` to the Sheet id (it is in the URL).
 
-Eventos automáticos: `pedido_recebido`, `resposta_enviada`, `chamada_agente`,
-`resposta_agente`, `erro_chamada_agente`. As ferramentas acrescentam os seus com
-`log_event`.
+Automatic events: `pedido_recebido`, `resposta_enviada`, `chamada_agente`,
+`resposta_agente`, `erro_chamada_agente`. Tools add their own with `log_event`.
 
-**Tracing** (`FLEET_TRACE_EXPORTER`): `console` imprime os spans no terminal; `gcp`
-envia para o Cloud Trace do projeto das credenciais (a service account agente-poc
-já tem `cloudtrace.agent`); `otlp` envia para um coletor local como o Jaeger.
+**Tracing** (`FLEET_TRACE_EXPORTER`): `console` prints the spans in the terminal; `gcp`
+sends them to Cloud Trace in the credentials' project (the agente-poc service account
+already has `cloudtrace.agent`); `otlp` sends them to a local collector such as Jaeger.

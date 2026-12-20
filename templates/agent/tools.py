@@ -1,11 +1,11 @@
-"""Ferramentas próprias deste agente.
+"""This agent's own tools.
 
-Cada ferramenta é uma função Python com type hints e docstring: o ADK usa a
-docstring para explicar ao modelo quando e como a usar. Liste-as em agent.yaml,
-em `tools:`, como "tools.py:nome_da_funcao".
+Each tool is a Python function with type hints and a docstring: ADK uses the
+docstring to explain to the model when and how to use it. List them in agent.yaml,
+under `tools:`, as "tools.py:function_name".
 
-Para registar um passo do processo na folha de registo, receba `tool_context`
-e chame log_event (o process id e o trace id são preenchidos sozinhos).
+To log a process step in the event log, take `tool_context` and call
+log_event (the process id and trace id are filled in automatically).
 """
 
 from datetime import datetime
@@ -17,13 +17,13 @@ from fleet import log_event
 
 
 def hora_atual(tool_context: ToolContext, fuso_horario: str = "Europe/Lisbon") -> dict:
-    """Devolve a data e hora atuais.
+    """Returns the current date and time.
 
     Args:
-        fuso_horario: fuso horário IANA, por exemplo "Europe/Lisbon".
+        fuso_horario: IANA time zone, for example "Europe/Lisbon".
 
     Returns:
-        A data e hora atuais nesse fuso horário.
+        The current date and time in that time zone.
     """
     agora = datetime.now(ZoneInfo(fuso_horario))
     log_event(tool_context, "hora_consultada", fuso_horario)

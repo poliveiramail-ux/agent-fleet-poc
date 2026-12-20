@@ -23,8 +23,8 @@ from .paths import home
 
 TIPOS_FONTE = {
     "sheet": "Google Sheet",
-    "pasta_drive": "Pasta do Google Drive com documentos",
-    "gmail": "Caixa de email (Gmail)",
+    "pasta_drive": "Google Drive folder with documents",
+    "gmail": "Email inbox (Gmail)",
 }
 
 
@@ -73,8 +73,8 @@ def obter_fonte(nome: str, tipo: str | None = None) -> Fonte:
     fontes = carregar_fontes()
     if nome not in fontes:
         conhecidas = ", ".join(fontes) or "nenhuma"
-        raise ValueError(f"Fonte de dados '{nome}' não existe em fontes.yaml (existem: {conhecidas})")
+        raise ValueError(f"Data source '{nome}' does not exist in fontes.yaml (available: {conhecidas})")
     fonte = fontes[nome]
     if tipo and fonte.tipo != tipo:
-        raise ValueError(f"A fonte '{nome}' é do tipo {fonte.tipo}, mas esta ferramenta precisa de {tipo}")
+        raise ValueError(f"The source '{nome}' is of type {fonte.tipo}, but this tool needs {tipo}")
     return fonte

@@ -127,9 +127,9 @@ class Componente:
                 nomes = aprovadores.autorizados(self.area)
                 if nomes:
                     return nomes, ""
-                return [], f"A área '{self.area}' não tem aprovador na lista de aprovadores."
+                return [], f"The area '{self.area}' has no approver in the approvers list."
             except Exception as e:  # noqa: BLE001
-                aviso = f"Lista de aprovadores indisponível ({e}); vale o aprovador gravado."
+                aviso = f"Approvers list unavailable ({e}); the saved approver applies."
                 return ([self.aprovador] if self.aprovador else []), aviso
         return ([self.aprovador] if self.aprovador else []), ""
 
@@ -233,16 +233,16 @@ class Componente:
         """O aprovador da área deste agente aceita que `de` o passe a chamar."""
         autorizados, aviso = self.aprovadores_autorizados()
         if not por.strip():
-            raise PermissionError("Indique o nome de quem aprova.")
+            raise PermissionError("Enter the name of the person approving.")
         if autorizados and not self.e_autorizado(por, autorizados):
-            raise PermissionError(f"Só {' ou '.join(autorizados)} pode aprovar ligações a {self.nome}.")
+            raise PermissionError(f"Only {' or '.join(autorizados)} can approve links to {self.nome}.")
         if not autorizados and aviso:
             raise PermissionError(aviso)
         ciclo = self.ler_ciclo()
         atuais = [x for x in ciclo.get("ligacoes_aprovadas") or [] if x.get("de") != de]
         ciclo["ligacoes_aprovadas"] = [*atuais, {"de": de, "por": por, "em": agora()}]
         ciclo["historico"].append({"em": agora(), "evento": "ligacao_aprovada", "por": por,
-                                   "detalhe": f"{de} pode chamar {self.nome}", "versao": self.versao()})
+                                   "detalhe": f"{de} can call {self.nome}", "versao": self.versao()})
         self._gravar(ciclo)
 
     # --- pendências (rascunho) ---------------------------------------------
@@ -313,7 +313,7 @@ class Componente:
     def marcar(self, indice: int, ok: bool, por: str = "", nota: str = "") -> None:
         res = self.resultados()
         if res[indice].get("resposta") is None:
-            raise ValueError("Corra o teste antes de o marcar")
+            raise ValueError("Run the test before marking it")
         res[indice].update(ok=ok, nota=nota, por=por, em=agora())
         self._gravar_resultados(res)
 
@@ -334,49 +334,49 @@ class Componente:
         motivos = []
         estado = self.estado()
         if estado == PRODUCAO:
-            return ["Já está em produção, sem alterações por aprovar."]
+            return ["Already in production, with no changes to approve."]
         if estado == RASCUNHO:
-            motivos += [f"Está em rascunho: {p.get('detalhe') or p.get('tipo')}" for p in self.pendencias()]
+            motivos += [f"It is a draft: {p.get('detalhe') or p.get('tipo')}" for p in self.pendencias()]
         if self.tipo == AGENTE and areas.e_principal(self) and not self.em_producao and not junto_com:
             if not [e for e in areas.especialistas(self.area) if e.em_producao]:
                 em_teste = [e.nome for e in areas.especialistas(self.area, incluir_teste=True)]
                 quem = f" ({', '.join(em_teste)})" if em_teste else ""
                 motivos.append(
-                    "O agente principal não vai sozinho para produção: é aprovado junto com o "
-                    f"primeiro especialista da área{quem}. Aprove o especialista."
+                    "The main agent doesn't go to production on its own: it is approved together with the "
+                    f"area's first specialist{quem}. Approve the specialist."
                 )
         elif self.tipo == AGENTE and self.area and not areas.e_principal(self):
             if areas.principal_da_area(self.area) is None:
-                motivos.append(f"Falta o agente principal da área {self.area} (a plataforma cria-o ao sincronizar).")
+                motivos.append(f"The main agent of the {self.area} area is missing (the platform creates it when it syncs).")
         res = self.resultados()
         if not res:
-            motivos.append("Não tem perguntas de teste.")
+            motivos.append("It has no test questions.")
         elif not all(r["ok"] is True for r in res):
             feitos = sum(1 for r in res if r["ok"] is True)
-            motivos.append(f"Testes certos: {feitos} de {len(res)}. Todos têm de estar certos.")
+            motivos.append(f"Tests right: {feitos} of {len(res)}. All of them must be right.")
         autorizados, aviso = self.aprovadores_autorizados()
         if self.area and not autorizados:
             motivos.append(aviso)
         if por is not None:
             if not por.strip():
-                motivos.append("Indique o nome de quem aprova.")
+                motivos.append("Enter the name of the person approving.")
             elif autorizados and not self.e_autorizado(por, autorizados):
-                onde = f" (área {self.area})" if self.area else ""
+                onde = f" (area {self.area})" if self.area else ""
                 motivos.append(
-                    f"Só {' ou '.join(autorizados)} pode aprovar{onde}: escreva o nome tal como está na "
-                    "lista de aprovadores, ou o email da área."
+                    f"Only {' or '.join(autorizados)} can approve{onde}: type the name exactly as it is in the "
+                    "approvers list, or the area email."
                 )
         for skill in self.skills:
             s = Componente(SKILL, skill)
             if not s.existe:
                 continue  # skill de outra pasta (ex.: dentro do agente); vai com o agente
             if s.estado() != PRODUCAO:
-                motivos.append(f"A skill '{skill}' tem de ser aprovada primeiro.")
+                motivos.append(f"The skill '{skill}' must be approved first.")
         principal = self.principal_a_aprovar_junto()
         if principal is not None:
             proprios = list(motivos)
             motivos += [
-                f"Agente principal {principal.nome} (aprovado junto): {m}"
+                f"Main agent {principal.nome} (approved together): {m}"
                 for m in principal.motivos_para_nao_aprovar(por, junto_com=self.nome)
                 if m not in proprios  # o aprovador é o mesmo (mesma área): não repetir
             ]
@@ -393,7 +393,7 @@ class Componente:
         aprovados = []
         principal = self.principal_a_aprovar_junto()
         if principal is not None:
-            principal._publicar(por, detalhe=f"junto com {self.nome}")
+            principal._publicar(por, detalhe=f"together with {self.nome}")
             aprovados.append(principal.nome)
         self._publicar(por)
         return [*aprovados, self.nome]

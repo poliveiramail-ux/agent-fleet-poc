@@ -140,10 +140,10 @@ def find(name: str, mime: str, parent: str | None) -> str | None:
 def folder(name: str, parent: str | None) -> str:
     existing = find(name, FOLDER, parent)
     if existing:
-        print(f"  pasta {name}: já existe")
+        print(f"  folder {name}: already exists")
         return existing
     body = {"name": name, "mimeType": FOLDER, "parents": [parent] if parent else []}
-    print(f"  pasta {name}: criada")
+    print(f"  folder {name}: created")
     return drive_service().files().create(body=body, fields="id").execute()["id"]
 
 
@@ -205,45 +205,45 @@ def upload_kb(parent: str, update: bool) -> None:
         existing = find(path.stem, DOC, parent)
         media = MediaFileUpload(str(path), mimetype="text/markdown", resumable=False)
         if existing and not update:
-            print(f"  {path.stem}: já existe (use --atualizar-kb para substituir)")
+            print(f"  {path.stem}: already exists (use --atualizar-kb to replace)")
             continue
         if existing:
             drive_service().files().update(fileId=existing, media_body=media).execute()
-            print(f"  {path.stem}: atualizado")
+            print(f"  {path.stem}: updated")
         else:
             body = {"name": path.stem, "mimeType": DOC, "parents": [parent]}
             drive_service().files().create(body=body, media_body=media, fields="id").execute()
-            print(f"  {path.stem}: criado (Google Doc)")
+            print(f"  {path.stem}: created (Google Doc)")
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Prepara a Sheet de férias e a base de conhecimento")
-    parser.add_argument("--email-teste", help="acrescenta um colaborador com este email")
-    parser.add_argument("--atualizar-kb", action="store_true", help="substitui os documentos da KB")
+    parser = argparse.ArgumentParser(description="Prepares the holiday Sheet and the knowledge base")
+    parser.add_argument("--email-teste", help="adds an employee with this email")
+    parser.add_argument("--atualizar-kb", action="store_true", help="replaces the KB documents")
     args = parser.parse_args()
 
     google_credentials(SCOPE_SHEETS, SCOPE_DRIVE)  # falha cedo, com instruções, se faltar permissão
-    print("Pastas:")
+    print("Folders:")
     root = folder("RH-Agentes", None)
     dados = folder("Dados", root)
     kb = folder("Knowledge-Base", root)
 
-    print("Sheet de férias:")
+    print("Holiday Sheet:")
     sheet_id = find("Ferias", SHEET, dados)
     if sheet_id:
-        print("  Ferias: já existe (não foi alterada)")
+        print("  Ferias: already exists (not changed)")
     else:
         sheet_id = create_ferias_sheet(dados, args.email_teste)
-        print("  Ferias: criada com dados de exemplo")
+        print("  Ferias: created with sample data")
 
-    print("Base de conhecimento:")
+    print("Knowledge base:")
     upload_kb(kb, args.atualizar_kb)
 
-    print("\nPonha no .env:")
+    print("\nAdd to .env:")
     print(f"FERIAS_SHEET_ID={sheet_id}")
     print(f"KB_FOLDER_ID={kb}")
     print(f"\nSheet: https://docs.google.com/spreadsheets/d/{sheet_id}/edit")
-    print(f"Base de conhecimento: https://drive.google.com/drive/folders/{kb}")
+    print(f"Knowledge base: https://drive.google.com/drive/folders/{kb}")
 
 
 if __name__ == "__main__":
