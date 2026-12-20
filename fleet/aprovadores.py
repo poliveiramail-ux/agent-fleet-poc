@@ -72,6 +72,29 @@ def autorizados(area: str) -> list[str]:
     return [n for n in (r.get("aprovador", ""), r.get("suplente", "")) if n]
 
 
+def emails(area: str) -> list[str]:
+    """Emails da linha da área (coluna email), em minúsculas."""
+    r = da_area(area)
+    return [e.strip().lower() for e in (r or {}).get("email", "").replace(";", ",").split(",") if e.strip()]
+
+
+def corresponde(por: str, nomes: list[str], mails: list[str]) -> bool:
+    """O que a pessoa escreveu é um dos nomes autorizados, ou o email da área?
+
+    Aceita o nome (sem distinguir maiúsculas e acentos), o email, ou "Nome <email>".
+    """
+    import re
+
+    texto = (por or "").strip()
+    if not texto:
+        return False
+    escritos = {e.lower() for e in re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", texto)}
+    if escritos & set(mails):
+        return True
+    sem_email = re.sub(r"[<(]?[\w.+-]+@[\w-]+(?:\.[\w-]+)+[>)]?", "", texto).strip()
+    n = normalize(sem_email).strip()
+    return bool(n) and any(normalize(a).strip() == n for a in nomes)
+
+
 def pode_aprovar(area: str, nome: str) -> bool:
-    n = normalize(nome).strip()
-    return any(normalize(a).strip() == n for a in autorizados(area))
+    return corresponde(nome, autorizados(area), emails(area))
