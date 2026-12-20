@@ -18,6 +18,12 @@ Configuração (.env):
     AGENT_REGISTRY_LOCATION=global
 Credenciais: as do `gcloud auth application-default login` (ou uma conta de serviço
 com o papel roles/agentregistry.editor).
+
+Cache: cada chamada ao Agent Registry demora cerca de 1 s. Os cartões e as pesquisas
+ficam em memória durante FLEET_REGISTRY_CACHE_SECONDS (omissão 60; 0 desliga). Um
+registo ou uma remoção feitos neste processo limpam a cache; os feitos noutro
+contentor só se veem aqui quando a cache expira. Os pedidos reutilizam a mesma
+ligação HTTPS.
 """
 
 from __future__ import annotations
@@ -47,6 +53,10 @@ _STOP = {
 }
 
 _creds = None
+# (tipo, chave...) -> (quando expira, valor)
+_cache: dict[tuple, tuple[float, Any]] = {}
+# Um cliente HTTP por event loop (reutiliza a ligação HTTPS).
+_clients: dict[int, tuple[asyncio.AbstractEventLoop, httpx.AsyncClient]] = {}
 
 
 def project() -> str:
@@ -132,7 +142,33 @@ def _score(card: dict[str, Any], query: str) -> int:
     return sum(1 for w in re.findall(r"\w+", _fold(query)) if len(w) >= 3 and w in text)
 
 
+# --- cache --------------------------------------------------------------------
+def cache_seconds() -> float:
+    return float(os.environ.get("FLEET_REGISTRY_CACHE_SECONDS", "60"))
+
+
+def _da_cache(chave: tuple) -> Any:
+    entrada = _cache.get(chave)
+    if entrada is None or entrada[0] < time.monotonic():
+        return None
+    return copy.deepcopy(entrada[1])
+
+
+def _para_cache(chave: tuple, valor: Any) -> None:
+    if cache_seconds() > 0 and valor:
+        _cache[chave] = (time.monotonic() + cache_seconds(), copy.deepcopy(valor))
+
+
+def limpar_cache() -> None:
+    _cache.clear()
+
+
 # --- HTTP ---------------------------------------------------------------------
+def _headers(creds) -> dict[str, str]:
+    quota = getattr(creds, "quota_project_id", None) or project()
+    return {"Authorization": f"Bearer {creds.token}", "x-goog-user-project": quota}
+
+
 def _headers_sync() -> dict[str, str]:
     global _creds
     import google.auth
@@ -142,16 +178,28 @@ def _headers_sync() -> dict[str, str]:
         _creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
     if not _creds.valid:
         _creds.refresh(Request())
-    headers = {"Authorization": f"Bearer {_creds.token}"}
-    quota = getattr(_creds, "quota_project_id", None) or project()
-    headers["x-goog-user-project"] = quota
-    return headers
+    return _headers(_creds)
+
+
+def _client() -> httpx.AsyncClient:
+    loop = asyncio.get_running_loop()
+    for k, (lp, _c) in list(_clients.items()):
+        if lp.is_closed():
+            _clients.pop(k, None)
+    entrada = _clients.get(id(loop))
+    if entrada is None or entrada[0] is not loop or entrada[1].is_closed:
+        entrada = (loop, httpx.AsyncClient(timeout=20))
+        _clients[id(loop)] = entrada
+    return entrada[1]
 
 
 async def _request(method: str, path: str, **kwargs) -> httpx.Response:
-    headers = await asyncio.to_thread(_headers_sync)
-    async with httpx.AsyncClient(timeout=20) as client:
-        return await client.request(method, f"{API}/{path}", headers=headers, **kwargs)
+    # Só vai a uma thread quando o token tem de ser obtido ou renovado.
+    if _creds is not None and _creds.valid:
+        headers = _headers(_creds)
+    else:
+        headers = await asyncio.to_thread(_headers_sync)
+    return await _client().request(method, f"{API}/{path}", headers=headers, **kwargs)
 
 
 async def _wait_operation(op: dict[str, Any], timeout: float = 30) -> None:
@@ -204,7 +252,9 @@ async def register(card: dict[str, Any], stage: str = PRODUCAO) -> bool:
         if r.status_code >= 400:
             logger.warning("Agent Registry recusou %s: %s %s", sid, r.status_code, r.text[:300])
             return False
+        limpar_cache()
         await _wait_operation(r.json())
+        limpar_cache()
         return True
     except Exception as e:  # noqa: BLE001
         logger.warning("Could not register '%s' in Agent Registry: %s", sid, e)
@@ -246,6 +296,7 @@ async def register_mcp_server(name: str, url: str, description: str, toolspec_js
 
 async def unregister(name: str, stage: str = PRODUCAO) -> None:
     sid = service_id(name, stage)
+    limpar_cache()
     try:
         r = await _request("DELETE", f"{parent()}/services/{sid}")
         if r.status_code not in (200, 404):
@@ -275,6 +326,9 @@ async def _search_raw(text: str) -> list[dict[str, Any]]:
 
 async def search(query: str, stages: list[str]) -> list[dict[str, Any]]:
     """Agentes com a capacidade pedida, nas fases pedidas (por ordem de preferência)."""
+    chave = ("search", " ".join(query.lower().split()), tuple(stages))
+    if (guardado := _da_cache(chave)) is not None:
+        return guardado
     text = search_string(query)
     try:
         agents = await _search_raw(text)
@@ -294,13 +348,20 @@ async def search(query: str, stages: list[str]) -> list[dict[str, Any]]:
         prev = best.get(card["name"])
         if prev is None or stages.index(st) < stages.index(prev["stage"]):
             best[card["name"]] = entry
-    return sorted(best.values(), key=lambda e: -e["score"])
+    out = sorted(best.values(), key=lambda e: -e["score"])
+    _para_cache(chave, out)
+    return out
 
 
 async def get_card(name: str, stages: list[str]) -> dict[str, Any] | None:
+    chave = ("card", name, tuple(stages))
+    if (guardado := _da_cache(chave)) is not None:
+        return guardado
     for st in stages:
         svc = await get_service(name, st)
         card = ((svc or {}).get("agentSpec") or {}).get("content")
         if card:
-            return clean_card(card)
+            card = clean_card(card)
+            _para_cache(chave, card)
+            return card
     return None

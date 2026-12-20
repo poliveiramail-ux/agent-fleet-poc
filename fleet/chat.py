@@ -36,9 +36,9 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.adk.tools import ToolContext
 
-from . import areas, ciclo, registry_client
+from . import areas, registry_client
 from .a2a_tools import CALLER_KEY, enviar, pedido_a2a
-from .builder import LAST_ANSWER_KEY, resolve_model
+from .builder import LAST_ANSWER_KEY, config_raciocinio, resolve_model
 from .catalogo import STAGE_PRODUCAO
 from .events import get_event_logger
 from .paths import home
@@ -74,18 +74,7 @@ Reply in the language the employee writes in.
 # --- áreas em produção ---------------------------------------------------------------
 def areas_em_producao() -> list[dict[str, Any]]:
     """Áreas com agente principal em produção e o que os especialistas delas tratam."""
-    out = []
-    for c in ciclo.listar(ciclo.AGENTE):
-        if not areas.e_principal(c) or not c.em_producao or c.estado() == ciclo.RETIRADO:
-            continue
-        especialistas = [areas.resumo_especialista(e, publicado=True) for e in areas.especialistas(c.area)]
-        out.append({
-            "area": c.area,
-            "principal": c.nome,
-            "trata": [e["descricao"] for e in especialistas if e["descricao"]],
-            "palavras_chave": sorted({k for e in especialistas for k in e["capacidades"]}),
-        })
-    return sorted(out, key=lambda a: normalize(a["area"]))
+    return areas.resumo_areas(incluir_teste=False)
 
 
 def _principal(area: str) -> str | None:
@@ -179,6 +168,7 @@ class Chat:
             model=resolve_model(model),
             instruction=INSTRUCAO,
             tools=[self._ferramenta_areas(), self._ferramenta_perguntar()],
+            generate_content_config=config_raciocinio(model, encaminha=True),
             before_agent_callback=self._antes,
             after_model_callback=self._depois_modelo,
             after_tool_callback=self._depois_ferramenta,

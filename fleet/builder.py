@@ -35,7 +35,31 @@ If no agent fits, say so clearly instead of making up an answer.
 """
 
 
+PRINCIPAL_INSTRUCTION = """
+Other areas: areas_da_organizacao lists the organisation's other areas, what each one handles
+and the name of each area's main agent. Pass a part that belongs to another area straight to
+that main agent with call_agent. An area that is not in that list does not exist yet: do not
+look for it with find_agents (use registar_sem_dono).
+"""
+
+
+EMAIL_INSTRUCTION = """
+Read the HR inbox (ler_emails) only when the message says that an email arrived there, or
+asks you to read it. When the message already contains the request (for example it comes
+from another agent or from the employee chat), do not read the inbox: work from the message.
+Reply by email only to a request that came by email (it has an email_id); otherwise give
+your answer in your reply.
+"""
+
+
 ANTHROPIC_PREFIX = "anthropic/"
+# Raciocínio do Gemini (thinking level). Sem limite, o Gemini 3.5 flash chega a gastar
+# milhares de tokens a pensar (cerca de 20 s) antes de responder.
+#   FLEET_RACIOCINIO_ENCAMINHAR  receção do chat e principais, que só encaminham (omissão minimal)
+#   FLEET_RACIOCINIO             especialistas (omissão low)
+# Valores: minimal | low | medium | high | auto (auto = o Gemini decide). Um agente pode
+# escolher o seu no agent.yaml (raciocinio:).
+NIVEIS_RACIOCINIO = {"minimal", "low", "medium", "high"}
 LAST_ANSWER_KEY = "temp:fleet_ultima_resposta"
 CANAIS = {"portal": "portal", "sandbox": "portal (test)", "testes": "test questions", "gatilho": "email inbox"}
 
@@ -57,6 +81,37 @@ def resolve_model(model: str | BaseLlm) -> str | BaseLlm:
 
         return AnthropicLlm(model=model.removeprefix(ANTHROPIC_PREFIX))
     return model
+
+
+def raciocinio_de(model: str | BaseLlm, encaminha: bool, escolhido: str = "") -> str | None:
+    """Nível de raciocínio a pedir ao modelo, ou None para não mexer (modelos não Gemini, auto)."""
+    nome = model if isinstance(model, str) else getattr(model, "model", "")
+    if not isinstance(nome, str) or not nome.startswith("gemini-"):
+        return None
+    if escolhido:
+        nivel = escolhido
+    elif encaminha:
+        nivel = os.environ.get("FLEET_RACIOCINIO_ENCAMINHAR", "minimal")
+    else:
+        nivel = os.environ.get("FLEET_RACIOCINIO", "low")
+    nivel = nivel.strip().lower()
+    if nivel not in NIVEIS_RACIOCINIO:
+        if nivel not in ("", "auto"):
+            logger.warning("Unknown thinking level '%s' (ignored)", nivel)
+        return None
+    return nivel
+
+
+def config_raciocinio(model: str | BaseLlm, encaminha: bool, escolhido: str = ""):
+    """generate_content_config para o LlmAgent, com o nível de raciocínio (ou None)."""
+    nivel = raciocinio_de(model, encaminha, escolhido)
+    if nivel is None:
+        return None
+    from google.genai import types
+
+    return types.GenerateContentConfig(
+        thinking_config=types.ThinkingConfig(thinking_level=nivel.upper())
+    )
 
 
 ENTRADA_INSTRUCTION = """
@@ -214,6 +269,23 @@ class FleetAgent:
 
         return [registar_sem_dono, enviar_para_triagem]
 
+    def _ferramenta_areas(self):
+        from . import areas
+
+        teste = self.stage != catalogo.STAGE_PRODUCAO
+        minha = self.config.area
+
+        def areas_da_organizacao() -> dict[str, Any]:
+            """Lists the organisation's other areas: name, main agent, what they handle and keywords.
+
+            Returns:
+                The other areas and the name of each one's main agent (call it with call_agent).
+            """
+            lista = [a for a in areas.resumo_areas(incluir_teste=teste) if not areas.mesma_area(a["area"], minha)]
+            return {"status": "ok", "areas": lista}
+
+        return areas_da_organizacao
+
     # --- agente ADK ----------------------------------------------------------
     def _build_agent(self, model: str | BaseLlm) -> LlmAgent:
         cfg = self.config
@@ -223,6 +295,7 @@ class FleetAgent:
             tools += list(make_a2a_tools(self.stage, cfg.area))
         if cfg.papel == "principal":
             tools.append(self._ferramenta_especialistas())
+            tools.append(self._ferramenta_areas())
             tools += self._ferramentas_pendentes()
         if self.skills:
             tools.append(
@@ -234,6 +307,10 @@ class FleetAgent:
         instruction = cfg.instruction.strip()
         if self.calls_agents and cfg.papel != "principal":
             instruction += "\n" + A2A_INSTRUCTION
+        if cfg.papel == "principal":
+            instruction += "\n" + PRINCIPAL_INSTRUCTION
+        if any(c.get("tipo") == "email_ler" for c in cfg.ferramentas):
+            instruction += "\n" + EMAIL_INSTRUCTION
         if cfg.depende_de:
             instruction += (
                 "\nAgents you depend on (call them directly by name with call_agent; "
@@ -249,6 +326,7 @@ class FleetAgent:
             model=resolve_model(model),
             instruction=instruction,
             tools=tools,
+            generate_content_config=config_raciocinio(model, cfg.papel == "principal", cfg.raciocinio),
             before_agent_callback=self._before_agent,
             after_agent_callback=self._after_agent,
             after_model_callback=self._after_model,

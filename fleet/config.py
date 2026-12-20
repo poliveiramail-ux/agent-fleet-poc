@@ -71,6 +71,9 @@ class AgentConfig(BaseModel):
     testes: list[CasoTeste] = Field(default_factory=list)
     # O que faz o agente trabalhar sozinho em produção, ex.: [{tipo: email_novo}].
     gatilhos: list[dict[str, Any]] = Field(default_factory=list)
+    # Raciocínio do Gemini antes de responder: minimal | low | medium | high | auto.
+    # Vazio: a omissão da plataforma (fleet/builder.py, raciocinio_de).
+    raciocinio: str = ""
     server: ServerConfig = Field(default_factory=ServerConfig)
 
     @field_validator("name")

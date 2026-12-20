@@ -25,6 +25,9 @@ from .process import PROCESS_ID_KEY, current_process_id
 from .texto import normalize
 
 CALL_TIMEOUT = float(os.environ.get("FLEET_A2A_TIMEOUT", "120"))
+# Pesquisas no registo por pedido: sem limite, um agente pode ficar a pesquisar
+# variações da mesma palavra (cada volta custa uma chamada ao modelo e outra ao registo).
+MAX_PESQUISAS = int(os.environ.get("FLEET_MAX_PESQUISAS", "3"))
 # Metadado A2A com o nome de quem chama (para o mapa de relações do portal).
 CALLER_KEY = "caller"
 PRODUCAO = "producao"
@@ -104,6 +107,15 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = ""):
         Returns:
             List of agents found, with name, description and skills.
         """
+        chave = f"temp:fleet_pesquisas:{tool_context.invocation_id}"
+        feitas = int(tool_context.state.get(chave, 0) or 0)
+        if MAX_PESQUISAS > 0 and feitas >= MAX_PESQUISAS:
+            return {"status": "error", "error": (
+                f"Search limit reached ({MAX_PESQUISAS} searches for this request). Do not search again: "
+                "use the agents you already found, or say clearly that no agent handles it "
+                "(a main agent uses registar_sem_dono)."
+            )}
+        tool_context.state[chave] = feitas + 1
         try:
             results = await registry_client.search(capability, stages)
         except Exception as e:  # noqa: BLE001
