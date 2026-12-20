@@ -212,12 +212,16 @@ async def register(card: dict[str, Any], stage: str = PRODUCAO) -> bool:
 
 
 async def register_mcp_server(name: str, url: str, description: str, toolspec_json: str) -> bool:
-    """Cria ou atualiza o Service de um servidor MCP (com a lista de ferramentas)."""
+    """Cria ou atualiza o Service de um servidor MCP (com a lista de ferramentas).
+
+    mcpServerSpec.content é um objeto JSON (protobuf Struct), não texto.
+    """
+    spec = json.loads(toolspec_json)
     body = {
         "displayName": name[:63],
         "description": description[:2048],
         "interfaces": [{"url": url, "protocolBinding": "JSONRPC"}],
-        "mcpServerSpec": {"type": "TOOL_SPEC", "content": toolspec_json},
+        "mcpServerSpec": {"type": "TOOL_SPEC", "content": spec},
     }
     sid = service_id(name, PRODUCAO)
     try:
@@ -226,7 +230,7 @@ async def register_mcp_server(name: str, url: str, description: str, toolspec_js
             r = await _request("POST", f"{parent()}/services", params={"serviceId": sid}, json=body)
         elif r.status_code < 400:
             atual = r.json()
-            if (atual.get("mcpServerSpec") or {}).get("content") == toolspec_json and atual.get("interfaces") == body["interfaces"]:
+            if (atual.get("mcpServerSpec") or {}).get("content") == spec and atual.get("interfaces") == body["interfaces"]:
                 return True
             r = await _request("PATCH", f"{parent()}/services/{sid}",
                                params={"updateMask": "displayName,description,interfaces,mcpServerSpec"}, json=body)
