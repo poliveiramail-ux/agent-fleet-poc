@@ -34,9 +34,6 @@
   .escrever textarea { resize: none; height: 48px; }
   .boas-vindas { margin: auto; max-width: 560px; text-align: center; color: var(--muted); }
   .boas-vindas h2 { color: var(--text); font-size: 20px; margin-bottom: 6px; }
-  .areas { text-align: left; margin-top: 16px; }
-  .areas > div { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; }
-  .areas b { color: var(--text); }
   .entrar { max-width: 380px; margin: 12vh auto; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 24px; }
   .entrar h2 { margin: 0 0 4px; font-size: 18px; }
   .entrar label { display: block; font-size: 13px; color: var(--muted); margin: 14px 0 4px; }
@@ -140,7 +137,7 @@ async function abrir(id) {
   const msgs = $("msgs");
   msgs.replaceChildren();
   document.querySelectorAll(".conv").forEach((b) => b.classList.remove("ativo"));
-  if (!id) { await boasVindas(); $("texto").focus(); return; }
+  if (!id) { boasVindas(); $("texto").focus(); return; }
   try {
     const c = await api(`/api/chat/conversas/${encodeURIComponent(id)}?pessoa=${encodeURIComponent(pessoa.email)}`);
     c.mensagens.forEach(desenhar);
@@ -148,22 +145,10 @@ async function abrir(id) {
   } catch (e) { msgs.append(el("div", "erro-txt", e.message)); }
 }
 
-async function boasVindas() {
+function boasVindas() {
   const caixa = el("div", "boas-vindas");
   caixa.append(el("h2", null, `Hello, ${pessoa.nome.split(" ")[0]}`));
   caixa.append(el("div", null, "Ask a question or make a request. It goes to the area that handles it."));
-  try {
-    const { areas } = await api("/api/chat/areas");
-    const lista = el("div", "areas");
-    if (!areas.length) lista.append(el("div", null, "No area is taking requests here yet."));
-    for (const a of areas) {
-      const d = el("div");
-      d.append(el("b", null, a.area));
-      if (a.trata.length) d.append(el("div", null, a.trata.join(" · ")));
-      lista.append(d);
-    }
-    caixa.append(lista);
-  } catch (e) { caixa.append(el("div", "erro-txt", e.message)); }
   $("msgs").append(caixa);
 }
 

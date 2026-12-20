@@ -119,12 +119,6 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
     def pagina_chat() -> str:
         return (STATIC / "chat.html").read_text(encoding="utf-8")
 
-    @app.get("/api/chat/areas")
-    def chat_areas() -> dict[str, Any]:
-        from .chat import areas_em_producao
-
-        return {"areas": [{"area": a["area"], "trata": a["trata"]} for a in areas_em_producao()]}
-
     @app.get("/api/chat/conversas")
     def chat_conversas(pessoa: str) -> dict[str, Any]:
         from .chat import listar_conversas
