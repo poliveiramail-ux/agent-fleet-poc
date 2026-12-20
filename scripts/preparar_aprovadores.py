@@ -11,6 +11,12 @@ Uso (na raiz do repositório, com o token OAuth da conta do RH):
 
     python scripts/preparar_aprovadores.py
     python scripts/preparar_aprovadores.py --aprovador "Pedro"   # nome nas linhas de exemplo
+    python scripts/preparar_aprovadores.py --ferramentas          # + separador Ferramentas
+
+--ferramentas cria o separador Ferramentas (permissões de ferramentas por área,
+fleet/permissoes.py), com as ferramentas que os agentes já existentes usam, confirmadas
+em nome do --aprovador. A partir daí, ferramentas novas numa área precisam de uma linha
+confirmada pelo aprovador dela. Sem este separador, o protótipo não restringe.
 
 No fim mostra a linha a pôr no .env (APROVADORES_SHEET_ID). Se a Sheet já existir,
 não é alterada. Edite-a no Google Sheets para pôr os aprovadores reais.
@@ -44,6 +50,7 @@ AREAS = [
 def main() -> None:
     parser = argparse.ArgumentParser(description="Cria a Sheet de aprovadores por área")
     parser.add_argument("--aprovador", default="Pedro", help="nome a pôr como aprovador nas linhas de exemplo")
+    parser.add_argument("--ferramentas", action="store_true", help="cria o separador Ferramentas")
     args = parser.parse_args()
 
     import gspread
@@ -64,9 +71,32 @@ def main() -> None:
         ws.format("1:1", {"textFormat": {"bold": True}})
         sheet_id = sh.id
         print("  Aprovadores: criada com áreas de exemplo")
+    if args.ferramentas:
+        criar_ferramentas(sheet_id, args.aprovador)
     print("\nPonha no .env:")
     print(f"APROVADORES_SHEET_ID={sheet_id}")
     print(f"\nSheet: https://docs.google.com/spreadsheets/d/{sheet_id}/edit")
+
+
+def criar_ferramentas(sheet_id: str, aprovador: str) -> None:
+    import gspread
+
+    from fleet import ciclo
+    from fleet.permissoes import COLUNAS, SEPARADOR
+
+    sh = gspread.authorize(google_credentials(SCOPE_SHEETS)).open_by_key(sheet_id)
+    if SEPARADOR in [w.title for w in sh.worksheets()]:
+        print(f"  {SEPARADOR}: já existe (não foi alterado)")
+        return
+    linhas = set()
+    for c in ciclo.listar(ciclo.AGENTE):
+        if c.area and c.estado() != ciclo.RETIRADO:
+            for f in c.ferramentas:
+                linhas.add((c.area, f.get("tipo", ""), f.get("fonte", "")))
+    ws = sh.add_worksheet(title=SEPARADOR, rows=200, cols=len(COLUNAS))
+    ws.update([COLUNAS, *[[a, t, f, aprovador] for a, t, f in sorted(linhas)]], value_input_option="RAW")
+    ws.freeze(rows=1)
+    print(f"  {SEPARADOR}: criado com {len(linhas)} permissões dos agentes existentes")
 
 
 if __name__ == "__main__":

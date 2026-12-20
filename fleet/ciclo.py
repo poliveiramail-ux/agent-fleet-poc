@@ -212,6 +212,27 @@ class Componente:
             ciclo["retirado"] = False
         self._gravar(ciclo)
 
+    # --- ligações observadas, aprovadas pelo dono ------------------------------
+    def ligacoes_aprovadas(self) -> list[str]:
+        """Agentes cuja chamada a este (descoberta por pesquisa) o dono deste aprovou."""
+        return [x["de"] for x in self.ler_ciclo().get("ligacoes_aprovadas") or []]
+
+    def aprovar_ligacao(self, de: str, por: str) -> None:
+        """O aprovador da área deste agente aceita que `de` o passe a chamar."""
+        autorizados, aviso = self.aprovadores_autorizados()
+        if not por.strip():
+            raise PermissionError("Indique o nome de quem aprova.")
+        if autorizados and normalize(por).strip() not in {normalize(a).strip() for a in autorizados}:
+            raise PermissionError(f"Só {' ou '.join(autorizados)} pode aprovar ligações a {self.nome}.")
+        if not autorizados and aviso:
+            raise PermissionError(aviso)
+        ciclo = self.ler_ciclo()
+        atuais = [x for x in ciclo.get("ligacoes_aprovadas") or [] if x.get("de") != de]
+        ciclo["ligacoes_aprovadas"] = [*atuais, {"de": de, "por": por, "em": agora()}]
+        ciclo["historico"].append({"em": agora(), "evento": "ligacao_aprovada", "por": por,
+                                   "detalhe": f"{de} pode chamar {self.nome}", "versao": self.versao()})
+        self._gravar(ciclo)
+
     # --- pendências (rascunho) ---------------------------------------------
     def pendencias(self) -> list[dict[str, str]]:
         """O que falta resolver fora do agente (ex.: a área na lista de aprovadores)."""

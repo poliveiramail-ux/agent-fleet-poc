@@ -211,6 +211,35 @@ async def register(card: dict[str, Any], stage: str = PRODUCAO) -> bool:
         return False
 
 
+async def register_mcp_server(name: str, url: str, description: str, toolspec_json: str) -> bool:
+    """Cria ou atualiza o Service de um servidor MCP (com a lista de ferramentas)."""
+    body = {
+        "displayName": name[:63],
+        "description": description[:2048],
+        "interfaces": [{"url": url, "protocolBinding": "JSONRPC"}],
+        "mcpServerSpec": {"type": "TOOL_SPEC", "content": toolspec_json},
+    }
+    sid = service_id(name, PRODUCAO)
+    try:
+        r = await _request("GET", f"{parent()}/services/{sid}")
+        if r.status_code == 404:
+            r = await _request("POST", f"{parent()}/services", params={"serviceId": sid}, json=body)
+        elif r.status_code < 400:
+            atual = r.json()
+            if (atual.get("mcpServerSpec") or {}).get("content") == toolspec_json and atual.get("interfaces") == body["interfaces"]:
+                return True
+            r = await _request("PATCH", f"{parent()}/services/{sid}",
+                               params={"updateMask": "displayName,description,interfaces,mcpServerSpec"}, json=body)
+        if r.status_code >= 400:
+            logger.warning("Agent Registry recusou o servidor MCP %s: %s %s", sid, r.status_code, r.text[:300])
+            return False
+        await _wait_operation(r.json())
+        return True
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Não foi possível registar o servidor MCP '%s' no Agent Registry: %s", sid, e)
+        return False
+
+
 async def unregister(name: str, stage: str = PRODUCAO) -> None:
     sid = service_id(name, stage)
     try:

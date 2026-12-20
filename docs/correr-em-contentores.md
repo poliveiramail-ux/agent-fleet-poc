@@ -6,6 +6,7 @@ Dois contentores no seu PC e o catálogo de agentes no Google Agent Registry:
 | --- | --- | --- |
 | `portal` | Portal, criador e cópias de teste (escritas simuladas) | http://localhost:8080 |
 | `executor` | Todos os agentes em produção; cada um tem o seu endereço A2A `http://executor:8200/agentes/<nome>/` e é carregado quando é chamado | http://localhost:8200/health |
+| `mcp` | Servidor MCP fleet-workspace: as ferramentas do catálogo (Sheets, Drive, Gmail), com as permissões de cada área; registado no Agent Registry | http://localhost:8300/health |
 
 O Agent Registry (na nuvem) guarda só o cartão de cada agente. As chamadas entre
 agentes são diretas, entre os contentores. A base de conhecimento (pasta do Drive),

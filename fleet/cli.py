@@ -4,6 +4,8 @@
     fleet portal       só o portal, o criador e as cópias de teste (contentor "portal")
     fleet executor     todos os agentes em produção num só serviço, cada um no seu
                        endereço A2A (contentor "executor"; pode ter várias réplicas)
+    fleet mcp          servidor MCP fleet-workspace com as ferramentas do catálogo
+                       (contentor "mcp"; os agentes usam-no com FLEET_MCP_URL)
     fleet procurar <texto>             procura agentes em produção no registo
     fleet chamar <agente> <pergunta>   faz uma pergunta a um agente em produção (A2A)
     fleet estado       lista agentes e skills com o estado (teste, producao...)
@@ -31,6 +33,10 @@ def main(argv: list[str] | None = None) -> None:
         from .chamar import main as chamar
 
         chamar(cmd, argv)
+    elif cmd == "mcp":
+        from .mcp_workspace import main as mcp
+
+        mcp(argv)
     elif cmd == "executor":
         from .executor import main as executor
 

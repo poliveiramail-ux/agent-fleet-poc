@@ -241,7 +241,16 @@ async function vistaComponente(tipo, nome) {
       <div class="card"><h3 style="margin-top:0">Mapa de relações</h3>
         <p class="muted" style="margin-top:0">Cada ligação sai da direita de um nó e entra na esquerda do seguinte, como num workflow.</p><div class="legend" style="margin-bottom:8px">
         <span>── declarada</span><span>- - - provável (pelas instruções e palavras-chave)</span><span style="color:var(--prod)">━━ observada nos testes</span></div>
-      <div id="grafo"></div><ul>${c.relacoes.resumo.map(f => `<li>${esc(f)}</li>`).join("")}</ul></div>`;
+      <div id="grafo"></div><ul>${c.relacoes.resumo.map(f => `<li>${esc(f)}</li>`).join("")}</ul></div>
+      ${(c.relacoes.ligacoes_por_aprovar || []).length ? `<div class="card"><h3 style="margin-top:0">Ligações por aprovar</h3>
+        <p class="muted" style="margin-top:0">Chamadas observadas nos testes que não estavam declaradas (o agente encontrou o outro por pesquisa). O aprovador da área do agente chamado decide se ficam.</p>
+        <table><tbody>${c.relacoes.ligacoes_por_aprovar.map(l => `<tr><td>${esc(l.de)} → <b>${esc(l.para)}</b>${l.area ? ` <span class="muted">(área ${esc(l.area)})</span>` : ""}</td>
+          <td><button class="ok" data-lig-de="${esc(l.de)}" data-lig-para="${esc(l.para)}">Aprovar ligação</button></td></tr>`).join("")}</tbody></table></div>` : ""}`;
+    el.querySelectorAll("[data-lig-para]").forEach(b => b.onclick = async () => {
+      const por = st.nome || prompt("O seu nome (aprovador da área do agente chamado)") || "";
+      try { await api(`/api/ligacoes/${b.dataset.ligPara}/aprovar`, { de: b.dataset.ligDe, por }); } catch (e) { alertar(e); }
+      vistaComponente(tipo, nome);
+    });
     desenharGrafo(document.getElementById("grafo"), c.relacoes);
     (c.fluxo || []).forEach((f, i) => desenharFluxo(document.getElementById(`fluxo-${i}`), f));
   }

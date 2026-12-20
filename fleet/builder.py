@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
 from pathlib import Path
 from typing import Any
 
@@ -58,6 +59,13 @@ def resolve_model(model: str | BaseLlm) -> str | BaseLlm:
     return model
 
 
+ENTRADA_INSTRUCTION = """
+É o dono de uma porta de entrada (ex.: a caixa de email): o que lá chega pode não ser
+seu. Se um pedido não é do seu trabalho, procure com find_agents o agente principal da
+área certa e passe-lho com call_agent; responda a quem pediu com a resposta dele.
+"""
+
+
 TEST_INSTRUCTION = """
 ATENÇÃO: está a correr em FASE DE TESTE. As ferramentas que alteram dados ou enviam
 emails não executam e devolvem status "simulado". Responda como se tivessem
@@ -104,6 +112,33 @@ class FleetAgent:
             or self.config.can_call_agents
             or catalogo.usa_agentes(self.config.ferramentas)
         )
+
+    # --- ferramentas do catálogo: servidor MCP ou no próprio processo ------------------
+    def _ferramentas_catalogo(self, cfgs: list[dict[str, Any]]) -> list[Any]:
+        """Com FLEET_MCP_URL, pelo servidor MCP fleet-workspace (fleet/mcp_workspace.py);
+        sem ele, as mesmas ferramentas correm dentro do processo do agente."""
+        url = os.environ.get("FLEET_MCP_URL", "")
+        uteis = [c for c in cfgs if c.get("tipo") != "agentes_chamar"]
+        if not url or not uteis:
+            return catalogo.construir(cfgs, self.ctx)
+        for c in uteis:
+            if erros := catalogo.validar(c):
+                raise ValueError("; ".join(erros))
+        from google.adk.tools.mcp_tool import McpToolset, StreamableHTTPConnectionParams
+
+        from . import mcp_workspace as mw
+        from .process import PROCESS_ID_KEY
+
+        from urllib.parse import quote
+
+        # Cabeçalhos HTTP só levam ASCII: a área ("Férias e ausências") vai codificada.
+        cabecalhos = {"X-Fleet-Agente": self.config.name, "X-Fleet-Area": quote(self.config.area),
+                      "X-Fleet-Fase": self.stage}
+        return [McpToolset(
+            connection_params=StreamableHTTPConnectionParams(url=url, headers=cabecalhos, timeout=30),
+            tool_filter=mw.nomes_para(uteis),
+            header_provider=lambda ctx: {"X-Fleet-Processo": str(ctx.state.get(PROCESS_ID_KEY) or "")},
+        )]
 
     # --- agente principal da área ---------------------------------------------
     def especialistas(self) -> list[dict[str, Any]]:
@@ -183,7 +218,7 @@ class FleetAgent:
     def _build_agent(self, model: str | BaseLlm) -> LlmAgent:
         cfg = self.config
         tools: list[Any] = load_local_tools(cfg.tools, self.dir)
-        tools += catalogo.construir(cfg.ferramentas, self.ctx)
+        tools += self._ferramentas_catalogo(cfg.ferramentas)
         if self.calls_agents:
             tools += list(make_a2a_tools(self.stage, cfg.area))
         if cfg.papel == "principal":
@@ -199,6 +234,13 @@ class FleetAgent:
         instruction = cfg.instruction.strip()
         if self.calls_agents and cfg.papel != "principal":
             instruction += "\n" + A2A_INSTRUCTION
+        if cfg.depende_de:
+            instruction += (
+                "\nAgentes de que depende (chame-os diretamente pelo nome com call_agent; "
+                "use find_agents só para casos novos): " + ", ".join(cfg.depende_de) + ".\n"
+            )
+        if cfg.gatilhos:
+            instruction += "\n" + ENTRADA_INSTRUCTION
         if self.stage != catalogo.STAGE_PRODUCAO:
             instruction += "\n" + TEST_INSTRUCTION
         return LlmAgent(

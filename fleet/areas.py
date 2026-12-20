@@ -205,6 +205,13 @@ def manter() -> list[str]:
         if pend and normalize(c.area).strip() in validas:
             c.resolver_pendencia(PENDENCIA_AREA, por="plataforma")
             mudancas.append(f"{c.nome}: a área {c.area} já existe; voltou a teste")
+    from . import permissoes
+
+    for c in agentes:
+        if any(p.get("tipo") == "permissao_em_falta" for p in c.pendencias()):
+            if not permissoes.em_falta(c.area, c.ferramentas):
+                c.resolver_pendencia("permissao_em_falta", por="plataforma")
+                mudancas.append(f"{c.nome}: ferramentas autorizadas pela área")
     for c in agentes:
         if e_principal(c) or not c.area or c.estado() in (ciclo.RETIRADO, ciclo.RASCUNHO):
             continue

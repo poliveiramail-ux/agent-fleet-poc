@@ -1,4 +1,4 @@
-# Protótipo em contentores: portal + executor partilhado de agentes.
+# Protótipo em contentores: portal + executor partilhado de agentes + servidor MCP.
 #
 #   docker compose up --build        (na pasta do repositório)
 #   portal: http://localhost:8080
@@ -8,6 +8,8 @@
 #             http://executor:8200/agentes/<nome>/ e com o seu cartão no Agent Registry.
 #             Carrega cada agente quando é chamado. Pode ter várias réplicas
 #             (docker compose up --scale executor=3, com FLEET_GATILHOS=0 em todas menos uma).
+# - mcp:      servidor MCP fleet-workspace com as ferramentas do catálogo (Sheets, Drive,
+#             Gmail), registado no Agent Registry. Confirma as permissões de cada área.
 #
 # Antes de arrancar, ponha no .env (ver docs/correr-em-contentores.md):
 #   FLEET_REGISTRY=agent_registry
@@ -27,6 +29,7 @@ x-fleet: &fleet
     FLEET_REGISTRY: agent_registry
     FLEET_GOOGLE_TOKEN: /root/.config/agent-fleet/google-token.json
     FLEET_EVENTS_FILE: /fleet-home/process-events.csv
+    FLEET_MCP_URL: http://mcp:8300/mcp
 
 services:
   portal:
@@ -35,6 +38,7 @@ services:
     environment:
       <<: *env
       FLEET_PUBLIC_HOST: portal
+    depends_on: [mcp]
     ports:
       - "${FLEET_PORTAL_PORT:-8080}:8080"   # porta no PC: FLEET_PORTAL_PORT no .env se a 8080 estiver ocupada
 
@@ -45,5 +49,15 @@ services:
       <<: *env
       FLEET_PUBLIC_HOST: executor
       FLEET_GATILHOS: "1"
+    depends_on: [mcp]
     ports:
       - "8200:8200"   # só para ver http://localhost:8200/health
+
+  mcp:
+    <<: *fleet
+    command: ["fleet", "mcp", "--porta", "8300"]
+    environment:
+      <<: *env
+      FLEET_PUBLIC_HOST: mcp
+    ports:
+      - "8300:8300"   # só para ver http://localhost:8300/health
