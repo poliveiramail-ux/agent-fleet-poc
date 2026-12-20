@@ -5,7 +5,9 @@ Junta três tipos de ligação:
   - prováveis: agentes que ele deve chamar (capacidades deles que aparecem nas suas
     instruções) e agentes que o devem chamar (as capacidades dele aparecem nas
     instruções de agentes que pedem ajuda a outros);
-  - observadas: chamadas reais entre agentes feitas durante os testes.
+  - observadas: chamadas reais entre agentes feitas durante os testes. As que não estão
+    declaradas (depende_de) foram descobertas por pesquisa: ficam "por aprovar" até o
+    aprovador da área do agente chamado (o dono) as aceitar.
 """
 
 from __future__ import annotations
@@ -46,6 +48,17 @@ def _ferramentas_totais(c: ciclo.Componente) -> list[dict[str, Any]]:
         if sc.existe:
             ferr += sc.ferramentas
     return ferr
+
+
+def _ligacao_natural(de: str, alvo: ciclo.Componente) -> bool:
+    """Ligações que não precisam de aprovação: a um agente principal (é a porta da área),
+    e do principal de uma área aos especialistas dela."""
+    from . import areas
+
+    if not alvo.existe or areas.e_principal(alvo):
+        return True
+    origem = ciclo.Componente(ciclo.AGENTE, de)
+    return origem.existe and areas.e_principal(origem) and areas.mesma_area(origem.area, alvo.area)
 
 
 def mapa(comp: ciclo.Componente) -> dict[str, Any]:
@@ -101,6 +114,29 @@ def mapa(comp: ciclo.Componente) -> dict[str, Any]:
             + (f", que também é usada por {', '.join(partilham)}." if partilham else ".")
         )
 
+    # --- dependências declaradas e ligações aprovadas -------------------------------
+    declaradas: set[tuple[str, str]] = set()
+    for a in [*([comp] if comp.tipo == ciclo.AGENTE else []), *agentes]:
+        try:
+            deps = list(a.definicao().get("depende_de") or [])
+        except Exception:  # noqa: BLE001
+            continue
+        for d in deps:
+            declaradas.add((a.nome, d))
+        if a == comp:
+            for d in deps:
+                dc = ciclo.Componente(ciclo.AGENTE, d)
+                liga(centro, no(ciclo.AGENTE, d, dc.estado() if dc.existe else ""), "depende de", "declarada")
+            if deps:
+                frases.append(f"Depende de: {', '.join(deps)}.")
+        elif comp.nome in deps:
+            liga(no(ciclo.AGENTE, a.nome, a.estado()), centro, "depende dele", "declarada")
+            frases.append(f"O agente {a.nome} depende dele.")
+    if comp.tipo == ciclo.AGENTE:
+        for de in comp.ligacoes_aprovadas():
+            declaradas.add((de, comp.nome))
+            liga(no(ciclo.AGENTE, de), centro, "ligação aprovada", "declarada")
+
     # --- prováveis (só agentes) -----------------------------------------------------
     if comp.tipo == ciclo.AGENTE:
         meu_texto = tokens(_instrucoes(comp))
@@ -132,6 +168,7 @@ def mapa(comp: ciclo.Componente) -> dict[str, Any]:
     # --- observadas ------------------------------------------------------------------
     alvo = comp.nome if comp.tipo == ciclo.AGENTE else comp.agente_de_teste
     vistos = set()
+    por_aprovar: list[dict[str, str]] = []
     for ch in relacoes.chamadas(alvo) if alvo else []:
         key = (ch["de"], ch["para"])
         if key in vistos:
@@ -140,9 +177,21 @@ def mapa(comp: ciclo.Componente) -> dict[str, Any]:
         de = no(ciclo.AGENTE, ch["de"]) if ch["de"] != comp.nome else centro
         para = no(ciclo.AGENTE, ch["para"]) if ch["para"] != comp.nome else centro
         liga(de, para, f"chamou ({ch['stage']})", "observada")
-        frases.append(f"Nos testes, {ch['de']} chamou {ch['para']}.")
+        alvo_c = ciclo.Componente(ciclo.AGENTE, ch["para"])
+        aprovada = key in declaradas or _ligacao_natural(ch["de"], alvo_c) or (
+            alvo_c.existe and ch["de"] in alvo_c.ligacoes_aprovadas()
+        )
+        if aprovada:
+            frases.append(f"Nos testes, {ch['de']} chamou {ch['para']}.")
+        else:
+            por_aprovar.append({"de": ch["de"], "para": ch["para"], "area": alvo_c.area if alvo_c.existe else ""})
+            frases.append(
+                f"Nos testes, {ch['de']} chamou {ch['para']} sem o ter declarado (encontrou-o por pesquisa): "
+                f"o aprovador de {ch['para']} tem de aprovar esta ligação."
+            )
 
-    return {"centro": centro, "nos": list(nos.values()), "ligacoes": ligacoes, "resumo": frases}
+    return {"centro": centro, "nos": list(nos.values()), "ligacoes": ligacoes, "resumo": frases,
+            "ligacoes_por_aprovar": por_aprovar}
 
 
 # --- Diagrama de fluxo: por onde entra o pedido e por onde sai a resposta -------------------

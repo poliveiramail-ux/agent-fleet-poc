@@ -22,7 +22,7 @@ from .builder import resolve_model
 from .config import AGENT_NAME_PATTERN, SKILL_NAME_PATTERN, AgentConfig
 from .fontes import carregar_fontes
 from .gatilhos import TIPOS_GATILHO
-from . import aprovadores, areas, pendentes, sobreposicao
+from . import aprovadores, areas, pendentes, recursos, sobreposicao
 from .relacoes_mapa import mapa
 
 if TYPE_CHECKING:
@@ -66,7 +66,14 @@ Como trabalhas:
    - o objetivo e o que o agente deve e NÃO deve fazer;
    - que dados consulta e onde (escolhe das fontes de dados; nunca inventes fontes);
    - que ações faz (escrever numa Sheet, responder a emails...), escolhidas do catálogo;
-   - se precisa de pedir ajuda a outros agentes (ex.: ao jurídico) -> ferramenta agentes_chamar;
+   - se precisa de pedir ajuda a outros agentes (ex.: ao jurídico) -> ferramenta agentes_chamar,
+     e esses agentes ficam em depende_de (de outra área, é sempre o agente principal dela);
+   - RECURSOS PARTILHADOS: vê ver_donos_de_recursos. Cada fonte (Sheet, pasta, caixa de
+     email) tem UM dono. Se a fonte de que o agente precisa já tem dono, o agente novo NÃO
+     a usa diretamente: pede ao dono (agentes_chamar + depende_de). Se só precisa do
+     conhecimento, ensina-lhe uma skill do dono. Se a fonte ainda não tem dono, o agente
+     novo passa a ser o dono. Uma caixa de email com dono já tem quem a vigie: não ponhas
+     outro gatilho email_novo;
    - se deve trabalhar sozinho quando chega um email (gatilho email_novo);
    - quem é o dono e de que ÁREA é (mostra as áreas de ver_areas e pergunta só a área;
      o aprovador é o que a lista de aprovadores tem para essa área, NUNCA perguntes
@@ -211,6 +218,24 @@ def _resolver_area(area: str, erros: list[str]) -> tuple[str, str, str]:
     return r["area"], r.get("aprovador", ""), ""
 
 
+def _erros_dependencias(nome: str, area: str, deps: list[str]) -> list[str]:
+    """Cada dependência tem de existir e de ser visível a partir da área do agente."""
+    erros = []
+    for d in deps:
+        c = ciclo.Componente(ciclo.AGENTE, d)
+        if d == nome:
+            erros.append("Um agente não depende de si próprio.")
+        elif not c.existe or c.estado() == ciclo.RETIRADO:
+            erros.append(f"O agente '{d}' (em depende_de) não existe.")
+        elif c.area and not areas.e_principal(c) and not areas.mesma_area(c.area, area):
+            p = areas.principal_da_area(c.area)
+            erros.append(
+                f"'{d}' é interno da área {c.area}: dependa do agente principal dessa área"
+                + (f" ({p.nome})." if p else ".")
+            )
+    return erros
+
+
 def _verificar(descricao, instrucoes, capacidades, excluir, agente_alvo, analise, erros) -> list[dict[str, Any]]:
     cands = sobreposicao.candidatos(descricao, instrucoes, capacidades, excluir, agente_alvo)
     if sobreposicao.precisa_de_analise(cands) and not analise.strip():
@@ -261,6 +286,14 @@ def construir_ferramentas(plataforma: Plataforma | None):
             Agentes existentes ordenados por semelhança, com as palavras em comum e as skills que já têm.
         """
         return {"agentes": agentes_parecidos(pedido)}
+
+    def ver_donos_de_recursos() -> dict[str, Any]:
+        """Mostra cada fonte de dados e o agente dono dela (quem lhe mexe).
+
+        Returns:
+            Fontes com o dono. Os outros agentes pedem ao dono em vez de usarem a fonte.
+        """
+        return {"fontes": recursos.donos()}
 
     def ver_areas() -> dict[str, Any]:
         """Lista as áreas da organização e o aprovador de cada uma (lista de aprovadores).
@@ -329,6 +362,7 @@ def construir_ferramentas(plataforma: Plataforma | None):
         analise_sobreposicao: str = "",
         gatilho_email: bool = False,
         alterar_existente: bool = False,
+        depende_de: list[str] | None = None,
     ) -> dict[str, Any]:
         """Grava um agente novo (ou alterado) e põe-no em FASE DE TESTE. Só depois de a pessoa confirmar o resumo.
 
@@ -344,6 +378,8 @@ def construir_ferramentas(plataforma: Plataforma | None):
             analise_sobreposicao: a tua conclusão da verificação de sobreposição e contradição.
             gatilho_email: true se deve tratar sozinho cada email novo da caixa do RH.
             alterar_existente: true só para alterar um agente que já existe.
+            depende_de: agentes a que vai pedir ajuda (ex.: os donos dos recursos de que precisa,
+                ou o agente principal de outra área). Chama-os pelo nome.
 
         Returns:
             status, estado (teste), erros a corrigir, e o mapa de relações com outros agentes.
@@ -362,6 +398,10 @@ def construir_ferramentas(plataforma: Plataforma | None):
         if not tests:
             erros.append("Faltam perguntas de teste.")
         area, aprovador, pendencia = _resolver_area(area, erros)
+        deps = list(dict.fromkeys(d.strip() for d in depende_de or [] if d.strip()))
+        erros += _erros_dependencias(nome, area, deps)
+        erros_rec, recursos_proprios = recursos.verificar(nome, ferr, gatilho_email)
+        erros += erros_rec
         outras = areas.outras_areas_com_principal(area) if area else []
         if tests and outras and not any(t.get("entre_areas") for t in tests):
             erros.append(
@@ -381,7 +421,8 @@ def construir_ferramentas(plataforma: Plataforma | None):
             "instruction": instrucoes.strip() + "\n",
             "capabilities": capacidades,
             "ferramentas": [f for f in ferr if f.get("tipo") != "agentes_chamar"],
-            "can_call_agents": catalogo.usa_agentes(ferr),
+            "can_call_agents": catalogo.usa_agentes(ferr) or bool(deps),
+            "depende_de": deps,
             "skills": anterior.get("skills", []),
             "gatilhos": [{"tipo": "email_novo", "intervalo_segundos": 60}] if gatilho_email else [],
             "testes": tests,
@@ -427,6 +468,8 @@ def construir_ferramentas(plataforma: Plataforma | None):
             "area": area,
             "aprovador": aprovador,
             "agente_principal_da_area": principal,
+            "dono_de": recursos_proprios,
+            "depende_de": deps,
             "aviso": aviso,
             "portal": f"/#agente/{nome}",
             "relacoes": mapa(comp),
@@ -532,7 +575,7 @@ def construir_ferramentas(plataforma: Plataforma | None):
         }
 
     return [
-        ver_catalogo, ver_agentes_e_skills, procurar_agentes_parecidos, ver_areas,
+        ver_catalogo, ver_agentes_e_skills, procurar_agentes_parecidos, ver_areas, ver_donos_de_recursos,
         verificar_sobreposicao, ver_definicao,
         guardar_agente, guardar_skill,
     ]

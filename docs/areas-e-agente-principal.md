@@ -47,6 +47,29 @@ Este guia resume o que já está implementado.
   misture a área dele com outra (`entre_areas: true`). O principal herda-a e tem de a
   dividir e juntar.
 
+## Recursos partilhados: um dono por recurso
+
+- Cada fonte de dados (Sheet, pasta do Drive, caixa de email) tem **um agente dono**:
+  o `dono` em `fontes.yaml`, se estiver lá; senão, o primeiro agente que a usou (os de
+  produção primeiro). Um agente novo que precise de uma fonte sem dono fica dono dela.
+- Um agente novo que precise de uma fonte com dono **não lhe mexe**: o criador recusa
+  gravar e explica que deve pedir ao dono (`agentes_chamar` + `depende_de`). Se só
+  precisa do conhecimento, ensina-se-lhe uma skill do dono.
+- Uma caixa de email com dono já tem quem a vigie: não se põe outro gatilho
+  `email_novo`. O dono de uma porta de entrada encaminha o que não é seu para o
+  principal da área certa.
+- O criador mostra os donos com `ver_donos_de_recursos`.
+
+## Dependências e ligações observadas
+
+- Na criação ficam registados os agentes de que o novo depende (`depende_de` no
+  `agent.yaml`). Chama-os pelo nome; `find_agents` fica para casos novos. De outra
+  área, só se pode depender do principal dela.
+- Nas Relações, uma chamada observada nos testes que não estava declarada (o agente
+  encontrou o outro por pesquisa) aparece em **Ligações por aprovar**. O aprovador da
+  área do agente chamado aprova-a ali. Chamadas a um principal, e de um principal aos
+  especialistas da sua área, não precisam de aprovação.
+
 ## Onde está no código
 
 | Ficheiro | O quê |
@@ -56,6 +79,8 @@ Este guia resume o que já está implementado.
 | `fleet/agent_card.py` | etiquetas `fleet-principal` e `fleet-interno` |
 | `fleet/a2a_tools.py` | `visivel()`: filtro de `find_agents` e `call_agent` |
 | `fleet/builder.py` | ferramentas do principal: `especialistas_da_area`, `registar_sem_dono`, `enviar_para_triagem` |
+| `fleet/recursos.py` | dono de cada fonte e verificação na criação |
+| `fleet/relacoes_mapa.py` | `depende_de`, ligações por aprovar e aprovadas |
 | `fleet/pendentes.py` | separador `Pendentes` da Sheet de aprovadores (`area_em_falta`, `sem_dono`, `triagem`) |
 
 ## Limites do protótipo

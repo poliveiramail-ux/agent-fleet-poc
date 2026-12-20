@@ -636,6 +636,7 @@ def test_principal_regista_sem_dono_e_triagem_e_pede_perguntas_entre_areas(home)
     (p.dir / "ciclo.json").write_text(json.dumps(c), encoding="utf-8")
     assert areas.outras_areas_com_principal("Férias e ausências") == ["Faltas e justificações"]
     ferias = dict(base, nome="marcacao_ferias", descricao="Marca férias.", capacidades=["marcar férias"],
+                  ferramentas=[{"tipo": "data_hoje"}],
                   instrucoes="Marca férias na Sheet.", area="Férias e ausências", analise_sobreposicao="ok")
     r = asyncio.run(t["guardar_agente"](**ferias))
     assert r["status"] == "erro" and any("entre_areas" in e for e in r["erros"])
@@ -644,3 +645,80 @@ def test_principal_regista_sem_dono_e_triagem_e_pede_perguntas_entre_areas(home)
     assert r["status"] == "ok", r
     pf = ciclo.Componente(ciclo.AGENTE, r["agente_principal_da_area"])
     assert pf.testes[-1]["entre_areas"] and "outra área" in pf.testes[-1]["esperado"]
+
+
+def test_cada_recurso_tem_um_dono_e_os_outros_pedem_lhe(home):
+    import asyncio
+
+    from fleet import recursos
+    from fleet.criador import construir_ferramentas
+
+    t = {f.__name__: f for f in construir_ferramentas(None)}
+    base = dict(AGENTE_FALTAS, ferramentas=[{"tipo": "sheet_acrescentar", "fonte": "ferias"}], gatilho_email=True)
+    r = asyncio.run(t["guardar_agente"](**base))
+    assert r["status"] == "ok" and r["dono_de"] == ["caixa_rh", "ferias"], r
+    assert recursos.dono_da_fonte("ferias") == "justificacao_faltas"
+    assert {f["nome"]: f["dono"] for f in t["ver_donos_de_recursos"]()["fontes"]}["caixa_rh"] == "justificacao_faltas"
+
+    # Outro agente não usa a Sheet nem vigia a caixa: pede ao dono.
+    novo = dict(AGENTE_FALTAS, nome="saldos_ferias", descricao="Responde a saldos de férias.",
+                capacidades=["saldos"], instrucoes="Diz o saldo de férias.", area="Férias e ausências",
+                ferramentas=[{"tipo": "sheet_ler", "fonte": "ferias"}], gatilho_email=True,
+                analise_sobreposicao="ok")
+    r = asyncio.run(t["guardar_agente"](**novo))
+    erros = " ".join(r["erros"])
+    assert "é do agente justificacao_faltas" in erros and "já é vigiada pelo agente justificacao_faltas" in erros
+    # O dono é de outra área: depende-se do principal dela, não do especialista.
+    sem = dict(novo, ferramentas=[{"tipo": "agentes_chamar"}], gatilho_email=False)
+    r = asyncio.run(t["guardar_agente"](**dict(sem, depende_de=["justificacao_faltas"])))
+    assert r["status"] == "erro" and "principal_faltas_e_justificacoes" in " ".join(r["erros"])
+    r = asyncio.run(t["guardar_agente"](**dict(sem, depende_de=["principal_faltas_e_justificacoes"])))
+    assert r["status"] == "ok" and r["depende_de"] == ["principal_faltas_e_justificacoes"], r
+    d = ciclo.Componente(ciclo.AGENTE, "saldos_ferias").definicao()
+    assert d["depende_de"] == ["principal_faltas_e_justificacoes"] and d["can_call_agents"]
+
+    # O dono fixado em fontes.yaml vale mais do que o primeiro a usar.
+    tmp, _ = home
+    (tmp / "fontes.yaml").write_text(
+        (tmp / "fontes.yaml").read_text(encoding="utf-8").replace("descricao: Dados de férias", "descricao: Dados de férias\n    dono: saldos_ferias"),
+        encoding="utf-8",
+    )
+    assert recursos.dono_da_fonte("ferias") == "saldos_ferias"
+
+
+def test_ligacao_descoberta_por_pesquisa_fica_por_aprovar_pelo_dono(home):
+    import asyncio
+
+    from fleet.criador import construir_ferramentas
+    from fleet.relacoes_mapa import mapa
+
+    t = {f.__name__: f for f in construir_ferramentas(None)}
+    assert asyncio.run(t["guardar_agente"](**dict(AGENTE_FALTAS, ferramentas=[{"tipo": "agentes_chamar"}])))["status"] == "ok"
+    outro = dict(AGENTE_FALTAS, nome="faltas_formacao", descricao="Faltas por formação.", capacidades=["formação"],
+                 instrucoes="Trata faltas por formação.", ferramentas=[{"tipo": "agentes_chamar"}], analise_sobreposicao="ok")
+    assert asyncio.run(t["guardar_agente"](**outro))["status"] == "ok"
+    faltas = ciclo.Componente(ciclo.AGENTE, "justificacao_faltas")
+
+    # Chamadas nos testes: ao principal e do principal aos especialistas não precisam de aprovação.
+    relacoes.registar("faltas_formacao", "principal_faltas_e_justificacoes", "teste")
+    relacoes.registar("principal_faltas_e_justificacoes", "justificacao_faltas", "teste")
+    assert mapa(faltas)["ligacoes_por_aprovar"] == []
+    # Uma chamada direta, não declarada, fica por aprovar pelo aprovador de quem é chamado.
+    relacoes.registar("faltas_formacao", "justificacao_faltas", "teste")
+    m = mapa(faltas)
+    assert m["ligacoes_por_aprovar"] == [{"de": "faltas_formacao", "para": "justificacao_faltas", "area": "Faltas e justificações"}]
+    assert any("tem de aprovar" in f for f in m["resumo"])
+    with pytest.raises(PermissionError):
+        faltas.aprovar_ligacao("faltas_formacao", "Marta")
+    faltas.aprovar_ligacao("faltas_formacao", "Pedro")
+    m = mapa(faltas)
+    assert m["ligacoes_por_aprovar"] == []
+    assert any(l["rotulo"] == "ligação aprovada" for l in m["ligacoes"])
+
+    # Declarada na criação (depende_de): nunca fica por aprovar.
+    relacoes.limpar()
+    r = asyncio.run(t["guardar_agente"](**dict(outro, depende_de=["justificacao_faltas"], alterar_existente=True)))
+    assert r["status"] == "ok", r
+    relacoes.registar("faltas_formacao", "justificacao_faltas", "teste")
+    m = mapa(ciclo.Componente(ciclo.AGENTE, "faltas_formacao"))
+    assert m["ligacoes_por_aprovar"] == [] and "Depende de: justificacao_faltas." in m["resumo"]

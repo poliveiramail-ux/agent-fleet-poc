@@ -58,6 +58,13 @@ def resolve_model(model: str | BaseLlm) -> str | BaseLlm:
     return model
 
 
+ENTRADA_INSTRUCTION = """
+É o dono de uma porta de entrada (ex.: a caixa de email): o que lá chega pode não ser
+seu. Se um pedido não é do seu trabalho, procure com find_agents o agente principal da
+área certa e passe-lho com call_agent; responda a quem pediu com a resposta dele.
+"""
+
+
 TEST_INSTRUCTION = """
 ATENÇÃO: está a correr em FASE DE TESTE. As ferramentas que alteram dados ou enviam
 emails não executam e devolvem status "simulado". Responda como se tivessem
@@ -199,6 +206,13 @@ class FleetAgent:
         instruction = cfg.instruction.strip()
         if self.calls_agents and cfg.papel != "principal":
             instruction += "\n" + A2A_INSTRUCTION
+        if cfg.depende_de:
+            instruction += (
+                "\nAgentes de que depende (chame-os diretamente pelo nome com call_agent; "
+                "use find_agents só para casos novos): " + ", ".join(cfg.depende_de) + ".\n"
+            )
+        if cfg.gatilhos:
+            instruction += "\n" + ENTRADA_INSTRUCTION
         if self.stage != catalogo.STAGE_PRODUCAO:
             instruction += "\n" + TEST_INSTRUCTION
         return LlmAgent(

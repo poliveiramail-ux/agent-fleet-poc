@@ -50,6 +50,11 @@ class Decisao(BaseModel):
     motivo: str = ""
 
 
+class Ligacao(BaseModel):
+    de: str
+    por: str
+
+
 def _ferramentas_resumo(ferramentas: list[dict[str, Any]]) -> list[str]:
     return [f"{f['nome']}" + (" (simulado)" if f.get("status") == "simulado" else "") for f in ferramentas]
 
@@ -159,6 +164,16 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
             raise HTTPException(409, str(e)) from e
         await plataforma.sincronizar()
         return resumo(comp)
+
+    @app.post("/api/ligacoes/{para}/aprovar")
+    def aprovar_ligacao(para: str, lig: Ligacao) -> dict[str, Any]:
+        """O aprovador da área do agente chamado aceita uma ligação observada nos testes."""
+        comp = componente(ciclo.AGENTE, para)
+        try:
+            comp.aprovar_ligacao(lig.de, lig.por)
+        except PermissionError as e:
+            raise HTTPException(409, str(e)) from e
+        return {"status": "ok", "aprovadas": comp.ligacoes_aprovadas()}
 
     @app.post("/api/retirar/{tipo}/{nome}")
     async def retirar(tipo: str, nome: str, d: Decisao) -> dict[str, Any]:

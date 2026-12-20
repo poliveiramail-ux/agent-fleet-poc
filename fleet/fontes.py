@@ -9,6 +9,7 @@ da fonte. Os ids vêm do .env, por isso o ficheiro pode ir para o Git.
         tipo: sheet            # sheet | pasta_drive | gmail
         id: ${FERIAS_SHEET_ID}
         descricao: Dados de férias (separadores Colaboradores, Saldos, Pedidos, Feriados)
+        dono: marcacao_ferias  # opcional: agente dono (ver fleet/recursos.py)
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ class Fonte:
     tipo: str
     descricao: str
     id: str = ""
+    dono: str = ""  # agente dono, quando fixado em fontes.yaml
 
     @property
     def configurada(self) -> bool:
@@ -45,6 +47,7 @@ class Fonte:
             "tipo_descricao": TIPOS_FONTE.get(self.tipo, self.tipo),
             "descricao": self.descricao,
             "configurada": self.configurada,
+            **({"dono": self.dono} if self.dono else {}),
         }
 
 
@@ -61,6 +64,7 @@ def carregar_fontes() -> dict[str, Fonte]:
             tipo=cfg.get("tipo", ""),
             descricao=cfg.get("descricao", ""),
             id=str(cfg.get("id", "") or ""),
+            dono=str(cfg.get("dono", "") or ""),
         )
     return fontes
 
