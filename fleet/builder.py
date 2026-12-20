@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
 from pathlib import Path
 from typing import Any
 
@@ -112,6 +113,33 @@ class FleetAgent:
             or catalogo.usa_agentes(self.config.ferramentas)
         )
 
+    # --- ferramentas do catálogo: servidor MCP ou no próprio processo ------------------
+    def _ferramentas_catalogo(self, cfgs: list[dict[str, Any]]) -> list[Any]:
+        """Com FLEET_MCP_URL, pelo servidor MCP fleet-workspace (fleet/mcp_workspace.py);
+        sem ele, as mesmas ferramentas correm dentro do processo do agente."""
+        url = os.environ.get("FLEET_MCP_URL", "")
+        uteis = [c for c in cfgs if c.get("tipo") != "agentes_chamar"]
+        if not url or not uteis:
+            return catalogo.construir(cfgs, self.ctx)
+        for c in uteis:
+            if erros := catalogo.validar(c):
+                raise ValueError("; ".join(erros))
+        from google.adk.tools.mcp_tool import McpToolset, StreamableHTTPConnectionParams
+
+        from . import mcp_workspace as mw
+        from .process import PROCESS_ID_KEY
+
+        from urllib.parse import quote
+
+        # Cabeçalhos HTTP só levam ASCII: a área ("Férias e ausências") vai codificada.
+        cabecalhos = {"X-Fleet-Agente": self.config.name, "X-Fleet-Area": quote(self.config.area),
+                      "X-Fleet-Fase": self.stage}
+        return [McpToolset(
+            connection_params=StreamableHTTPConnectionParams(url=url, headers=cabecalhos, timeout=30),
+            tool_filter=mw.nomes_para(uteis),
+            header_provider=lambda ctx: {"X-Fleet-Processo": str(ctx.state.get(PROCESS_ID_KEY) or "")},
+        )]
+
     # --- agente principal da área ---------------------------------------------
     def especialistas(self) -> list[dict[str, Any]]:
         """Especialistas da área deste principal (em teste, também os de teste)."""
@@ -190,7 +218,7 @@ class FleetAgent:
     def _build_agent(self, model: str | BaseLlm) -> LlmAgent:
         cfg = self.config
         tools: list[Any] = load_local_tools(cfg.tools, self.dir)
-        tools += catalogo.construir(cfg.ferramentas, self.ctx)
+        tools += self._ferramentas_catalogo(cfg.ferramentas)
         if self.calls_agents:
             tools += list(make_a2a_tools(self.stage, cfg.area))
         if cfg.papel == "principal":

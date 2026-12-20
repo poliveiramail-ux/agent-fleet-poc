@@ -70,6 +70,28 @@ Este guia resume o que já está implementado.
   área do agente chamado aprova-a ali. Chamadas a um principal, e de um principal aos
   especialistas da sua área, não precisam de aprovação.
 
+## Ferramentas: servidor MCP e permissões por área
+
+- As ferramentas do catálogo (Sheets, Drive, Gmail, dias úteis...) são servidas pelo
+  servidor MCP **fleet-workspace** (`fleet mcp`, contentor `mcp`, porta 8300), que se
+  regista no Agent Registry como servidor MCP com a lista de ferramentas. Os agentes
+  usam-no pelo `McpToolset` do ADK quando `FLEET_MCP_URL` está definido (no
+  docker-compose está); sem ele, as mesmas ferramentas correm no processo do agente.
+- Só a equipa técnica acrescenta ferramentas ao catálogo. Se o criador precisa de uma que
+  não existe, grava o agente em **rascunho** com a ferramenta em `ferramentas_pedidas` e
+  fica um pendente `ferramenta_em_falta` para a equipa técnica.
+- **Permissões por área**: separador `Ferramentas` da Sheet de aprovadores
+  (`area | ferramenta | fonte | confirmado_por`). Uma ferramenta sem linha confirmada
+  para a área deixa o agente em rascunho (pendente `permissao_em_falta` para o
+  aprovador da área) e o servidor MCP recusa a chamada. Quando o aprovador confirma, o
+  rascunho sai sozinho. Sem o separador, o protótipo não restringe; crie-o com
+  `python scripts/preparar_aprovadores.py --ferramentas` (já com as ferramentas que os
+  agentes existentes usam).
+- Dados de outra área obtêm-se pedindo ao agente dono (principal dessa área), não
+  partilhando a ferramenta.
+- O servidor sabe quem chama por cabeçalhos HTTP (agente, área, fase, processo); na fase
+  de teste simula as escritas, como antes.
+
 ## Onde está no código
 
 | Ficheiro | O quê |
@@ -81,10 +103,13 @@ Este guia resume o que já está implementado.
 | `fleet/builder.py` | ferramentas do principal: `especialistas_da_area`, `registar_sem_dono`, `enviar_para_triagem` |
 | `fleet/recursos.py` | dono de cada fonte e verificação na criação |
 | `fleet/relacoes_mapa.py` | `depende_de`, ligações por aprovar e aprovadas |
+| `fleet/mcp_workspace.py` | servidor MCP fleet-workspace e registo no Agent Registry |
+| `fleet/permissoes.py` | separador `Ferramentas`: permissões por área |
 | `fleet/pendentes.py` | separador `Pendentes` da Sheet de aprovadores (`area_em_falta`, `sem_dono`, `triagem`) |
 
 ## Limites do protótipo
 
 A visibilidade é garantida pelas nossas ferramentas, não por permissões IAM: quem souber
 o endereço de um especialista consegue chamá-lo diretamente (por exemplo com
-`fleet chamar`, que é uma ferramenta de administração).
+`fleet chamar`, que é uma ferramenta de administração). Do mesmo modo, o servidor MCP
+confia nos cabeçalhos que os agentes enviam: só serve a rede interna da plataforma.

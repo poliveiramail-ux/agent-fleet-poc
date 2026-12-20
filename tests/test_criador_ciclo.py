@@ -322,7 +322,7 @@ def test_criador_valida_antes_de_gravar(home):
     ))
     assert r["status"] == "erro"
     texto = " ".join(r["erros"])
-    assert "minúsculas" in texto and "nao_existe" in texto and "inexistente" in texto
+    assert "minúsculas" in texto and "inexistente" in texto
     assert "perguntas de teste" in texto
     assert ciclo.listar() == []
 
@@ -722,3 +722,103 @@ def test_ligacao_descoberta_por_pesquisa_fica_por_aprovar_pelo_dono(home):
     relacoes.registar("faltas_formacao", "justificacao_faltas", "teste")
     m = mapa(ciclo.Componente(ciclo.AGENTE, "faltas_formacao"))
     assert m["ligacoes_por_aprovar"] == [] and "Depende de: justificacao_faltas." in m["resumo"]
+
+
+def test_ferramenta_em_falta_ou_sem_autorizacao_deixa_em_rascunho(home, monkeypatch):
+    import asyncio
+
+    from fleet import areas, pendentes, permissoes
+    from fleet.criador import construir_ferramentas
+
+    linhas = [{"area": "Faltas e justificações", "ferramenta": "sheet_ler", "fonte": "ferias", "confirmado_por": "Pedro"}]
+    monkeypatch.setattr(permissoes, "_ler", lambda: linhas)
+    permissoes.limpar_cache()
+    assert permissoes.permitida("faltas e justificações", "sheet_ler", "ferias") is True
+    assert permissoes.permitida("Faltas e justificações", "sheet_acrescentar", "ferias") is False
+    assert permissoes.permitida("Recrutamento", "data_hoje") is True  # livre
+
+    t = {f.__name__: f for f in construir_ferramentas(None)}
+    pedido = dict(AGENTE_FALTAS, ferramentas=[
+        {"tipo": "sheet_acrescentar", "fonte": "ferias"},
+        {"tipo": "assinar_pdf", "descricao": "Assina digitalmente um PDF"},
+    ])
+    r = asyncio.run(t["guardar_agente"](**pedido))
+    assert r["status"] == "ok" and "RASCUNHO" in r["aviso"], r
+    comp = ciclo.Componente(ciclo.AGENTE, "justificacao_faltas")
+    assert comp.estado() == ciclo.RASCUNHO
+    assert {p["tipo"] for p in comp.pendencias()} == {"ferramenta_em_falta", "permissao_em_falta"}
+    assert comp.definicao()["ferramentas_pedidas"] == [{"tipo": "assinar_pdf", "descricao": "Assina digitalmente um PDF"}]
+    assert {l["tipo"] for l in pendentes.listar_locais()} == {"ferramenta_em_falta", "permissao_em_falta"}
+    # A área tem principal (a área existe); só a parte das ferramentas está por resolver.
+    assert r["agente_principal_da_area"] == "principal_faltas_e_justificacoes"
+
+    # O aprovador confirma a ferramenta: a pendência de autorização resolve-se sozinha.
+    linhas.append({"area": "Faltas e justificações", "ferramenta": "sheet_acrescentar", "fonte": "", "confirmado_por": "Pedro"})
+    permissoes.limpar_cache()
+    assert "justificacao_faltas: ferramentas autorizadas pela área" in areas.manter()
+    assert [p["tipo"] for p in comp.pendencias()] == ["ferramenta_em_falta"]
+    # A equipa técnica não tem a ferramenta: o criador grava sem ela e o rascunho sai.
+    r = asyncio.run(t["guardar_agente"](**dict(AGENTE_FALTAS, ferramentas=[{"tipo": "sheet_acrescentar", "fonte": "ferias"}],
+                                                alterar_existente=True)))
+    assert r["status"] == "ok" and r["aviso"] == "" and comp.estado() == ciclo.TESTE, r
+
+
+async def test_ferramentas_pelo_servidor_mcp(home, monkeypatch):
+    """As ferramentas do catálogo pelo servidor MCP fleet-workspace, com permissões por área."""
+    import asyncio
+
+    import uvicorn
+
+    from fleet import mcp_workspace, permissoes
+    from fleet.builder import FleetAgent
+    from fleet.plataforma import _Server, conversar
+    from google.adk.runners import Runner
+    from google.adk.sessions import InMemorySessionService
+
+    tmp, ws = home
+    porta = free_port()
+    server = _Server(uvicorn.Config(mcp_workspace.app(), host="127.0.0.1", port=porta, log_level="warning"))
+    task = asyncio.create_task(server.serve())
+    monkeypatch.setenv("FLEET_MCP_URL", f"http://127.0.0.1:{porta}/mcp")
+    try:
+        while not server.started:
+            await asyncio.sleep(0.05)
+        nomes = {x["name"] for x in mcp_workspace.toolspec()["tools"]}
+        assert {"ler_ferias", "acrescentar_linha_ferias", "responder_email", "calcular_dias_uteis",
+                "calcular_dias_uteis_ferias"} <= nomes
+        async with httpx.AsyncClient() as h:
+            assert "ler_ferias" in (await h.get(f"http://127.0.0.1:{porta}/health")).json()["ferramentas"]
+
+        d = ciclo.Componente(ciclo.AGENTE, "justificacao_faltas").dir
+        d.mkdir(parents=True)
+        (d / "agent.yaml").write_text(
+            "name: justificacao_faltas\ndescription: Faltas\narea: Faltas e justificações\n"
+            "ferramentas:\n  - tipo: sheet_acrescentar\n    fonte: ferias\ncan_call_agents: false\n",
+            encoding="utf-8",
+        )
+
+        async def pergunta(stage: str) -> dict:
+            fa = FleetAgent(d, model=AgenteFalso(), stage=stage)
+            runner = Runner(app_name=f"t_{stage}", agent=fa.agent, session_service=InMemorySessionService())
+            try:
+                return await conversar(runner, "regista a falta", None, "testes")
+            finally:
+                for t in fa.agent.tools:
+                    if hasattr(t, "close"):
+                        await t.close()
+
+        r = await pergunta("teste")
+        assert r["ferramentas"][0]["nome"] == "acrescentar_linha_ferias", r
+        assert "simulado" in str(r["ferramentas"][0]["resultado"]) and ws.appended == []
+        r = await pergunta("producao")
+        assert ws.appended == [["Ana", "Falta"]], r
+
+        # Sem autorização da área, o servidor recusa.
+        monkeypatch.setattr(permissoes, "_ler", lambda: [])
+        permissoes.limpar_cache()
+        r = await pergunta("producao")
+        assert "não tem autorização" in str(r["ferramentas"][0]["resultado"]) and len(ws.appended) == 1
+    finally:
+        permissoes.limpar_cache()
+        server.should_exit = True
+        await task

@@ -22,7 +22,7 @@ from .builder import resolve_model
 from .config import AGENT_NAME_PATTERN, SKILL_NAME_PATTERN, AgentConfig
 from .fontes import carregar_fontes
 from .gatilhos import TIPOS_GATILHO
-from . import aprovadores, areas, pendentes, recursos, sobreposicao
+from . import aprovadores, areas, pendentes, permissoes, recursos, sobreposicao
 from .relacoes_mapa import mapa
 
 if TYPE_CHECKING:
@@ -86,7 +86,10 @@ Como trabalhas:
      principal, inclui pelo menos uma pergunta que misture esta área com outra (ex.: um
      pedido de férias com uma dúvida legal) e marca-a com entre_areas=true: a resposta
      esperada junta as duas partes, cada uma com a sua área.
-   Se faltar algo no catálogo, diz o que falta e que tem de ser pedido à equipa técnica.
+   Se faltar uma ferramenta no catálogo, inclui-a na mesma com um tipo novo e a descricao do
+   que devia fazer: o agente fica em RASCUNHO e o pedido vai para a equipa técnica. Se a
+   área ainda não tem autorizada uma ferramenta do catálogo, também fica em rascunho até o
+   aprovador da área a confirmar. Explica isto à pessoa.
 3. Escreve tu as instruções do agente (claras, em segunda pessoa, com regras concretas,
    o que fazer quando não sabe, e o tom das respostas), as palavras-chave
    (capacidades) e um nome curto em minúsculas (agentes com _, skills com -).
@@ -129,6 +132,7 @@ class Ferramenta(BaseModel):
 
     tipo: str = Field(description="tipo da ferramenta no catálogo, ex.: sheet_ler")
     fonte: str = Field(default="", description="nome da fonte de dados, quando a ferramenta precisa")
+    descricao: str = Field(default="", description="só para uma ferramenta que NÃO existe no catálogo: o que devia fazer")
 
 
 class Teste(BaseModel):
@@ -394,10 +398,13 @@ def construir_ferramentas(plataforma: Plataforma | None):
         comp = ciclo.Componente(ciclo.AGENTE, nome)
         if comp.existe and not alterar_existente:
             erros.append(f"Já existe um agente '{nome}'. Escolha outro nome ou confirme que é para o alterar.")
+        pedidas = [f for f in ferr if f.get("tipo") not in catalogo.CATALOGO]
+        ferr = [f for f in ferr if f.get("tipo") in catalogo.CATALOGO]
         erros += _erros_ferramentas(ferr)
         if not tests:
             erros.append("Faltam perguntas de teste.")
         area, aprovador, pendencia = _resolver_area(area, erros)
+        sem_permissao = permissoes.em_falta(area, ferr) if area and not pendencia else []
         deps = list(dict.fromkeys(d.strip() for d in depende_de or [] if d.strip()))
         erros += _erros_dependencias(nome, area, deps)
         erros_rec, recursos_proprios = recursos.verificar(nome, ferr, gatilho_email)
@@ -423,6 +430,7 @@ def construir_ferramentas(plataforma: Plataforma | None):
             "ferramentas": [f for f in ferr if f.get("tipo") != "agentes_chamar"],
             "can_call_agents": catalogo.usa_agentes(ferr) or bool(deps),
             "depende_de": deps,
+            **({"ferramentas_pedidas": pedidas} if pedidas else {}),
             "skills": anterior.get("skills", []),
             "gatilhos": [{"tipo": "email_novo", "intervalo_segundos": 60}] if gatilho_email else [],
             "testes": tests,
@@ -448,19 +456,34 @@ def construir_ferramentas(plataforma: Plataforma | None):
         if analise_sobreposicao.strip():
             comp.registar("verificacao_sobreposicao", por="criador", detalhe=analise_sobreposicao.strip())
         principal = None
-        aviso = ""
+        avisos = []
+        novas: list[tuple[str, str, str]] = []  # (tipo de pendência, tipo de pendente, detalhe)
         if pendencia:
-            comp.acrescentar_pendencia({"tipo": areas.PENDENCIA_AREA, "area": area, "detalhe": pendencia})
-            p = pendentes.registar(pendentes.AREA_EM_FALTA, area, nome, pendencia)
-            aviso = (
-                f"{pendencia} O agente fica em RASCUNHO: pode ser experimentado no separador Teste, "
-                f"mas não pode ser aprovado. Os administradores foram avisados ({p['onde']}). "
-                "Quando a área estiver na lista, volta sozinho a teste."
-            )
-        else:
-            if any(p.get("tipo") == areas.PENDENCIA_AREA for p in comp.pendencias()):
-                comp.resolver_pendencia(areas.PENDENCIA_AREA, por=dono)
+            novas.append((areas.PENDENCIA_AREA, pendentes.AREA_EM_FALTA, pendencia))
+        for f in pedidas:
+            novas.append((pendentes.FERRAMENTA_EM_FALTA, pendentes.FERRAMENTA_EM_FALTA,
+                          f"Falta a ferramenta '{f.get('tipo')}' no catálogo: {f.get('descricao', '')}".strip(": ")))
+        if sem_permissao:
+            lista = ", ".join(f"{x['tipo']}" + (f" ({x['fonte']})" if x["fonte"] else "") for x in sem_permissao)
+            novas.append((pendentes.PERMISSAO_EM_FALTA, pendentes.PERMISSAO_EM_FALTA,
+                          f"A área {area} ainda não tem autorizadas: {lista}. O aprovador da área tem de confirmar."))
+        for tipo in (areas.PENDENCIA_AREA, pendentes.FERRAMENTA_EM_FALTA, pendentes.PERMISSAO_EM_FALTA):
+            if tipo not in {n[0] for n in novas} and any(p.get("tipo") == tipo for p in comp.pendencias()):
+                comp.resolver_pendencia(tipo, por=dono)
+        for tipo_pend, tipo_pendente, detalhe in novas:
+            comp.acrescentar_pendencia({"tipo": tipo_pend, "area": area, "detalhe": detalhe})
+            p = pendentes.registar(tipo_pendente, area, nome, detalhe)
+            avisos.append(f"{detalhe} (registado em: {p['onde']})")
+        if not pendencia:
             principal = areas.criar_principal(area, aprovador, comp).nome
+        aviso = ""
+        if avisos:
+            aviso = (
+                "O agente fica em RASCUNHO: pode ser experimentado no separador Teste, mas não pode "
+                "ser aprovado até isto se resolver. " + " ".join(avisos)
+                + " Quem trata: áreas novas os administradores da plataforma, ferramentas novas a "
+                "equipa técnica, autorizações o aprovador da área."
+            )
         await _sincronizar()
         return {
             "status": "ok",

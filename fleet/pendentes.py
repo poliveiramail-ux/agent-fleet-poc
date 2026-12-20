@@ -14,6 +14,10 @@ Tipos:
                   por causa disto: o aprovador da área que o recebeu decide.
   triagem         um pedido em que o agente principal não tem a certeza de que área é
                   dono. Fica para uma pessoa encaminhar.
+  ferramenta_em_falta   um agente precisa de uma ferramenta que não está no catálogo:
+                  pedido para a equipa técnica (o agente fica em rascunho).
+  permissao_em_falta    a área ainda não tem autorizada uma ferramenta do catálogo: o
+                  aprovador da área confirma no separador Ferramentas.
 """
 
 from __future__ import annotations
@@ -33,6 +37,7 @@ SEPARADOR = "Pendentes"
 COLUNAS = ["em", "tipo", "area", "agente", "detalhe", "estado", "processo"]
 ABERTO = "aberto"
 AREA_EM_FALTA, SEM_DONO, TRIAGEM = "area_em_falta", "sem_dono", "triagem"
+FERRAMENTA_EM_FALTA, PERMISSAO_EM_FALTA = "ferramenta_em_falta", "permissao_em_falta"
 
 
 def _ficheiro() -> Path:

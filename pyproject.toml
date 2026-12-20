@@ -19,6 +19,7 @@ dependencies = [
   "google-auth-oauthlib>=1.2",
   "google-api-python-client>=2.150",   # Gmail e Drive
   "python-dotenv>=1.0",                # lê o .env sozinho (também no Windows)
+  "mcp>=2.4",                          # servidor MCP fleet-workspace (fleet mcp)
 ]
 
 [project.optional-dependencies]
