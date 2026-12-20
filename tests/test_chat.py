@@ -9,6 +9,7 @@ import httpx
 from google.adk.models import BaseLlm, LlmRequest, LlmResponse
 
 from fleet import ciclo
+from fleet.chat import areas_em_producao
 from test_criador_ciclo import AgenteFalso, CriadorFalso, _call, _text, free_port, home  # noqa: F401
 
 
@@ -62,18 +63,20 @@ async def test_chat_dos_colaboradores(home):
             # A página é outra, sem as áreas de criação.
             pagina = (await portal.get("/chat")).text
             assert "Ask the organisation" in pagina
+            # O ecrã inicial não lista áreas nem agentes (vão ser muitos).
+            assert "/api/chat/areas" not in pagina and (await portal.get("/api/chat/areas")).status_code in (404, 405)
             assert "/api/aprovar" not in pagina and "/api/criador" not in pagina and "/api/monitor" not in pagina
 
             # Agentes só em teste: o chat não os vê nem os chama.
             await portal.post("/api/criador", json={"texto": "Sim, pode criar."})
             assert ciclo.Componente(ciclo.AGENTE, "principal_faltas_e_justificacoes").em_teste
-            assert (await portal.get("/api/chat/areas")).json() == {"areas": []}
+            assert areas_em_producao() == []
             r = (await portal.post("/api/chat/mensagem", json={**ana, "texto": "Que faltas são justificadas?"})).json()
             assert r["mensagem"]["texto"] == "No area handles this yet." and r["mensagem"]["areas"] == []
 
             # Em produção: a receção passa o pedido ao principal da área, por A2A.
             await _aprovar(portal)
-            areas = (await portal.get("/api/chat/areas")).json()["areas"]
+            areas = areas_em_producao()
             assert [a["area"] for a in areas] == ["Faltas e justificações"]
             assert areas[0]["trata"] == ["Trata justificações de faltas dos colaboradores."]
             r = (await portal.post("/api/chat/mensagem", json={**ana, "texto": "Que faltas são justificadas?"})).json()
