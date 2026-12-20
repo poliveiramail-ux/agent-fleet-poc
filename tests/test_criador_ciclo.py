@@ -666,6 +666,9 @@ def test_principal_regista_sem_dono_e_triagem_e_pede_perguntas_entre_areas(home)
     c = p.ler_ciclo()
     c["versao_publicada"] = p.versao()
     (p.dir / "ciclo.json").write_text(json.dumps(c), encoding="utf-8")
+    from fleet import cache_ficheiros
+
+    cache_ficheiros.limpar()  # escrita por fora da plataforma: a cache só a veria ao fim de 10 s
     assert areas.outras_areas_com_principal("Férias e ausências") == ["Faltas e justificações"]
     ferias = dict(base, nome="marcacao_ferias", descricao="Marca férias.", capacidades=["marcar férias"],
                   ferramentas=[{"tipo": "data_hoje"}],

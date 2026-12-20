@@ -7,13 +7,21 @@ FLEET_HOME aponta para a raiz onde vivem agents/, skills/, publicado/ e fontes.y
 from __future__ import annotations
 
 import os
+from functools import lru_cache
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def home() -> Path:
-    return Path(os.environ.get("FLEET_HOME", REPO_ROOT)).resolve()
+    return _resolver(os.environ.get("FLEET_HOME", str(REPO_ROOT)))
+
+
+@lru_cache(maxsize=16)
+def _resolver(caminho: str) -> Path:
+    # resolve() vai ao disco (lstat de cada pasta): na pasta montada do Windows custa ~1 ms,
+    # e home() é chamado centenas de vezes por pedido do portal.
+    return Path(caminho).resolve()
 
 
 def agents_dir() -> Path:

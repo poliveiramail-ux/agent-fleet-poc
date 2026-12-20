@@ -23,7 +23,7 @@ from typing import Any
 
 import yaml
 
-from . import ciclo
+from . import cache_ficheiros, ciclo
 from .texto import normalize
 
 logger = logging.getLogger(__name__)
@@ -200,6 +200,7 @@ def criar_principal(area: str, aprovador: str = "", especialista: ciclo.Componen
         + yaml.safe_dump(d, allow_unicode=True, sort_keys=False, width=100),
         encoding="utf-8",
     )
+    cache_ficheiros.limpar()
     comp.registar("guardado", por="plataforma",
                   detalhe=f"area main agent created with {especialista.nome}" if especialista else "area main agent created")
     for p in pendencias or []:
@@ -229,6 +230,7 @@ def atualizar_testes_principais() -> list[str]:
         d["testes"] = novos
         p.ficheiro.write_text(cabecalho + yaml.safe_dump(d, allow_unicode=True, sort_keys=False, width=100),
                               encoding="utf-8")
+        cache_ficheiros.limpar()
         p.registar("guardado", por="plataforma", detalhe="test questions updated from the area's specialists")
         mudancas.append(f"{p.nome}: test questions updated from the area's specialists")
     return mudancas

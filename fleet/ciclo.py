@@ -38,6 +38,7 @@ from typing import Any
 
 import yaml
 
+from . import cache_ficheiros
 from .paths import agents_dir, published_dir, skills_dir
 from .texto import normalize
 
@@ -59,7 +60,7 @@ def agora() -> str:
 
 def ler_skill_md(path: Path) -> tuple[dict[str, Any], str]:
     """Frontmatter (dict) e corpo de um SKILL.md."""
-    text = path.read_text(encoding="utf-8")
+    text = cache_ficheiros.ler_texto(path)
     if text.startswith("---"):
         _, front, body = text.split("---", 2)
         return yaml.safe_load(front) or {}, body.strip()
@@ -92,7 +93,7 @@ class Componente:
     def definicao(self) -> dict[str, Any]:
         """agent.yaml como dict; numa skill, o frontmatter com o corpo em 'instrucoes'."""
         if self.tipo == AGENTE:
-            return yaml.safe_load(self.ficheiro.read_text(encoding="utf-8")) or {}
+            return cache_ficheiros.ler_yaml(self.ficheiro) or {}
         front, body = ler_skill_md(self.ficheiro)
         return {**front, "instrucoes": body}
 
@@ -195,25 +196,31 @@ class Componente:
 
     def versao(self) -> str:
         """Hash do conteúdo da definição (todos os ficheiros menos ciclo.json)."""
+        return cache_ficheiros.memo(("versao", str(self.dir)), self._calcular_versao)
+
+    def _calcular_versao(self) -> str:
         h = hashlib.sha256()
         for path in sorted(p for p in self.dir.rglob("*") if p.is_file()):
             if IGNORAR & set(path.relative_to(self.dir).parts):
                 continue
             h.update(path.relative_to(self.dir).as_posix().encode())
-            h.update(path.read_bytes().replace(b"\r\n", b"\n"))
+            h.update(cache_ficheiros.ler_bytes(path).replace(b"\r\n", b"\n"))
         return h.hexdigest()[:12]
 
     # --- ciclo.json --------------------------------------------------------
     def ler_ciclo(self) -> dict[str, Any]:
         path = self.dir / CICLO_FILE
-        if path.is_file():
-            return json.loads(path.read_text(encoding="utf-8"))
+        try:
+            return cache_ficheiros.ler_json(path)
+        except FileNotFoundError:
+            pass
         return {"historico": [], "testes": {}, "versao_publicada": None, "retirado": False}
 
     def _gravar(self, ciclo: dict[str, Any]) -> None:
         (self.dir / CICLO_FILE).write_text(
             json.dumps(ciclo, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
         )
+        cache_ficheiros.limpar()
 
     def registar(self, evento: str, por: str = "", detalhe: str = "") -> None:
         ciclo = self.ler_ciclo()
@@ -411,6 +418,7 @@ class Componente:
             shutil.rmtree(destino)
         destino.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(self.dir, destino, ignore=shutil.ignore_patterns(*IGNORAR))
+        cache_ficheiros.limpar()
         ciclo = self.ler_ciclo()
         versao = self.versao()
         ciclo.update(versao_publicada=versao, retirado=False, aprovado_por=por, aprovado_em=agora())
@@ -420,6 +428,7 @@ class Componente:
     def retirar(self, por: str, motivo: str = "") -> None:
         if self.dir_publicado.exists():
             shutil.rmtree(self.dir_publicado)
+        cache_ficheiros.limpar()
         ciclo = self.ler_ciclo()
         ciclo.update(retirado=True, versao_publicada=None)
         ciclo["historico"].append({"em": agora(), "evento": "retirado", "por": por, "detalhe": motivo, "versao": self.versao()})
@@ -460,6 +469,10 @@ class Componente:
 
 
 def listar(tipo: str | None = None) -> list[Componente]:
+    return cache_ficheiros.memo(("listar", str(agents_dir()), str(skills_dir()), tipo), lambda: _listar(tipo))
+
+
+def _listar(tipo: str | None) -> list[Componente]:
     out: list[Componente] = []
     for t, base, fname in ((AGENTE, agents_dir(), "agent.yaml"), (SKILL, skills_dir(), "SKILL.md")):
         if tipo and t != tipo:

@@ -19,7 +19,7 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from pydantic import BaseModel
 
-from . import catalogo, ciclo, monitor
+from . import cache_ficheiros, catalogo, ciclo, monitor
 from .catalogo import STAGE_PRODUCAO, STAGE_TESTE
 from .criador import criar_criador
 from .fontes import carregar_fontes
@@ -71,6 +71,18 @@ def _ferramentas_resumo(ferramentas: list[dict[str, Any]]) -> list[str]:
 
 def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
     app = FastAPI(title="Agent Fleet — Portal")
+
+    @app.middleware("http")
+    async def _definicoes_frescas(request, call_next):
+        # Um pedido que não é GET pode alterar definições (criador, testes, aprovações):
+        # a cache de ficheiros (fleet/cache_ficheiros.py) é limpa antes e depois dele.
+        if request.method == "GET":
+            return await call_next(request)
+        cache_ficheiros.limpar()
+        try:
+            return await call_next(request)
+        finally:
+            cache_ficheiros.limpar()
     criador_runner = Runner(
         app_name="criador",
         agent=criar_criador(plataforma, criador_model or getattr(plataforma, "criador_model", None)),

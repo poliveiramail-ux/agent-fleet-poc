@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 import time
 from typing import Any
 
@@ -31,6 +32,7 @@ COLUNAS = ["area", "ferramenta", "fonte", "confirmado_por"]
 LIVRES = {"data_hoje", "agentes_chamar"}
 CACHE_SECONDS = 60
 _cache: dict[str, Any] = {"em": 0.0, "linhas": None, "lido": False}
+_a_renovar = threading.Lock()
 
 
 def _ler() -> list[dict[str, str]] | None:
@@ -48,14 +50,35 @@ def _ler() -> list[dict[str, str]] | None:
     return [{k: str(v).strip() for k, v in r.items()} for r in ws.get_all_records()]
 
 
-def linhas() -> list[dict[str, str]] | None:
-    if not _cache["lido"] or time.time() - _cache["em"] > CACHE_SECONDS:
+def _renovar() -> None:
+    try:
+        _cache["linhas"] = _ler()
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Tool permissions unavailable (%s): no restrictions", e)
+        _cache["linhas"] = None
+    _cache.update(em=time.time(), lido=True)
+
+
+def _renovar_em_fundo() -> None:
+    if not _a_renovar.acquire(blocking=False):
+        return
+
+    def correr():
         try:
-            _cache["linhas"] = _ler()
-        except Exception as e:  # noqa: BLE001
-            logger.warning("Tool permissions unavailable (%s): no restrictions", e)
-            _cache["linhas"] = None
-        _cache.update(em=time.time(), lido=True)
+            _renovar()
+        finally:
+            _a_renovar.release()
+
+    threading.Thread(target=correr, daemon=True, name="permissoes").start()
+
+
+def linhas() -> list[dict[str, str]] | None:
+    """Linhas da Sheet (~1 s a ler): a primeira vez lê já; depois, passado CACHE_SECONDS,
+    devolve as que tem e lê as novas em segundo plano."""
+    if not _cache["lido"]:
+        _renovar()
+    elif time.time() - _cache["em"] > CACHE_SECONDS:
+        _renovar_em_fundo()
     return _cache["linhas"]
 
 

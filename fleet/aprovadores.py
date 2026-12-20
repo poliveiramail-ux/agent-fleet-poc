@@ -11,7 +11,9 @@ o que lá está agora.
 
 from __future__ import annotations
 
+import logging
 import os
+import threading
 import time
 from typing import Any
 
@@ -19,6 +21,8 @@ from .texto import normalize
 
 CACHE_SECONDS = 60
 _cache: dict[str, Any] = {"em": 0.0, "areas": None}
+_a_renovar = threading.Lock()
+logger = logging.getLogger(__name__)
 
 
 class AprovadoresIndisponiveis(RuntimeError):
@@ -42,14 +46,39 @@ def _ler() -> list[dict[str, str]]:
     return [{k: str(v).strip() for k, v in r.items()} for r in ws.get_all_records()]
 
 
+def _renovar() -> None:
+    linhas = _ler()
+    _cache.update(em=time.time(), areas=[
+        r for r in linhas
+        if r.get("area") and normalize(r.get("ativo", "sim")) not in ("nao", "n", "false", "0")
+    ])
+
+
+def _renovar_em_fundo() -> None:
+    if not _a_renovar.acquire(blocking=False):
+        return  # já há uma renovação a correr
+
+    def correr():
+        try:
+            _renovar()
+        except Exception as e:  # noqa: BLE001
+            logger.warning("Could not refresh the approvers list: %s", e)
+        finally:
+            _a_renovar.release()
+
+    threading.Thread(target=correr, daemon=True, name="aprovadores").start()
+
+
 def areas(force: bool = False) -> list[dict[str, str]]:
-    """Áreas ativas, com aprovador e suplente."""
-    if force or _cache["areas"] is None or time.time() - _cache["em"] > CACHE_SECONDS:
-        linhas = _ler()
-        _cache.update(em=time.time(), areas=[
-            r for r in linhas
-            if r.get("area") and normalize(r.get("ativo", "sim")) not in ("nao", "n", "false", "0")
-        ])
+    """Áreas ativas, com aprovador e suplente.
+
+    A Sheet demora ~1 s a ler. Com a lista já lida e com mais de CACHE_SECONDS, devolve-se
+    a que se tem e lê-se a nova em segundo plano; force=True (ex.: ao aprovar) lê já.
+    """
+    if force or _cache["areas"] is None:
+        _renovar()
+    elif time.time() - _cache["em"] > CACHE_SECONDS:
+        _renovar_em_fundo()
     return list(_cache["areas"])
 
 
