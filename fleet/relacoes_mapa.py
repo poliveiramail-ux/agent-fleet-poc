@@ -320,6 +320,13 @@ def _juntar(ligs: list[dict[str, Any]]) -> tuple[str, str]:
     return next(lig["rotulo"] for lig in ligs if lig["natureza"] == natureza), natureza
 
 
+def _tem_email(c: ciclo.Componente) -> bool:
+    try:
+        return any(g.get("tipo") == "email_novo" for g in c.definicao().get("gatilhos") or [])
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _workflow_agente(comp: ciclo.Componente, destaque_skill: str | None = None) -> dict[str, Any]:
     f = _fluxo_agente(comp, destaque_skill)
     m = mapa(comp)
@@ -345,20 +352,46 @@ def _workflow_agente(comp: ciclo.Componente, destaque_skill: str | None = None) 
         if lig["rotulo"] == "also uses" and lig["para"].startswith("fonte:"):
             partilha.setdefault(lig["para"].split(":", 1)[1], []).append(lig["de"].split(":", 1)[1])
 
+    from . import areas
+
+    # Entradas: as portas reais (email) primeiro; o portal é só o chat de testes.
     entradas: list[dict[str, Any]] = []
     for e in f["entradas"]:
-        if e["tipo"] == "portal":
-            entradas.append({"id": "entrada:portal", "tipo": "portal", "nome": "Portal",
-                             "sub": "chat and tests", "rotulo": "request", "natureza": "declarada"})
-        elif e["tipo"] == "email":
+        if e["tipo"] == "email":
             entradas.append({"id": "entrada:email", "tipo": "email", "nome": "HR inbox",
-                             "sub": "each new email", "rotulo": "new email", "natureza": "declarada"})
-    for no_id, ls in ligs(para=centro).items():
+                             "sub": "each new email", "rotulo": "new email", "natureza": "declarada",
+                             "porta_real": True})
+    chamadores = ligs(para=centro)
+    principal = areas.principal_da_area(comp.area) if not areas.e_principal(comp) else None
+    if principal is not None and principal.nome != comp.nome:
+        # O principal da área encaminha os pedidos da área para os especialistas.
+        chave = f"agente:{principal.nome}"
+        chamadores = {chave: [{"rotulo": "routes the area's requests", "natureza": "declarada"}]
+                      + chamadores.get(chave, []), **{k: v for k, v in chamadores.items() if k != chave}}
+    for no_id, ls in chamadores.items():
         nome = no_id.split(":", 1)[1]
         rotulo, natureza = _juntar(ls)
-        entradas.append({"id": "entrada:" + no_id, "tipo": "agente", "nome": nome, "sub": "Agent · asks over A2A",
+        c = ciclo.Componente(ciclo.AGENTE, nome)
+        e_principal = c.existe and areas.e_principal(c)
+        entradas.append({"id": "entrada:" + no_id, "tipo": "agente", "nome": nome,
+                         "sub": "Main agent of the area" if e_principal else "Agent · asks over A2A",
                          "estado": estado(nome), "rotulo": rotulo, "natureza": natureza,
-                         "por_aprovar": (nome, comp.nome) in por_aprovar})
+                         "por_aprovar": (nome, comp.nome) in por_aprovar,
+                         "via_email": c.existe and _tem_email(c)})
+    entradas.append({"id": "entrada:portal", "tipo": "portal", "nome": "Portal",
+                     "sub": "test chat only", "rotulo": "test", "natureza": "declarada", "so_teste": True})
+
+    aviso = ""
+    if any(e.get("porta_real") or e.get("via_email") for e in entradas):
+        pass  # algum email já chega a este agente
+    elif areas.e_principal(comp) and not _tem_email(comp):
+        aviso = (f"{comp.nome} is the main agent of the area but has no email trigger yet: "
+                 "for now requests only arrive through the portal's test chat.")
+    elif principal is not None and not _tem_email(principal) and not _tem_email(comp):
+        aviso = (f"The area's main agent, {principal.nome}, has no email trigger yet: for now requests "
+                 "only reach this agent through the portal's test chat.")
+    elif principal is None and not areas.e_principal(comp) and not _tem_email(comp):
+        aviso = "This area has no main agent yet, so no email reaches this agent: only the portal's test chat."
 
     ferramentas: list[dict[str, Any]] = []
     for s in f["skills"]:
@@ -402,6 +435,8 @@ def _workflow_agente(comp: ciclo.Componente, destaque_skill: str | None = None) 
     for no_id, ls in ligs(de=centro).items():
         nome = no_id.split(":", 1)[1]
         rotulo, natureza = _juntar(ls)
+        if principal is not None and nome == principal.nome and natureza == "provavel":
+            continue  # o principal já aparece como entrada; "provável" aqui só confunde
         ferramentas.append({"id": "consulta:" + no_id, "tipo": "agente", "icone": "agente", "nome": nome,
                             "sub": "Agent · asked for help", "estado": estado(nome), "pai": centro,
                             "rotulo": rotulo, "natureza": natureza,
@@ -411,7 +446,7 @@ def _workflow_agente(comp: ciclo.Componente, destaque_skill: str | None = None) 
                             "sub": "finds them by searching", "pai": centro, "rotulo": "can ask for help",
                             "natureza": "provavel"})
     return {"agente": {"id": centro, "nome": comp.nome, "estado": comp.estado()},
-            "entradas": entradas, "ferramentas": ferramentas, "saidas": saidas}
+            "entradas": entradas, "ferramentas": ferramentas, "saidas": saidas, "aviso": aviso}
 
 
 def workflow(comp: ciclo.Componente) -> list[dict[str, Any]]:

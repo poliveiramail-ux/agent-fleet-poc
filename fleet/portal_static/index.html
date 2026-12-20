@@ -242,6 +242,7 @@ async function vistaComponente(tipo, nome) {
     el.innerHTML = `${wfs.map((f, i) => `<div class="card"><h3 style="margin-top:0">Workflow${wfs.length > 1 || tipo === "skill" ? " of " + esc(f.agente.nome) : ""}</h3>
         <p class="muted" style="margin-top:0">Left to right: where the request comes in, the agent and where the answer goes out. Below the agent, what it uses along the way: skills, data and other agents.</p>
         <div class="legend" style="margin-bottom:8px"><span>── declared</span><span>- - - likely (from the instructions and keywords)</span><span style="color:var(--prod)">━━ seen in tests</span><span style="color:#b7791f">▭ simulated in testing</span><span style="color:#c05621">- - - awaiting approval</span></div>
+        ${f.aviso ? `<p style="margin:0 0 10px;padding:8px 12px;border-radius:8px;background:#fffaf0;border:1px solid #f0d9a8;color:#7b5a12">⚠ ${esc(f.aviso)}</p>` : ""}
         <div id="wf-${i}"></div></div>`).join("")}
       <div class="card"><h3 style="margin-top:0">${wfs.length ? "In short" : "Relations"}</h3>
       ${wfs.length ? "" : `<div id="grafo"></div>`}<ul>${c.relacoes.resumo.map(f => `<li>${esc(f)}</li>`).join("")}</ul></div>
@@ -440,11 +441,12 @@ function partirTexto(t, max) {
 }
 
 function desenharWorkflow(el, w) {
-  const NODE = 80, CW = 240, CH = 96, ROWH = 128, R = 34, SP = 172, PADX = 40, TOPO = 46;
+  const NODE = 80, CW = 240, CH = 96, ROWH = 165, R = 34, SP = 172, PADX = 40, TOPO = 74;
   const COR = { agente: "#2f5bd3", skill: "#805ad5", dados: "#2c7a7b", portal: "#2c7a7b", email: "#2c7a7b", resposta: "#2f855a", sim: "#b7791f", aprovar: "#c05621" };
   const nE = Math.max(w.entradas.length, 1), nS = Math.max(w.saidas.length, 1);
   const blocoH = Math.max(nE, nS) * ROWH, meio = TOPO + blocoH / 2;
-  const xE = PADX + 30, xC = xE + NODE + 230, xS = xC + CW + 200;
+  const antes = w.entradas.some(e => e.via_email) ? NODE + 150 : 0;  // coluna extra: email -> principal
+  const xE = PADX + 30 + antes, xC = xE + NODE + 230, xS = xC + CW + 200;
   const cxC = xC + CW / 2, yC = meio - CH / 2;
   // sub-nós (por baixo do agente): skills, consultas e agentes; e os filhos das skills numa 2.ª linha
   const ordem = { skill: 0, dados: 1, agente: 2 };
@@ -502,14 +504,50 @@ function desenharWorkflow(el, w) {
   };
   const porta = (x, y) => `<circle cx="${x}" cy="${y}" r="6" fill="#fff" stroke="#9aa3ae" stroke-width="1.5"/>`;
   // entradas (gatilhos com o lado esquerdo arredondado, como no n8n)
+  // Porta de entrada real (gatilho de email): bordo e ligação a verde-azulado, raio laranja e etiqueta "ENTRY POINT", como os triggers do n8n.
+  const ENTRADA = "#0f766e";
+  const gatilho = (x, y, tipo, nome, sub) => {
+    const d = `M${x + NODE / 2},${y} H${x + NODE - 14} Q${x + NODE},${y} ${x + NODE},${y + 14} V${y + NODE - 14} Q${x + NODE},${y + NODE} ${x + NODE - 14},${y + NODE} H${x + NODE / 2} A${NODE / 2},${NODE / 2} 0 0 1 ${x + NODE / 2},${y} Z`;
+    return `<g><title>${esc(nome)}: entry point</title><path d="${d}" transform="translate(3,4)" fill="#000" opacity=".06"/>
+      <path d="${d}" fill="#effaf8" stroke="${ENTRADA}" stroke-width="2.5"/>
+      ${iconeWf(tipo, x + NODE / 2 + 2, y + NODE / 2, ENTRADA)}
+      <circle cx="${x + 4}" cy="${y + NODE / 2}" r="12" fill="#f97316" stroke="#fff" stroke-width="2"/>
+      <path d="M${x + 6},${y + NODE / 2 - 8} L${x},${y + NODE / 2 + 1} L${x + 4},${y + NODE / 2 + 1} L${x + 2},${y + NODE / 2 + 8} L${x + 8},${y + NODE / 2 - 1} L${x + 4},${y + NODE / 2 - 1} Z" fill="#fff"/>
+      <rect x="${x + NODE / 2 - 50}" y="${y - 26}" width="100" height="18" rx="9" fill="${ENTRADA}"/>
+      <text x="${x + NODE / 2}" y="${y - 13}" text-anchor="middle" font-size="10" font-weight="700" fill="#fff" letter-spacing=".06em">ENTRY POINT</text>
+      ${porta(x + NODE, y + NODE / 2)}${legenda(x + NODE / 2, y + NODE + 18, nome, sub, "")}</g>`;
+  };
+  const ligEntrada = { cor: ENTRADA, w: 3.5, dash: false, seta: "e" };
   w.entradas.forEach(e => {
-    const [x0, y] = pos[e.id], x = X(x0), c = COR[e.tipo] || COR.agente, ag = e.tipo === "agente";
-    const forma = ag ? `<rect x="${x}" y="${y}" width="${NODE}" height="${NODE}" rx="14" fill="#fff" stroke="#c9ced6" stroke-width="1.5"/>`
-      : `<path d="M${x + NODE / 2},${y} H${x + NODE - 14} Q${x + NODE},${y} ${x + NODE},${y + 14} V${y + NODE - 14} Q${x + NODE},${y + NODE} ${x + NODE - 14},${y + NODE} H${x + NODE / 2} A${NODE / 2},${NODE / 2} 0 0 1 ${x + NODE / 2},${y} Z" fill="#fff" stroke="#c9ced6" stroke-width="1.5"/>`;
-    nos += `<g><title>${esc(e.nome)}</title><rect x="${x + 3}" y="${y + 4}" width="${NODE}" height="${NODE}" rx="${ag ? 14 : 40}" fill="#000" opacity=".05"/>${forma}
-      ${iconeWf(ag ? "agente" : e.tipo, x + NODE / 2, y + NODE / 2, c)}${ag ? porta(x, y + NODE / 2) : ""}${porta(x + NODE, y + NODE / 2)}
+    const [x0, y] = pos[e.id], x = X(x0), ag = e.tipo === "agente";
+    if (e.porta_real) {
+      nos += gatilho(x, y, e.tipo, e.nome, e.sub);
+      curvaH(x + NODE + 6, y + NODE / 2, X(xC) - 8, meio, ligEntrada, e.rotulo);
+      return;
+    }
+    if (e.so_teste) {  // portal: só o chat de testes
+      nos += `<g><title>Portal: test chat only (not an entry point in production)</title>
+        <rect x="${x}" y="${y}" width="${NODE}" height="${NODE}" rx="14" fill="#f6f7f9" stroke="#b3bac4" stroke-width="1.5" stroke-dasharray="5 4"/>
+        ${iconeWf("portal", x + NODE / 2, y + NODE / 2, "#8a94a3")}
+        <rect x="${x + NODE / 2 - 34}" y="${y - 24}" width="68" height="16" rx="8" fill="#e3e6ea"/>
+        <text x="${x + NODE / 2}" y="${y - 12}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#67707b" letter-spacing=".06em">TEST ONLY</text>
+        ${porta(x + NODE, y + NODE / 2)}${legenda(x + NODE / 2, y + NODE + 18, e.nome, e.sub, "")}</g>`;
+      curvaH(x + NODE + 6, y + NODE / 2, X(xC) - 8, meio, { cor: "#c3c9d1", w: 1.5, dash: true, seta: "" }, e.rotulo);
+      return;
+    }
+    const c = COR.agente;
+    nos += `<g><title>${esc(e.nome)}</title><rect x="${x + 3}" y="${y + 4}" width="${NODE}" height="${NODE}" rx="14" fill="#000" opacity=".05"/>
+      <rect x="${x}" y="${y}" width="${NODE}" height="${NODE}" rx="14" fill="#fff" stroke="${e.via_email ? ENTRADA : "#c9ced6"}" stroke-width="1.5"/>
+      ${iconeWf("agente", x + NODE / 2, y + NODE / 2, c)}${porta(x, y + NODE / 2)}${porta(x + NODE, y + NODE / 2)}
       ${legenda(x + NODE / 2, y + NODE + 18, e.nome, e.sub, e.estado ? ROTULO[e.estado] || e.estado : "")}</g>`;
-    curvaH(x + NODE + 6, y + NODE / 2, X(xC) - 8, meio, estiloLig(e), e.por_aprovar ? e.rotulo + " · awaiting approval" : e.rotulo);
+    if (e.via_email) {  // a caixa de email chega a este agente (o principal da área), que encaminha
+      const xg = x - antes;
+      nos += gatilho(xg, y, "email", "HR inbox", "each new email");
+      curvaH(xg + NODE + 6, y + NODE / 2, x - 8, y + NODE / 2, ligEntrada, "new email");
+      curvaH(x + NODE + 6, y + NODE / 2, X(xC) - 8, meio, e.natureza === "observada" ? estiloLig(e) : { ...ligEntrada, w: 2.5 }, e.por_aprovar ? e.rotulo + " · awaiting approval" : e.rotulo);
+    } else {
+      curvaH(x + NODE + 6, y + NODE / 2, X(xC) - 8, meio, estiloLig(e), e.por_aprovar ? e.rotulo + " · awaiting approval" : e.rotulo);
+    }
   });
   // saídas
   w.saidas.forEach(s => {
@@ -552,10 +590,10 @@ function desenharWorkflow(el, w) {
     <svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block">
     <defs>
       <pattern id="wfpontos" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.2" fill="#d5dae0"/></pattern>
-      ${[["", "#9aa3ae"], ["v", "#2f855a"], ["s", COR.sim], ["l", COR.aprovar]].map(([k, c]) => `<marker id="wfseta${k}" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="${c}"/></marker>`).join("")}
+      ${[["", "#9aa3ae"], ["v", "#2f855a"], ["s", COR.sim], ["l", COR.aprovar], ["e", "#0f766e"]].map(([k, c]) => `<marker id="wfseta${k}" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="${c}"/></marker>`).join("")}
     </defs>
     <rect width="${W}" height="${H}" fill="#fafbfc"/><rect width="${W}" height="${H}" fill="url(#wfpontos)"/>
-    <text x="${X(xE) + NODE / 2}" y="24" text-anchor="middle" font-size="11" font-weight="600" fill="#67707b" letter-spacing=".05em">REQUEST COMES IN</text>
+    <text x="${X(xE) + NODE / 2 - antes / 2}" y="24" text-anchor="middle" font-size="11" font-weight="600" fill="#67707b" letter-spacing=".05em">REQUEST COMES IN</text>
     <text x="${X(xC) + CW / 2}" y="24" text-anchor="middle" font-size="11" font-weight="600" fill="#67707b" letter-spacing=".05em">AGENT</text>
     <text x="${X(xS) + NODE / 2}" y="24" text-anchor="middle" font-size="11" font-weight="600" fill="#67707b" letter-spacing=".05em">ANSWER GOES OUT</text>
     ${ligs}${nos}${pils}</svg></div>`;
