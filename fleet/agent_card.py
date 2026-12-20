@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from a2a.client.card_resolver import parse_agent_card
@@ -11,6 +12,36 @@ from .config import AgentConfig
 from .skills import LoadedSkill
 
 A2A_PROTOCOL_VERSION = "1.0"
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
+# Etiquetas no cartão (e no Agent Registry): o agente principal de uma área, e os
+# especialistas, que só se encontram dentro da sua área (fleet/areas.py).
+TAG_PRINCIPAL = "fleet-principal"
+TAG_INTERNO = "fleet-interno"
+
+
+def area_do_cartao(card: dict[str, Any]) -> str:
+    """Área de um agente, pelo cartão: o fornecedor (provider.organization)."""
+    return str((card.get("provider") or {}).get("organization", ""))
+
+
+def _tags(card: dict[str, Any]) -> list[str]:
+    skills = card.get("skills") or []
+    return list(skills[0].get("tags") or []) if skills else []
+
+
+def e_principal(card: dict[str, Any]) -> bool:
+    return TAG_PRINCIPAL in _tags(card)
+
+
+def e_interno(card: dict[str, Any]) -> bool:
+    """Especialista de uma área: fora dela só se chega pelo agente principal."""
+    return TAG_INTERNO in _tags(card)
+
+
+def etiquetas_de_papel(cfg: AgentConfig) -> list[str]:
+    if cfg.papel == "principal":
+        return [TAG_PRINCIPAL]
+    return [TAG_INTERNO] if cfg.area.strip() else []
 
 
 def build_card_dict(cfg: AgentConfig, skills: list[LoadedSkill]) -> dict[str, Any]:
@@ -21,7 +52,7 @@ def build_card_dict(cfg: AgentConfig, skills: list[LoadedSkill]) -> dict[str, An
             "id": cfg.name,
             "name": cfg.name,
             "description": cfg.description,
-            "tags": list(cfg.capabilities),
+            "tags": list(cfg.capabilities) + etiquetas_de_papel(cfg),
         }
     ]
     for s in skills:
@@ -51,9 +82,19 @@ def build_card_dict(cfg: AgentConfig, skills: list[LoadedSkill]) -> dict[str, An
         "defaultOutputModes": ["text/plain"],
         "skills": card_skills,
     }
-    if cfg.owner:
-        card["provider"] = {"organization": cfg.owner, "url": cfg.server.url}
+    if org := fornecedor(cfg):
+        card["provider"] = {"organization": org, "url": cfg.server.url}
     return card
+
+
+def fornecedor(cfg: AgentConfig) -> str:
+    """Quem fornece o agente, como aparece no cartão (e no Agent Registry): a área.
+
+    O cartão é visível a todos os que veem o registo, por isso não leva o nome nem o
+    email do dono: usa a área e, só se não houver área, o dono sem emails.
+    """
+    texto = cfg.area.strip() or EMAIL.sub("", cfg.owner)
+    return re.sub(r"\s+", " ", texto.replace("<>", "").replace("()", "")).strip(" ,;-")
 
 
 def build_card(cfg: AgentConfig, skills: list[LoadedSkill]) -> AgentCard:

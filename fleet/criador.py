@@ -22,7 +22,7 @@ from .builder import resolve_model
 from .config import AGENT_NAME_PATTERN, SKILL_NAME_PATTERN, AgentConfig
 from .fontes import carregar_fontes
 from .gatilhos import TIPOS_GATILHO
-from . import aprovadores, sobreposicao
+from . import aprovadores, areas, pendentes, sobreposicao
 from .relacoes_mapa import mapa
 
 if TYPE_CHECKING:
@@ -70,9 +70,15 @@ Como trabalhas:
    - se deve trabalhar sozinho quando chega um email (gatilho email_novo);
    - quem é o dono e de que ÁREA é (mostra as áreas de ver_areas e pergunta só a área;
      o aprovador é o que a lista de aprovadores tem para essa área, NUNCA perguntes
-     quem aprova);
+     quem aprova). Se a área que a pessoa quer não está na lista, explica que só os
+     administradores da plataforma acrescentam áreas: podes gravar na mesma, o agente
+     fica em RASCUNHO (pode ser experimentado, não aprovado) e os administradores são
+     avisados;
    - 3 a 5 perguntas de teste realistas, com o que se espera de cada resposta.
-     Propõe tu as perguntas e deixa a pessoa corrigir.
+     Propõe tu as perguntas e deixa a pessoa corrigir. Se já há outras áreas com agente
+     principal, inclui pelo menos uma pergunta que misture esta área com outra (ex.: um
+     pedido de férias com uma dúvida legal) e marca-a com entre_areas=true: a resposta
+     esperada junta as duas partes, cada uma com a sua área.
    Se faltar algo no catálogo, diz o que falta e que tem de ser pedido à equipa técnica.
 3. Escreve tu as instruções do agente (claras, em segunda pessoa, com regras concretas,
    o que fazer quando não sabe, e o tom das respostas), as palavras-chave
@@ -93,7 +99,12 @@ Como trabalhas:
    as perguntas de teste. Pergunta "Posso criar?".
 6. Só depois de a pessoa confirmar, chama guardar_agente ou guardar_skill.
    Se houver erros, corrige-os e explica-os em linguagem simples.
-7. No fim, explica que ficou em FASE DE TESTE: não é visto pelos outros agentes de
+7. Cada área tem um AGENTE PRINCIPAL, o ponto de entrada da área: é a ele que as outras
+   áreas pedem; os agentes que crias ficam visíveis só dentro da área. Se é o primeiro
+   agente da área, a plataforma cria sozinha o principal (o resultado de guardar diz
+   qual): explica que os dois são testados e aprovados juntos. Nunca cries tu um agente
+   principal.
+8. No fim, explica que ficou em FASE DE TESTE: não é visto pelos outros agentes de
    produção e não altera dados reais (escritas e emails são simulados). A pessoa
    deve abrir o separador Teste no portal, conversar com ele, correr as perguntas
    de teste e marcá-las como certas ou erradas. Mostra também com quem ele se vai
@@ -116,6 +127,7 @@ class Ferramenta(BaseModel):
 class Teste(BaseModel):
     pergunta: str = Field(description="pergunta ou pedido de teste, como um colaborador o escreveria")
     esperado: str = Field(default="", description="o que uma boa resposta deve ter ou fazer")
+    entre_areas: bool = Field(default=False, description="true se a pergunta mistura esta área com outra")
 
 
 def _as_dicts(items: list[Any] | None) -> list[dict[str, Any]]:
@@ -173,23 +185,30 @@ def agentes_parecidos(pedido: str, limite: int = 5) -> list[dict[str, Any]]:
     return out[:limite]
 
 
-def _resolver_area(area: str, erros: list[str]) -> tuple[str, str]:
-    """(nome canónico da área, aprovador) a partir da lista de aprovadores."""
+def _resolver_area(area: str, erros: list[str]) -> tuple[str, str, str]:
+    """(nome canónico da área, aprovador, pendência) a partir da lista de aprovadores.
+
+    Área vazia é um erro (o criador tem de a perguntar). Área que não está na lista,
+    ou sem aprovador, não impede gravar: o agente fica em RASCUNHO e os administradores
+    são avisados (pendência). Não há aprovador por omissão.
+    """
     if not area.strip():
         erros.append("Falta a área (use ver_areas).")
-        return "", ""
+        return "", "", ""
     try:
         r = aprovadores.da_area(area)
     except Exception as e:  # noqa: BLE001
         erros.append(str(e))
-        return area, ""
+        return area, "", ""
     if r is None:
         nomes = ", ".join(a["area"] for a in aprovadores.areas())
-        erros.append(f"A área '{area}' não existe na lista de aprovadores. Áreas: {nomes}.")
-        return area, ""
+        return area.strip(), "", (
+            f"A área '{area.strip()}' não existe na lista de aprovadores (áreas: {nomes}). "
+            "Só os administradores da plataforma acrescentam áreas."
+        )
     if not r.get("aprovador"):
-        erros.append(f"A área '{r['area']}' ainda não tem aprovador na lista de aprovadores.")
-    return r["area"], r.get("aprovador", "")
+        return r["area"], "", f"A área '{r['area']}' ainda não tem aprovador na lista de aprovadores."
+    return r["area"], r.get("aprovador", ""), ""
 
 
 def _verificar(descricao, instrucoes, capacidades, excluir, agente_alvo, analise, erros) -> list[dict[str, Any]]:
@@ -334,13 +353,21 @@ def construir_ferramentas(plataforma: Plataforma | None):
         erros = []
         if not AGENT_NAME_PATTERN.match(nome or ""):
             erros.append("O nome só pode ter minúsculas, dígitos e _ (ex.: justificacao_faltas).")
+        elif nome.startswith(areas.PREFIXO):
+            erros.append(f"Nomes começados por {areas.PREFIXO} são dos agentes principais das áreas, que a plataforma cria sozinha.")
         comp = ciclo.Componente(ciclo.AGENTE, nome)
         if comp.existe and not alterar_existente:
             erros.append(f"Já existe um agente '{nome}'. Escolha outro nome ou confirme que é para o alterar.")
         erros += _erros_ferramentas(ferr)
         if not tests:
             erros.append("Faltam perguntas de teste.")
-        area, aprovador = _resolver_area(area, erros)
+        area, aprovador, pendencia = _resolver_area(area, erros)
+        outras = areas.outras_areas_com_principal(area) if area else []
+        if tests and outras and not any(t.get("entre_areas") for t in tests):
+            erros.append(
+                "Falta pelo menos uma pergunta de teste que misture esta área com outra "
+                f"(áreas com agente principal: {', '.join(outras)}), marcada com entre_areas=true."
+            )
         _verificar(descricao, instrucoes, capacidades, (ciclo.AGENTE, nome), None, analise_sobreposicao, erros)
         anterior = comp.definicao() if comp.existe else {}
         definicao: dict[str, Any] = {
@@ -379,12 +406,28 @@ def construir_ferramentas(plataforma: Plataforma | None):
         comp.registar("guardado", por=dono, detalhe="alterado" if anterior else "criado")
         if analise_sobreposicao.strip():
             comp.registar("verificacao_sobreposicao", por="criador", detalhe=analise_sobreposicao.strip())
+        principal = None
+        aviso = ""
+        if pendencia:
+            comp.acrescentar_pendencia({"tipo": areas.PENDENCIA_AREA, "area": area, "detalhe": pendencia})
+            p = pendentes.registar(pendentes.AREA_EM_FALTA, area, nome, pendencia)
+            aviso = (
+                f"{pendencia} O agente fica em RASCUNHO: pode ser experimentado no separador Teste, "
+                f"mas não pode ser aprovado. Os administradores foram avisados ({p['onde']}). "
+                "Quando a área estiver na lista, volta sozinho a teste."
+            )
+        else:
+            if any(p.get("tipo") == areas.PENDENCIA_AREA for p in comp.pendencias()):
+                comp.resolver_pendencia(areas.PENDENCIA_AREA, por=dono)
+            principal = areas.criar_principal(area, aprovador, comp).nome
         await _sincronizar()
         return {
             "status": "ok",
             "estado": comp.estado(),
             "area": area,
             "aprovador": aprovador,
+            "agente_principal_da_area": principal,
+            "aviso": aviso,
             "portal": f"/#agente/{nome}",
             "relacoes": mapa(comp),
             "proximo_passo": "Abrir o separador Teste no portal, conversar e correr as perguntas de teste.",
@@ -445,7 +488,9 @@ def construir_ferramentas(plataforma: Plataforma | None):
         erros += _erros_ferramentas(ferr)
         if not tests:
             erros.append("Faltam perguntas de teste.")
-        area, aprovador = _resolver_area(area, erros)
+        area, aprovador, pendencia = _resolver_area(area, erros)
+        if pendencia:
+            erros.append(pendencia + " Escolha uma área da lista (a do agente que aprende a skill).")
         for a in agentes[:1]:
             _verificar(descricao, instrucoes, palavras_chave, (ciclo.SKILL, nome), a, analise_sobreposicao, erros)
         if erros:

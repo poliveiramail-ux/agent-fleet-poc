@@ -157,11 +157,16 @@ async def test_percurso_completo_criar_testar_aprovar(home):
             assert comp.estado() == ciclo.TESTE
             assert ("justificacao_faltas", "teste") in plat.instancias
             assert ("justificacao_faltas", "producao") not in plat.instancias
+            # 1b. Primeiro agente da área: a plataforma criou o agente principal, também em teste.
+            principal = ciclo.Componente(ciclo.AGENTE, "principal_faltas_e_justificacoes")
+            assert principal.estado() == ciclo.TESTE and principal.definicao()["papel"] == "principal"
+            assert [t["pergunta"] for t in principal.testes] == [t["pergunta"] for t in comp.testes]
+            assert ("principal_faltas_e_justificacoes", "teste") in plat.instancias
 
             # 2. Em teste, os agentes de produção não o encontram; as cópias de teste sim.
             assert (await reg.get("/agents/search", params={"q": "faltas"})).json() == []
             em_teste = (await reg.get("/agents/search", params={"q": "faltas", "stage": "teste,producao"})).json()
-            assert [e["card"]["name"] for e in em_teste] == ["justificacao_faltas"]
+            assert {e["card"]["name"] for e in em_teste} == {"justificacao_faltas", "principal_faltas_e_justificacoes"}
 
             # 3. Sandbox: escrever na Sheet é simulado.
             r = (await portal.post("/api/sandbox/agente/justificacao_faltas", json={"texto": "regista a falta"})).json()
@@ -176,13 +181,29 @@ async def test_percurso_completo_criar_testar_aprovar(home):
             for i in range(2):
                 await portal.post("/api/testes/agente/justificacao_faltas/marcar", json={"indice": i, "ok": True, "por": "Ana"})
             assert (await portal.post("/api/aprovar/agente/justificacao_faltas", json={"por": "Ana"})).status_code == 409
+            # O principal não vai sozinho, e o especialista só vai com os testes do principal certos.
+            r = await portal.post("/api/aprovar/agente/principal_faltas_e_justificacoes", json={"por": "pedro"})
+            assert r.status_code == 409 and "não vai sozinho" in r.text
+            r = await portal.post("/api/aprovar/agente/justificacao_faltas", json={"por": "pedro"})
+            assert r.status_code == 409 and "principal_faltas_e_justificacoes" in r.text
+            await portal.post("/api/testes/agente/principal_faltas_e_justificacoes/correr", json={})
+            for i in range(2):
+                await portal.post("/api/testes/agente/principal_faltas_e_justificacoes/marcar", json={"indice": i, "ok": True})
             r = await portal.post("/api/aprovar/agente/justificacao_faltas", json={"por": "pedro"})
             assert r.status_code == 200, r.text
-            assert comp.estado() == ciclo.PRODUCAO
-            assert set(plat.instancias) == {("justificacao_faltas", "producao")}
+            assert comp.estado() == ciclo.PRODUCAO and principal.estado() == ciclo.PRODUCAO
+            assert set(plat.instancias) == {("justificacao_faltas", "producao"), ("principal_faltas_e_justificacoes", "producao")}
             assert (tmp / "publicado" / "agents" / "justificacao_faltas" / "agent.yaml").is_file()
             producao = (await reg.get("/agents/search", params={"q": "faltas"})).json()
-            assert [e["card"]["name"] for e in producao] == ["justificacao_faltas"]
+            cartoes = {e["card"]["name"]: e["card"] for e in producao}
+            assert set(cartoes) == {"justificacao_faltas", "principal_faltas_e_justificacoes"}
+            # O principal encontra-se pelas capacidades dos especialistas; o especialista é interno.
+            from fleet.a2a_tools import visivel
+
+            assert "justificações" in cartoes["principal_faltas_e_justificacoes"]["skills"][0]["tags"]
+            assert visivel(cartoes["principal_faltas_e_justificacoes"], "Recrutamento")
+            assert not visivel(cartoes["justificacao_faltas"], "Recrutamento")
+            assert visivel(cartoes["justificacao_faltas"], "faltas e justificações")
 
             # 5. Em produção, a escrita é real.
             await plat.perguntar("justificacao_faltas", "producao", "regista a falta")
@@ -203,7 +224,7 @@ async def test_percurso_completo_criar_testar_aprovar(home):
             assert r["status"] == "ok", r
             assert r["testa_se_com"] == "justificacao_faltas"
             assert comp.estado() == ciclo.PRODUCAO  # o agente não foi alterado
-            assert set(plat.instancias) == {("justificacao_faltas", "producao"), ("justificacao_faltas", "teste")}
+            assert set(plat.instancias) == {("justificacao_faltas", "producao"), ("justificacao_faltas", "teste"), ("principal_faltas_e_justificacoes", "producao")}
             teste_tools = {getattr(t, "name", getattr(t, "__name__", "")) for t in plat.instancias[("justificacao_faltas", "teste")].fleet_agent.agent.tools}
             assert any("Skill" in type(t).__name__ for t in plat.instancias[("justificacao_faltas", "teste")].fleet_agent.agent.tools)
             assert not any("Skill" in type(t).__name__ for t in plat.instancias[("justificacao_faltas", "producao")].fleet_agent.agent.tools)
@@ -214,7 +235,7 @@ async def test_percurso_completo_criar_testar_aprovar(home):
             await portal.post("/api/testes/skill/calcular-dias-uteis/marcar", json={"indice": 0, "ok": True})
             assert (await portal.post("/api/aprovar/skill/calcular-dias-uteis", json={"por": "Pedro"})).status_code == 200
             assert skill.estado() == ciclo.PRODUCAO
-            assert set(plat.instancias) == {("justificacao_faltas", "producao")}
+            assert set(plat.instancias) == {("justificacao_faltas", "producao"), ("principal_faltas_e_justificacoes", "producao")}
             assert any("Skill" in type(t).__name__ for t in plat.instancias[("justificacao_faltas", "producao")].fleet_agent.agent.tools)
 
             # 7. Alterar um agente em produção: a versão aprovada continua, a nova vai a teste.
@@ -222,7 +243,7 @@ async def test_percurso_completo_criar_testar_aprovar(home):
             comp.ficheiro.write_text(text, encoding="utf-8")
             await plat.sincronizar()
             assert comp.estado() == ciclo.PRODUCAO_ALTERADO
-            assert set(plat.instancias) == {("justificacao_faltas", "producao"), ("justificacao_faltas", "teste")}
+            assert set(plat.instancias) == {("justificacao_faltas", "producao"), ("justificacao_faltas", "teste"), ("principal_faltas_e_justificacoes", "producao")}
             assert all(t["ok"] is None for t in comp.resultados())  # testes voltam a zero
 
             # 7b. Monitorização: chamadas por agente e percurso de um pedido.
@@ -241,10 +262,10 @@ async def test_percurso_completo_criar_testar_aprovar(home):
 
             # 8. Retirar.
             await portal.post("/api/retirar/agente/justificacao_faltas", json={"por": "Pedro", "motivo": "fim"})
-            assert comp.estado() == ciclo.RETIRADO and plat.instancias == {}
+            assert comp.estado() == ciclo.RETIRADO and set(plat.instancias) == {("principal_faltas_e_justificacoes", "producao")}
 
             estado = (await portal.get("/api/estado")).json()
-            assert {c["nome"] for c in estado["componentes"]} == {"justificacao_faltas", "calcular-dias-uteis"}
+            assert {c["nome"] for c in estado["componentes"]} == {"justificacao_faltas", "calcular-dias-uteis", "principal_faltas_e_justificacoes"}
             assert (await portal.get("/")).status_code == 200
     finally:
         await plat.parar()
@@ -302,7 +323,7 @@ def test_criador_valida_antes_de_gravar(home):
     assert r["status"] == "erro"
     texto = " ".join(r["erros"])
     assert "minúsculas" in texto and "nao_existe" in texto and "inexistente" in texto
-    assert "perguntas de teste" in texto and "não existe na lista de aprovadores" in texto
+    assert "perguntas de teste" in texto
     assert ciclo.listar() == []
 
 
@@ -435,10 +456,11 @@ def test_area_define_o_aprovador_e_sobreposicao_obrigatoria(home):
     from fleet import aprovadores
 
     assert [a["area"] for a in t["ver_areas"]()["areas"]] == ["Faltas e justificações", "Férias e ausências"]
-    res = comp.resultados()
-    for i in range(len(res)):
-        comp.guardar_resposta(i, "ok")
-        comp.marcar(i, True)
+    principal = ciclo.Componente(ciclo.AGENTE, "principal_faltas_e_justificacoes")
+    for c in (comp, principal):
+        for i in range(len(c.resultados())):
+            c.guardar_resposta(i, "ok")
+            c.marcar(i, True)
     assert comp.motivos_para_nao_aprovar("Marta") == ["Só Pedro pode aprovar (área Faltas e justificações)."]
     assert comp.motivos_para_nao_aprovar("pedro") == []
     aprovadores.limpar_cache()
@@ -475,8 +497,10 @@ async def test_portal_e_executor_separados(home):
         async with httpx.AsyncClient(base_url=plat.portal_url, timeout=30) as portal:
             await portal.post("/api/criador", json={"texto": "Sim, pode criar."})
             await portal.post("/api/testes/agente/justificacao_faltas/correr", json={})
-            for i in range(2):
-                await portal.post("/api/testes/agente/justificacao_faltas/marcar", json={"indice": i, "ok": True})
+            for nome in ("justificacao_faltas", "principal_faltas_e_justificacoes"):
+                await portal.post(f"/api/testes/agente/{nome}/correr", json={})
+                for i in range(2):
+                    await portal.post(f"/api/testes/agente/{nome}/marcar", json={"indice": i, "ok": True})
             r = await portal.post("/api/aprovar/agente/justificacao_faltas", json={"por": "Pedro"})
             assert r.status_code == 200, r.text
         # O portal não corre produção; o executor regista o agente com o seu endereço.
@@ -515,3 +539,108 @@ async def test_portal_e_executor_separados(home):
         server.should_exit = True
         await task
         await plat.parar()
+
+
+def test_area_que_nao_existe_fica_em_rascunho_ate_os_administradores_a_criarem(home):
+    import asyncio
+
+    from fleet import aprovadores, areas, pendentes
+    from fleet.criador import construir_ferramentas
+
+    t = {f.__name__: f for f in construir_ferramentas(None)}
+    novo = dict(AGENTE_FALTAS, nome="compras_material", descricao="Trata pedidos de compra de material.",
+                capacidades=["compras"], area="Compras", ferramentas=[{"tipo": "sheet_ler", "fonte": "ferias"}],
+                instrucoes="Regista pedidos de compra.")
+    r = asyncio.run(t["guardar_agente"](**novo))
+    assert r["status"] == "ok" and "RASCUNHO" in r["aviso"], r
+    comp = ciclo.Componente(ciclo.AGENTE, "compras_material")
+    assert comp.estado() == ciclo.RASCUNHO and comp.em_teste  # corre na sandbox
+    assert r["agente_principal_da_area"] is None and areas.principal_da_area("Compras") is None
+    assert any("rascunho" in m for m in comp.motivos_para_nao_aprovar("Pedro"))
+    [linha] = pendentes.listar_locais()
+    assert linha["tipo"] == "area_em_falta" and linha["area"] == "Compras" and linha["agente"] == "compras_material"
+
+    # Nomes de principais estão reservados à plataforma.
+    r = asyncio.run(t["guardar_agente"](**dict(novo, nome="principal_compras")))
+    assert r["status"] == "erro" and any("principais" in e for e in r["erros"])
+
+    # Os administradores acrescentam a área: na sincronização seguinte volta a teste e ganha principal.
+    antigo = aprovadores._ler
+    aprovadores._ler = lambda: [*antigo(), {"area": "Compras", "aprovador": "Rui", "suplente": "", "ativo": "sim"}]
+    aprovadores.limpar_cache()
+    mudancas = areas.manter()
+    assert comp.estado() == ciclo.TESTE and len(mudancas) == 2
+    principal = areas.principal_da_area("compras")
+    assert principal is not None and principal.nome == "principal_compras" and principal.estado() == ciclo.TESTE
+    assert principal.motivos_para_nao_aprovar()[0].startswith("O agente principal não vai sozinho")
+    assert areas.manter() == []
+
+
+def test_agente_antigo_com_area_ganha_principal(home):
+    from fleet import areas
+
+    comp = ciclo.Componente(ciclo.AGENTE, "duvidas_codigo_trabalho")
+    comp.dir.mkdir(parents=True)
+    comp.ficheiro.write_text(
+        "name: duvidas_codigo_trabalho\ndescription: Dúvidas sobre o Código do Trabalho\n"
+        "area: Férias e ausências\ncapabilities: [férias]\n"
+        "testes:\n  - pergunta: quantos dias de férias?\n    esperado: 22\n",
+        encoding="utf-8",
+    )
+    comp.registar("guardado")
+    assert areas.manter() == ["principal_ferias_e_ausencias: criado para a área Férias e ausências"]
+    p = ciclo.Componente(ciclo.AGENTE, "principal_ferias_e_ausencias")
+    assert p.area == "Férias e ausências" and p.testes[0]["pergunta"] == "quantos dias de férias?"
+    assert p.aprovador == "Pedro"
+
+
+def test_principal_regista_sem_dono_e_triagem_e_pede_perguntas_entre_areas(home):
+    import asyncio
+    from types import SimpleNamespace
+
+    from fleet import areas, pendentes
+    from fleet.builder import FleetAgent
+    from fleet.criador import construir_ferramentas
+
+    t = {f.__name__: f for f in construir_ferramentas(None)}
+    base = dict(AGENTE_FALTAS, ferramentas=[{"tipo": "sheet_acrescentar", "fonte": "ferias"}])
+    assert asyncio.run(t["guardar_agente"](**base))["status"] == "ok"
+    p = ciclo.Componente(ciclo.AGENTE, "principal_faltas_e_justificacoes")
+
+    # Ferramentas do principal: encaminhar, e registar o que não tem dono ou precisa de triagem.
+    teste = FleetAgent(p.dir, model=AgenteFalso(), stage="teste")
+    nomes = {getattr(x, "__name__", getattr(x, "name", "")) for x in teste.agent.tools}
+    assert {"especialistas_da_area", "registar_sem_dono", "enviar_para_triagem", "find_agents", "call_agent"} <= nomes
+    tools = {x.__name__: x for x in teste.agent.tools if hasattr(x, "__name__")}
+    assert tools["especialistas_da_area"]()["especialistas"][0]["nome"] == "justificacao_faltas"
+    ctx = SimpleNamespace(state={"process_id": "proc-1"})
+    assert tools["registar_sem_dono"]("comprar um portátil", "nenhuma área de compras", ctx)["status"] == "simulado"
+    assert pendentes.listar_locais() == []
+    # Em produção fica registado, com o processo.
+    import shutil
+
+    shutil.copytree(p.dir, p.dir_publicado)
+    prod = FleetAgent(p.dir_publicado, model=AgenteFalso())
+    tools = {x.__name__: x for x in prod.agent.tools if hasattr(x, "__name__")}
+    assert tools["registar_sem_dono"]("comprar um portátil", "nenhuma área de compras", ctx)["status"] == "ok"
+    assert tools["enviar_para_triagem"]("falta e férias no mesmo dia", "faltas ou férias?", ctx)["status"] == "ok"
+    linhas = pendentes.listar_locais()
+    assert [(l["tipo"], l["area"], l["processo"]) for l in linhas] == [
+        ("sem_dono", "Faltas e justificações", "proc-1"), ("triagem", "Faltas e justificações", "proc-1")]
+
+    # Com outra área que já tem principal em produção, o criador exige uma pergunta entre áreas.
+    import json
+
+    c = p.ler_ciclo()
+    c["versao_publicada"] = p.versao()
+    (p.dir / "ciclo.json").write_text(json.dumps(c), encoding="utf-8")
+    assert areas.outras_areas_com_principal("Férias e ausências") == ["Faltas e justificações"]
+    ferias = dict(base, nome="marcacao_ferias", descricao="Marca férias.", capacidades=["marcar férias"],
+                  instrucoes="Marca férias na Sheet.", area="Férias e ausências", analise_sobreposicao="ok")
+    r = asyncio.run(t["guardar_agente"](**ferias))
+    assert r["status"] == "erro" and any("entre_areas" in e for e in r["erros"])
+    testes = [*ferias["testes"], {"pergunta": "quero férias dia 5 e justificar a falta de dia 4", "esperado": "as duas partes", "entre_areas": True}]
+    r = asyncio.run(t["guardar_agente"](**dict(ferias, testes=testes)))
+    assert r["status"] == "ok", r
+    pf = ciclo.Componente(ciclo.AGENTE, r["agente_principal_da_area"])
+    assert pf.testes[-1]["entre_areas"] and "outra área" in pf.testes[-1]["esperado"]

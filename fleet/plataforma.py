@@ -42,6 +42,20 @@ logger = logging.getLogger(__name__)
 ModelFactory = Callable[[str, str], "BaseLlm | str | None"]
 
 
+def _assinatura_da_area(comp: ciclo.Componente, teste: bool) -> list[str]:
+    """Num principal: os especialistas da área e as versões deles (o cartão do principal
+    leva as capacidades deles, por isso muda quando eles mudam)."""
+    from . import areas
+
+    if not areas.e_principal(comp):
+        return []
+    out = []
+    for e in areas.especialistas(comp.area, incluir_teste=teste):
+        v = e.versao() if teste and e.em_teste else e.ler_ciclo().get("versao_publicada")
+        out.append(f"{e.nome}={v}")
+    return out
+
+
 def copias_desejadas(erros: dict[tuple[str, str], str]) -> dict[tuple[str, str], dict[str, Any]]:
     """Que cópias (agente, fase) devem estar a correr, segundo o ciclo de vida."""
     out: dict[tuple[str, str], dict[str, Any]] = {}
@@ -58,7 +72,7 @@ def copias_desejadas(erros: dict[tuple[str, str], str]) -> dict[tuple[str, str],
                     "dir": comp.dir_publicado,
                     "skills_path": [comp.dir_publicado / "skills", published_dir("skills")],
                     "extra": extra,
-                    "assinatura": "|".join(str(v) for v in [*versoes, *extra]),
+                    "assinatura": "|".join(str(v) for v in [*versoes, *extra, *_assinatura_da_area(comp, False)]),
                 }
             ligadas = comp.skills_ligadas()
             skills_em_teste = [
@@ -75,7 +89,7 @@ def copias_desejadas(erros: dict[tuple[str, str], str]) -> dict[tuple[str, str],
                     "dir": comp.dir,
                     "skills_path": [comp.dir / "skills", skills_dir()],
                     "extra": extra,
-                    "assinatura": "|".join([*versoes, *extra]),
+                    "assinatura": "|".join([*versoes, *extra, *_assinatura_da_area(comp, True)]),
                 }
         except Exception as e:  # noqa: BLE001
             erros[(comp.nome, STAGE_TESTE)] = f"Definição inválida: {e}"
@@ -209,6 +223,12 @@ class Plataforma:
     async def sincronizar(self) -> None:
         """Arranca, reinicia ou pára cópias para ficarem como o ciclo de vida diz."""
         async with self._lock:
+            if STAGE_TESTE in self.fases:
+                # Só o portal mexe nas definições (o executor só as lê).
+                from . import areas
+
+                for m in await asyncio.to_thread(areas.manter):
+                    logger.info("Áreas: %s", m)
             desejado = self.desejado()
             for key in list(self.instancias):
                 if key not in desejado or desejado[key]["assinatura"] != self.instancias[key].assinatura:

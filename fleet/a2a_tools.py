@@ -19,8 +19,10 @@ from google.adk.tools import ToolContext
 from google.protobuf.struct_pb2 import Struct
 
 from . import registry_client, relacoes
+from .agent_card import area_do_cartao, e_interno, e_principal
 from .events import get_event_logger
 from .process import PROCESS_ID_KEY, current_process_id
+from .texto import normalize
 
 CALL_TIMEOUT = float(os.environ.get("FLEET_A2A_TIMEOUT", "120"))
 # Metadado A2A com o nome de quem chama (para o mapa de relações do portal).
@@ -40,11 +42,23 @@ def _summary(entry: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def make_a2a_tools(stage: str = PRODUCAO):
+def visivel(card: dict[str, Any], area: str) -> bool:
+    """Um agente de quem chama na área `area` consegue ver este?
+
+    Principais e agentes sem área veem-se de todo o lado; os especialistas de uma
+    área (etiqueta fleet-interno) só dentro dela.
+    """
+    if not e_interno(card) or e_principal(card):
+        return True
+    return bool(area.strip()) and normalize(area_do_cartao(card)).strip() == normalize(area).strip()
+
+
+def make_a2a_tools(stage: str = PRODUCAO, area: str = ""):
     """find_agents e call_agent para um agente numa fase.
 
     Em produção só se veem agentes de produção. Numa cópia de teste veem-se
     também os agentes em teste (preferidos aos de produção com o mesmo nome).
+    area: a área de quem chama. Fora da área só se veem os agentes principais.
     """
     stages = PRODUCAO if stage == PRODUCAO else f"{stage},{PRODUCAO}"
 
@@ -63,7 +77,7 @@ def make_a2a_tools(stage: str = PRODUCAO):
         except Exception as e:  # noqa: BLE001
             return {"status": "error", "error": f"Registo indisponível: {e}"}
         me = tool_context.agent_name
-        agents = [_summary(r) for r in results if r["card"]["name"] != me]
+        agents = [_summary(r) for r in results if r["card"]["name"] != me and visivel(r["card"], area)]
         return {"status": "ok", "agents": agents}
 
     async def call_agent(agent_name: str, message: str, tool_context: ToolContext) -> dict[str, Any]:
@@ -83,6 +97,12 @@ def make_a2a_tools(stage: str = PRODUCAO):
         card_json = await registry_client.get_card(agent_name, stages)
         if card_json is None:
             return {"status": "error", "error": f"Agente '{agent_name}' não está no registo"}
+        if not visivel(card_json, area):
+            dono = area_do_cartao(card_json)
+            return {"status": "error", "error": (
+                f"'{agent_name}' é um especialista interno da área {dono}. "
+                f"Fale com o agente principal dessa área (procure-o com find_agents \"{dono}\")."
+            )}
 
         process_id = current_process_id(tool_context)
         context_key = f"a2a_context:{agent_name}"
