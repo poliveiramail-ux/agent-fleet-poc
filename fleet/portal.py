@@ -21,7 +21,7 @@ from .catalogo import STAGE_PRODUCAO, STAGE_TESTE
 from .criador import criar_criador
 from .fontes import carregar_fontes
 from .plataforma import conversar
-from .relacoes_mapa import fluxo, mapa
+from .relacoes_mapa import fluxo, mapa, workflow
 
 if TYPE_CHECKING:
     from .plataforma import Plataforma
@@ -111,6 +111,7 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
             "definicao": comp.ficheiro.read_text(encoding="utf-8"),
             "relacoes": mapa(comp),
             "fluxo": fluxo(comp),
+            "workflow": workflow(comp),
         }
 
     @app.get("/api/relacoes/{tipo}/{nome}")

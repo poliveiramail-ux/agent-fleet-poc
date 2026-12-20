@@ -301,3 +301,127 @@ def fluxo(comp: ciclo.Componente) -> list[dict[str, Any]]:
         if agente.existe:
             out.append(_fluxo_agente(agente, destaque_skill=comp.nome))
     return out
+
+
+# --- Workflow (estilo n8n): o fluxo do pedido e o mapa de relações num só diagrama ----------
+ICONES = {
+    "sheet_ler": "folha", "sheet_acrescentar": "folha", "sheet_atualizar": "folha",
+    "kb_procurar": "livro", "email_ler": "email", "email_responder": "email", "email_enviar": "email",
+    "dias_uteis": "calendario", "data_hoje": "calendario",
+}
+_FORCA = {"observada": 3, "declarada": 2, "provavel": 1}
+
+
+def _juntar(ligs: list[dict[str, Any]]) -> tuple[str, str]:
+    """Rótulo e natureza (a mais forte) de várias ligações entre os mesmos dois nós."""
+    natureza = max((lig["natureza"] for lig in ligs), key=lambda n: _FORCA.get(n, 0))
+    if natureza == "observada":
+        return "chamou nos testes", natureza
+    return next(lig["rotulo"] for lig in ligs if lig["natureza"] == natureza), natureza
+
+
+def _workflow_agente(comp: ciclo.Componente, destaque_skill: str | None = None) -> dict[str, Any]:
+    f = _fluxo_agente(comp, destaque_skill)
+    m = mapa(comp)
+    centro = m["centro"]
+    por_aprovar = {(p["de"], p["para"]) for p in m.get("ligacoes_por_aprovar") or []}
+
+    def ligs(de: str | None = None, para: str | None = None) -> dict[str, list[dict[str, Any]]]:
+        out: dict[str, list[dict[str, Any]]] = {}
+        for lig in m["ligacoes"]:
+            if de and lig["de"] == de and lig["para"].startswith("agente:"):
+                out.setdefault(lig["para"], []).append(lig)
+            if para and lig["para"] == para and lig["de"].startswith("agente:"):
+                out.setdefault(lig["de"], []).append(lig)
+        return out
+
+    def estado(nome: str) -> str:
+        c = ciclo.Componente(ciclo.AGENTE, nome)
+        return c.estado() if c.existe else ""
+
+    # Quem mais usa cada fonte (para dizer "também usada por" no nó de dados).
+    partilha: dict[str, list[str]] = {}
+    for lig in m["ligacoes"]:
+        if lig["rotulo"] == "também usa" and lig["para"].startswith("fonte:"):
+            partilha.setdefault(lig["para"].split(":", 1)[1], []).append(lig["de"].split(":", 1)[1])
+
+    entradas: list[dict[str, Any]] = []
+    for e in f["entradas"]:
+        if e["tipo"] == "portal":
+            entradas.append({"id": "entrada:portal", "tipo": "portal", "nome": "Portal",
+                             "sub": "conversa e testes", "rotulo": "pedido", "natureza": "declarada"})
+        elif e["tipo"] == "email":
+            entradas.append({"id": "entrada:email", "tipo": "email", "nome": "Caixa do RH",
+                             "sub": "cada email novo", "rotulo": "email novo", "natureza": "declarada"})
+    for no_id, ls in ligs(para=centro).items():
+        nome = no_id.split(":", 1)[1]
+        rotulo, natureza = _juntar(ls)
+        entradas.append({"id": "entrada:" + no_id, "tipo": "agente", "nome": nome, "sub": "Agente · pede por A2A",
+                         "estado": estado(nome), "rotulo": rotulo, "natureza": natureza,
+                         "por_aprovar": (nome, comp.nome) in por_aprovar})
+
+    ferramentas: list[dict[str, Any]] = []
+    for s in f["skills"]:
+        ferramentas.append({"id": f"skill:{s['nome']}", "tipo": "skill", "icone": "skill", "nome": s["nome"],
+                            "sub": "Skill", "estado": s["estado"], "destaque": s["destaque"],
+                            "pai": centro, "rotulo": "skill", "natureza": "declarada"})
+    saidas: list[dict[str, Any]] = [{
+        "id": "saida:resposta", "tipo": "resposta", "icone": "resposta", "nome": "Resposta a quem pediu",
+        "sub": f["saidas"][0]["descricao"], "pai": centro, "rotulo": "responde", "natureza": "declarada",
+    }]
+    vistos: set[str] = set()
+    origens = [(x, None) for x in comp.ferramentas]
+    for s in f["skills"]:
+        sc = ciclo.Componente(ciclo.SKILL, s["nome"])
+        if sc.existe:
+            origens += [(x, s["nome"]) for x in sc.ferramentas]
+    for x, skill in origens:
+        tipo = x.get("tipo", "")
+        modelo = LEITURAS.get(tipo) or ESCRITAS.get(tipo)
+        if not modelo:
+            continue
+        texto = _texto_ferramenta(modelo, x)
+        if texto in vistos:
+            continue
+        vistos.add(texto)
+        fonte = x.get("fonte") or ""
+        if not fonte and tipo.startswith("email_"):
+            fonte = next(iter(catalogo.fontes_usadas([x])), "")
+        proprios = {comp.nome, *(s["nome"] for s in f["skills"])}
+        outros = [n for n in partilha.get(fonte, []) if n not in proprios]
+        sub = (f"fonte {fonte}" if fonte else "") + (f" · também usada por {', '.join(outros)}" if outros else "")
+        item = {"id": f"acao:{len(vistos)}", "tipo": "dados", "icone": ICONES.get(tipo, "dados"), "nome": texto,
+                "sub": sub, "pai": f"skill:{skill}" if skill else centro, "via_skill": skill,
+                "natureza": "declarada"}
+        if tipo in ESCRITAS:
+            item.update(rotulo="altera", simulado_em_teste=True)
+            saidas.append(item)
+        else:
+            item.update(rotulo="consulta")
+            ferramentas.append(item)
+    for no_id, ls in ligs(de=centro).items():
+        nome = no_id.split(":", 1)[1]
+        rotulo, natureza = _juntar(ls)
+        ferramentas.append({"id": "consulta:" + no_id, "tipo": "agente", "icone": "agente", "nome": nome,
+                            "sub": "Agente · pede-lhe ajuda", "estado": estado(nome), "pai": centro,
+                            "rotulo": rotulo, "natureza": natureza,
+                            "por_aprovar": (comp.nome, nome) in por_aprovar})
+    if _chama_agentes(comp) and not any(x["tipo"] == "agente" for x in ferramentas):
+        ferramentas.append({"id": "agente:*", "tipo": "agente", "icone": "pesquisa", "nome": "Outros agentes",
+                            "sub": "encontra-os por pesquisa", "pai": centro, "rotulo": "pode pedir ajuda",
+                            "natureza": "provavel"})
+    return {"agente": {"id": centro, "nome": comp.nome, "estado": comp.estado()},
+            "entradas": entradas, "ferramentas": ferramentas, "saidas": saidas}
+
+
+def workflow(comp: ciclo.Componente) -> list[dict[str, Any]]:
+    """Um workflow por agente (numa skill, um por cada agente que a aprende, com a skill em destaque):
+    entradas -> agente -> saídas, com skills, dados e agentes consultados por baixo do agente."""
+    if comp.tipo == ciclo.AGENTE:
+        return [_workflow_agente(comp)]
+    out = []
+    for nome in ciclo.agentes_que_usam(comp.nome):
+        agente = ciclo.Componente(ciclo.AGENTE, nome)
+        if agente.existe:
+            out.append(_workflow_agente(agente, destaque_skill=comp.nome))
+    return out
