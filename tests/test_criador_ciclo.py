@@ -445,3 +445,73 @@ def test_area_define_o_aprovador_e_sobreposicao_obrigatoria(home):
     aprovadores._ler = lambda: [{"area": "Faltas e justificações", "aprovador": "Rui", "suplente": "Marta", "ativo": "sim"}]
     assert comp.motivos_para_nao_aprovar("Marta") == []
     assert comp.motivos_para_nao_aprovar("Pedro") != []
+
+
+async def test_portal_e_executor_separados(home):
+    """Como nos contentores: portal (cópias de teste) e executor partilhado (produção)."""
+    import asyncio
+
+    import uvicorn
+
+    from fleet import registry_client
+    from fleet.executor import Executor
+    from fleet.plataforma import Plataforma, _Server
+
+    tmp, ws = home
+    plat = Plataforma(
+        host="127.0.0.1", registry_port=free_port(), portal_port=free_port(), base_port=free_port(),
+        model_factory=lambda nome, stage: AgenteFalso(), criador_model=CriadorFalso(),
+        fases=("teste",),
+    )
+    await plat.iniciar(gatilhos=False)
+    porta = free_port()
+    executor = Executor(public_host="127.0.0.1", port=porta, sincronizar_a_cada=0, gatilhos=False,
+                        model_factory=lambda nome, stage: AgenteFalso())
+    server = _Server(uvicorn.Config(executor, host="127.0.0.1", port=porta, log_level="warning"))
+    task = asyncio.create_task(server.serve())
+    try:
+        while not server.started:
+            await asyncio.sleep(0.05)
+        async with httpx.AsyncClient(base_url=plat.portal_url, timeout=30) as portal:
+            await portal.post("/api/criador", json={"texto": "Sim, pode criar."})
+            await portal.post("/api/testes/agente/justificacao_faltas/correr", json={})
+            for i in range(2):
+                await portal.post("/api/testes/agente/justificacao_faltas/marcar", json={"indice": i, "ok": True})
+            r = await portal.post("/api/aprovar/agente/justificacao_faltas", json={"por": "Pedro"})
+            assert r.status_code == 200, r.text
+        # O portal não corre produção; o executor regista o agente com o seu endereço.
+        assert set(plat.instancias) == set()
+        await executor.sincronizar()
+        card = await registry_client.get_card("justificacao_faltas")
+        url = card["supportedInterfaces"][0]["url"]
+        assert url == f"http://127.0.0.1:{porta}/agentes/justificacao_faltas/"
+        assert executor.carregados == {}  # só carrega quando é chamado
+
+        # Chamada A2A real, pelo endereço do cartão.
+        from a2a.client import ClientConfig, create_client
+        from a2a.client.card_resolver import parse_agent_card
+        from a2a.helpers.proto_helpers import get_stream_response_text, new_text_message
+        from a2a.types import Role, SendMessageRequest
+
+        client = await create_client(parse_agent_card(card), client_config=ClientConfig(streaming=False))
+        textos = []
+        async with client:
+            async for resp in client.send_message(SendMessageRequest(message=new_text_message("regista a falta", role=Role.ROLE_USER))):
+                if t := get_stream_response_text(resp):
+                    textos.append(t)
+        assert "Feito (ok)" in " ".join(textos), textos
+        assert ws.appended == [["Ana", "Falta"]]
+        assert list(executor.carregados) == ["justificacao_faltas"]
+        async with httpx.AsyncClient(timeout=10) as h:
+            assert (await h.get(f"http://127.0.0.1:{porta}/agentes/nao_existe/")).status_code == 404
+
+        # Retirar no portal -> o executor tira-o do registo na sincronização seguinte.
+        async with httpx.AsyncClient(base_url=plat.portal_url, timeout=30) as portal:
+            await portal.post("/api/retirar/agente/justificacao_faltas", json={"por": "Pedro", "motivo": "fim"})
+        await executor.sincronizar()
+        assert await registry_client.get_card("justificacao_faltas") is None
+        assert executor.carregados == {}
+    finally:
+        server.should_exit = True
+        await task
+        await plat.parar()

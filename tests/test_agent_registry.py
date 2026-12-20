@@ -1,0 +1,109 @@
+"""Ligação ao Google Agent Registry, contra um Agent Registry falso em memória."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+import httpx
+import pytest
+
+from fleet import agent_registry, registry_client
+from fleet.catalogo import STAGE_PRODUCAO, STAGE_TESTE
+
+
+class FakeRegistry:
+    def __init__(self):
+        self.services: dict[str, dict[str, Any]] = {}
+        self.calls: list[tuple[str, str]] = []
+
+    async def request(self, method: str, path: str, params=None, json=None) -> httpx.Response:
+        self.calls.append((method, path))
+        req = httpx.Request(method, f"{agent_registry.API}/{path}")
+        m = re.fullmatch(r"projects/p/locations/global/services(?:/([^/]+))?", path)
+        if m:
+            sid = m.group(1) or (params or {}).get("serviceId")
+            if method == "GET":
+                if sid not in self.services:
+                    return httpx.Response(404, request=req)
+                return httpx.Response(200, json=self.services[sid], request=req)
+            if method in ("POST", "PATCH"):
+                self.services[sid] = {"name": f"{path}/{sid}", **json}
+                return httpx.Response(200, json={"name": "op", "done": True}, request=req)
+            if method == "DELETE":
+                self.services.pop(sid, None)
+                return httpx.Response(200, json={"done": True}, request=req)
+        if path == "projects/p/locations/global/agents:search":
+            terms = [t.rstrip("*") for t in (json.get("searchString") or "").split(" OR ") if t]
+            agents = []
+            for svc in self.services.values():
+                card = svc["agentSpec"]["content"]
+                text = str(card).lower()
+                if not terms or any(t in text for t in terms):
+                    agents.append({"name": svc["name"], "card": {"type": "A2A_AGENT_CARD", "content": card}})
+            return httpx.Response(200, json={"agents": agents}, request=req)
+        return httpx.Response(400, request=req)
+
+
+@pytest.fixture
+def fake(monkeypatch):
+    monkeypatch.setenv("FLEET_REGISTRY", "agent_registry")
+    monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "p")
+    monkeypatch.delenv("AGENT_REGISTRY_PROJECT", raising=False)
+    monkeypatch.delenv("AGENT_REGISTRY_LOCATION", raising=False)
+    reg = FakeRegistry()
+    monkeypatch.setattr(agent_registry, "_request", reg.request)
+    return reg
+
+
+def card(name: str, desc: str, tags: list[str], url: str = "http://agentes:8101/") -> dict[str, Any]:
+    return {
+        "name": name,
+        "description": desc,
+        "version": "0.1.0",
+        "supportedInterfaces": [{"url": url, "protocolBinding": "JSONRPC", "protocolVersion": "1.0"}],
+        "skills": [{"id": name, "name": name, "description": desc, "tags": tags}],
+    }
+
+
+def test_service_ids():
+    assert agent_registry.service_id("duvidas_codigo_trabalho") == "duvidas-codigo-trabalho"
+    assert agent_registry.service_id("rh", STAGE_TESTE) == "teste-rh"
+    assert agent_registry.service_id("rh") == "rh-agt"
+
+
+def test_search_string_accents():
+    s = agent_registry.search_string("pedidos de férias")
+    assert "férias*" in s and "ferias*" in s and "pedidos" not in s
+
+
+async def test_producao_nao_ve_copias_de_teste(fake):
+    ferias = card("pedidos_ferias", "Marca férias", ["férias"])
+    await registry_client.register(ferias, stage=STAGE_PRODUCAO)
+    await registry_client.register(card("pedidos_ferias", "Marca férias v2", ["férias"], "http://portal:8101/"), stage=STAGE_TESTE)
+    await registry_client.register(card("codigo", "Código do trabalho", ["lei"]), stage=STAGE_TESTE)
+    assert set(fake.services) == {"pedidos-ferias", "teste-pedidos-ferias", "teste-codigo"}
+
+    prod = await registry_client.search("férias", "producao")
+    assert [r["card"]["description"] for r in prod] == ["Marca férias"]
+
+    teste = await registry_client.search("férias", "teste,producao")
+    assert [r["card"]["description"] for r in teste] == ["Marca férias v2"]
+    assert agent_registry.TAG_TESTE not in teste[0]["card"]["skills"][0]["tags"]
+
+    assert await registry_client.get_card("codigo", "producao") is None
+    got = await registry_client.get_card("codigo", "teste,producao")
+    assert got["skills"][0]["tags"] == ["lei"]
+
+
+async def test_registo_so_escreve_quando_muda_e_retira(fake):
+    c = card("codigo", "Código do trabalho", ["lei"])
+    assert await registry_client.register(c)
+    assert await registry_client.register(c)
+    escritas = [m for m, _ in fake.calls if m in ("POST", "PATCH")]
+    assert escritas == ["POST"]
+    c2 = card("codigo", "Código do trabalho, artigos", ["lei"])
+    assert await registry_client.register(c2)
+    assert [m for m, _ in fake.calls if m in ("POST", "PATCH")] == ["POST", "PATCH"]
+    await registry_client.unregister("codigo")
+    assert fake.services == {}

@@ -1,0 +1,273 @@
+"""Registo de agentes no Google Agent Registry (Gemini Enterprise Agent Platform).
+
+Os agentes correm nos nossos contentores (ou no PC); o Agent Registry guarda só o
+Agent Card de cada um e serve a pesquisa. As chamadas entre agentes continuam
+diretas, pelo URL que está no cartão.
+
+Cada agente é registado à mão (registo manual) como um Service com o cartão A2A
+em JSON. A Google não vai buscar o URL, por isso servem endereços internos
+(http://agentes:8101/, http://localhost:8101/...).
+
+Fases: a cópia de teste de um agente é registada com o identificador
+`teste-<nome>` e a etiqueta TAG_TESTE na primeira skill do cartão. As pesquisas
+dos agentes de produção ignoram-na; só as cópias de teste a veem.
+
+Configuração (.env):
+    FLEET_REGISTRY=agent_registry
+    GOOGLE_CLOUD_PROJECT=<id do projeto>       (ou AGENT_REGISTRY_PROJECT)
+    AGENT_REGISTRY_LOCATION=global
+Credenciais: as do `gcloud auth application-default login` (ou uma conta de serviço
+com o papel roles/agentregistry.editor).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+import json
+import logging
+import os
+import re
+import time
+import unicodedata
+from typing import Any
+
+import httpx
+
+logger = logging.getLogger(__name__)
+
+API = "https://agentregistry.googleapis.com/v1"
+PRODUCAO = "producao"
+TESTE = "teste"
+TAG_TESTE = "fleet-fase-teste"
+# Palavras demasiado comuns para ajudar a pesquisa.
+_STOP = {
+    "para", "com", "sem", "uma", "uns", "umas", "dos", "das", "que", "por", "como",
+    "sobre", "num", "numa", "the", "and", "for", "pedido", "pedidos", "agente",
+}
+
+_creds = None
+
+
+def project() -> str:
+    p = os.environ.get("AGENT_REGISTRY_PROJECT") or os.environ.get("GOOGLE_CLOUD_PROJECT")
+    if not p:
+        raise RuntimeError("Defina GOOGLE_CLOUD_PROJECT (ou AGENT_REGISTRY_PROJECT) no .env")
+    return p
+
+
+def location() -> str:
+    return os.environ.get("AGENT_REGISTRY_LOCATION", "global")
+
+
+def parent() -> str:
+    return f"projects/{project()}/locations/{location()}"
+
+
+def console_url() -> str:
+    return f"https://console.cloud.google.com/agent-platform/agent-registry?project={project()}"
+
+
+# --- identificadores e fases --------------------------------------------------
+def service_id(name: str, stage: str = PRODUCAO) -> str:
+    """Nome do agente -> id do Service (4 a 63 caracteres: minúsculas, dígitos e hífens)."""
+    base = re.sub(r"[^a-z0-9-]+", "-", name.lower().replace("_", "-")).strip("-")
+    sid = f"{TESTE}-{base}" if stage == TESTE else base
+    if not sid[:1].isalpha():
+        sid = f"a-{sid}"
+    if len(sid) < 4:
+        sid = f"{sid}-agt"
+    return sid[:63].rstrip("-")
+
+
+def card_for_stage(card: dict[str, Any], stage: str) -> dict[str, Any]:
+    """Cópia do cartão marcada com a fase (só a fase de teste leva marca)."""
+    card = copy.deepcopy(card)
+    if stage == TESTE and card.get("skills"):
+        tags = card["skills"][0].setdefault("tags", [])
+        if TAG_TESTE not in tags:
+            tags.append(TAG_TESTE)
+    return card
+
+
+def stage_of(card: dict[str, Any]) -> str:
+    for s in card.get("skills", []):
+        if TAG_TESTE in s.get("tags", []):
+            return TESTE
+    return PRODUCAO
+
+
+def clean_card(card: dict[str, Any]) -> dict[str, Any]:
+    """Tira a marca de fase antes de entregar o cartão ao cliente A2A."""
+    card = copy.deepcopy(card)
+    for s in card.get("skills", []):
+        if TAG_TESTE in s.get("tags", []):
+            s["tags"] = [t for t in s["tags"] if t != TAG_TESTE]
+    return card
+
+
+def _fold(text: str) -> str:
+    return "".join(
+        c for c in unicodedata.normalize("NFKD", text.lower()) if not unicodedata.combining(c)
+    )
+
+
+def search_string(query: str) -> str:
+    """Frase livre -> pesquisa por palavras-chave com OR e prefixos (ex.: 'féria* OR feria*')."""
+    words: list[str] = []
+    for w in re.findall(r"\w+", query.lower()):
+        if len(w) < 3 or w in _STOP:
+            continue
+        for v in (w, _fold(w)):
+            term = f"{v}*"
+            if term not in words:
+                words.append(term)
+    return " OR ".join(words[:12])
+
+
+def _score(card: dict[str, Any], query: str) -> int:
+    text = _fold(json.dumps(
+        [card.get("name"), card.get("description"), card.get("skills")], ensure_ascii=False
+    ))
+    return sum(1 for w in re.findall(r"\w+", _fold(query)) if len(w) >= 3 and w in text)
+
+
+# --- HTTP ---------------------------------------------------------------------
+def _headers_sync() -> dict[str, str]:
+    global _creds
+    import google.auth
+    from google.auth.transport.requests import Request
+
+    if _creds is None:
+        _creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
+    if not _creds.valid:
+        _creds.refresh(Request())
+    headers = {"Authorization": f"Bearer {_creds.token}"}
+    quota = getattr(_creds, "quota_project_id", None) or project()
+    headers["x-goog-user-project"] = quota
+    return headers
+
+
+async def _request(method: str, path: str, **kwargs) -> httpx.Response:
+    headers = await asyncio.to_thread(_headers_sync)
+    async with httpx.AsyncClient(timeout=20) as client:
+        return await client.request(method, f"{API}/{path}", headers=headers, **kwargs)
+
+
+async def _wait_operation(op: dict[str, Any], timeout: float = 30) -> None:
+    deadline = time.monotonic() + timeout
+    while not op.get("done") and op.get("name") and time.monotonic() < deadline:
+        await asyncio.sleep(1)
+        r = await _request("GET", op["name"])
+        if r.status_code >= 400:
+            return
+        op = r.json()
+    if op.get("error"):
+        raise RuntimeError(f"Agent Registry: {op['error']}")
+
+
+# --- API usada por fleet.registry_client --------------------------------------
+async def get_service(name: str, stage: str = PRODUCAO) -> dict[str, Any] | None:
+    r = await _request("GET", f"{parent()}/services/{service_id(name, stage)}")
+    if r.status_code == 404:
+        return None
+    r.raise_for_status()
+    return r.json()
+
+
+async def register(card: dict[str, Any], stage: str = PRODUCAO) -> bool:
+    """Cria ou atualiza o Service do agente. Não faz nada se o cartão não mudou."""
+    content = card_for_stage(card, stage)
+    body = {
+        "displayName": (card["name"] if stage == PRODUCAO else f"{card['name']} (teste)")[:63],
+        "description": card.get("description", "")[:2048],
+        "agentSpec": {"type": "A2A_AGENT_CARD", "content": content},
+    }
+    sid = service_id(card["name"], stage)
+    try:
+        current = await get_service(card["name"], stage)
+        if current is None:
+            r = await _request(
+                "POST", f"{parent()}/services", params={"serviceId": sid}, json=body
+            )
+        elif (current.get("agentSpec") or {}).get("content") == content and current.get(
+            "description", ""
+        ) == body["description"]:
+            return True
+        else:
+            r = await _request(
+                "PATCH",
+                f"{parent()}/services/{sid}",
+                params={"updateMask": "displayName,description,agentSpec"},
+                json=body,
+            )
+        if r.status_code >= 400:
+            logger.warning("Agent Registry recusou %s: %s %s", sid, r.status_code, r.text[:300])
+            return False
+        await _wait_operation(r.json())
+        return True
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Não foi possível registar '%s' no Agent Registry: %s", sid, e)
+        return False
+
+
+async def unregister(name: str, stage: str = PRODUCAO) -> None:
+    sid = service_id(name, stage)
+    try:
+        r = await _request("DELETE", f"{parent()}/services/{sid}")
+        if r.status_code not in (200, 404):
+            logger.warning("Não foi possível retirar %s: %s %s", sid, r.status_code, r.text[:300])
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Não foi possível retirar %s do Agent Registry: %s", sid, e)
+
+
+async def _search_raw(text: str) -> list[dict[str, Any]]:
+    agents: list[dict[str, Any]] = []
+    token = None
+    for _ in range(5):  # até 500 resultados chega para o protótipo
+        body: dict[str, Any] = {"pageSize": 100}
+        if text:
+            body["searchString"] = text
+        if token:
+            body["pageToken"] = token
+        r = await _request("POST", f"{parent()}/agents:search", json=body)
+        r.raise_for_status()
+        data = r.json()
+        agents += data.get("agents", [])
+        token = data.get("nextPageToken")
+        if not token:
+            break
+    return agents
+
+
+async def search(query: str, stages: list[str]) -> list[dict[str, Any]]:
+    """Agentes com a capacidade pedida, nas fases pedidas (por ordem de preferência)."""
+    text = search_string(query)
+    try:
+        agents = await _search_raw(text)
+    except httpx.HTTPStatusError:
+        if not text:
+            raise
+        agents = await _search_raw(query)  # se a sintaxe com OR/prefixos não for aceite
+    best: dict[str, dict[str, Any]] = {}
+    for a in agents:
+        card = (a.get("card") or {}).get("content")
+        if not card or not card.get("name"):
+            continue
+        st = stage_of(card)
+        if st not in stages:
+            continue
+        entry = {"card": clean_card(card), "stage": st, "score": _score(card, query)}
+        prev = best.get(card["name"])
+        if prev is None or stages.index(st) < stages.index(prev["stage"]):
+            best[card["name"]] = entry
+    return sorted(best.values(), key=lambda e: -e["score"])
+
+
+async def get_card(name: str, stages: list[str]) -> dict[str, Any] | None:
+    for st in stages:
+        svc = await get_service(name, st)
+        card = ((svc or {}).get("agentSpec") or {}).get("content")
+        if card:
+            return clean_card(card)
+    return None

@@ -51,7 +51,7 @@ agents/     Um diretório por agente (agent.yaml, ciclo.json)
 skills/     Skills partilhadas (SKILL.md)
 publicado/  Versões aprovadas, as que correm em produção
 fontes.yaml Fontes de dados que os agentes podem usar (ids no .env)
-docs/       criar-sem-codigo.md, criar-agente.md, criar-skill.md, testar-com-credenciais.md
+docs/       criar-sem-codigo.md, correr-em-contentores.md, criar-agente.md, criar-skill.md, testar-com-credenciais.md
 tests/      Testes com modelos falsos, sem GCP
 ```
 
@@ -63,8 +63,12 @@ python -m venv .venv
 pip install -e ".[dev]"
 pytest                             # sem GCP nem modelo real
 
-fleet arrancar                     # registo, portal e todos os agentes numa só janela
+fleet arrancar                     # portal e todos os agentes numa só janela
 ```
+
+Ou em contentores, como na versão final (portal + executor partilhado de agentes,
+catálogo no Google Agent Registry): `docker compose up --build`. Ver
+[correr em contentores](docs/correr-em-contentores.md).
 
 Depois abra o portal em http://localhost:8080 e carregue em **+ Criar**; o assistente decide se é um agente novo ou uma skill para um agente que já existe.
 Cada agente ou skill criado fica **em teste** (não é encontrado pelos agentes de
