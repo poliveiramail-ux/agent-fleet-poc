@@ -303,6 +303,35 @@ def test_mapa_de_relacoes(home):
     assert juridico.estado() == ciclo.TESTE
 
 
+def test_mapa_provaveis_respeitam_as_areas(home):
+    """Um agente só 'deve pedir ajuda' a quem consegue chamar: especialistas da sua área e
+    principais; um especialista de outra área chega-se pelo principal dela. O nome da área
+    não conta como palavra em comum."""
+    tmp, _ = home
+    import yaml
+
+    def agente(nome, area, papel, instr, caps, chama):
+        d = tmp / "agents" / nome
+        d.mkdir(parents=True)
+        (d / "agent.yaml").write_text(yaml.safe_dump({
+            "name": nome, "description": instr, "instruction": instr, "capabilities": caps,
+            "can_call_agents": chama, "area": area, "papel": papel,
+        }, allow_unicode=True), encoding="utf-8")
+        return ciclo.Componente(ciclo.AGENTE, nome)
+
+    principal = agente("principal_ferias_e_ausencias", "Férias e ausências", "principal",
+                       "Main agent of the Férias e ausências area. Ask the legal area about legal limits.", [], True)
+    agente("saldos_ferias", "Férias e ausências", "especialista", "Vacation balances.", ["saldo", "ausencias"], False)
+    agente("principal_juridico_laboral", "Jurídico laboral", "principal", "Main agent of Jurídico laboral.", ["laboral"], True)
+    agente("duvidas_codigo_trabalho", "Jurídico laboral", "especialista", "Labour code questions.",
+           ["legal", "limits", "ferias"], False)
+
+    lig = {(l["de"], l["para"], l["natureza"]) for l in relacoes_mapa(principal)["ligacoes"]}
+    assert ("agente:principal_ferias_e_ausencias", "agente:saldos_ferias", "provavel") in lig
+    assert ("agente:principal_ferias_e_ausencias", "agente:principal_juridico_laboral", "provavel") in lig
+    assert not any("duvidas_codigo_trabalho" in l[1] for l in lig)
+
+
 def relacoes_mapa(comp):
     from fleet.relacoes_mapa import mapa
 
