@@ -1,6 +1,11 @@
 """Comando `fleet`.
 
-    fleet arrancar     arranca o registo, o portal (http://localhost:8080) e todos os agentes
+    fleet arrancar     arranca o portal (http://localhost:8080) e todos os agentes, num processo
+    fleet portal       só o portal, o criador e as cópias de teste (contentor "portal")
+    fleet executor     todos os agentes em produção num só serviço, cada um no seu
+                       endereço A2A (contentor "executor"; pode ter várias réplicas)
+    fleet procurar <texto>             procura agentes em produção no registo
+    fleet chamar <agente> <pergunta>   faz uma pergunta a um agente em produção (A2A)
     fleet estado       lista agentes e skills com o estado (teste, producao...)
     fleet novo agent <nome> | fleet novo skill <nome>
                        cria a partir dos templates (caminho técnico, com Python)
@@ -18,6 +23,18 @@ def main(argv: list[str] | None = None) -> None:
         from .plataforma import main as arrancar
 
         arrancar(argv)
+    elif cmd == "portal":
+        from .plataforma import main as arrancar
+
+        arrancar(argv, modo="portal")
+    elif cmd in ("procurar", "chamar"):
+        from .chamar import main as chamar
+
+        chamar(cmd, argv)
+    elif cmd == "executor":
+        from .executor import main as executor
+
+        executor(argv)
     elif cmd == "estado":
         from . import ciclo
         from .paths import load_dotenv_file

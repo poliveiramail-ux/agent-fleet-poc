@@ -8,6 +8,10 @@ Para cada agente em agents/ corre, conforme o ciclo de vida (fleet/ciclo.py):
     aprovar, ou se alguma skill dele estiver em teste.
 As portas são escolhidas sozinhas. Quando o criador guarda um agente ou alguém
 aprova ou retira um, a plataforma volta a sincronizar e arranca ou pára cópias.
+
+Em contentores (docker-compose.yml) a plataforma divide-se em dois serviços:
+    fleet portal      portal, criador e cópias de teste (sandbox)  -> este módulo
+    fleet executor    todos os agentes em produção e os gatilhos   -> fleet/executor.py
 """
 
 from __future__ import annotations
@@ -27,7 +31,7 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
 
-from . import ciclo
+from . import ciclo, registry_client
 from .builder import FleetAgent
 from .catalogo import STAGE_PRODUCAO, STAGE_TESTE
 from .paths import published_dir, skills_dir
@@ -36,6 +40,46 @@ logger = logging.getLogger(__name__)
 
 # Para os testes: devolve o modelo a usar para (agente, fase), ou None para o do agent.yaml.
 ModelFactory = Callable[[str, str], "BaseLlm | str | None"]
+
+
+def copias_desejadas(erros: dict[tuple[str, str], str]) -> dict[tuple[str, str], dict[str, Any]]:
+    """Que cópias (agente, fase) devem estar a correr, segundo o ciclo de vida."""
+    out: dict[tuple[str, str], dict[str, Any]] = {}
+    for comp in ciclo.listar(ciclo.AGENTE):
+        try:
+            estado = comp.estado()
+            if estado == ciclo.RETIRADO:
+                continue
+            if estado in (ciclo.PRODUCAO, ciclo.PRODUCAO_ALTERADO):
+                extra = ciclo.skills_publicadas_para(comp.nome)
+                versoes = [comp.ler_ciclo().get("versao_publicada")]
+                versoes += [ciclo.Componente(ciclo.SKILL, s).ler_ciclo().get("versao_publicada") for s in extra]
+                out[(comp.nome, STAGE_PRODUCAO)] = {
+                    "dir": comp.dir_publicado,
+                    "skills_path": [comp.dir_publicado / "skills", published_dir("skills")],
+                    "extra": extra,
+                    "assinatura": "|".join(str(v) for v in [*versoes, *extra]),
+                }
+            ligadas = comp.skills_ligadas()
+            skills_em_teste = [
+                s for s in ligadas
+                if ciclo.Componente(ciclo.SKILL, s).existe and ciclo.Componente(ciclo.SKILL, s).em_teste
+            ]
+            if comp.em_teste or skills_em_teste:
+                extra = [s for s in ligadas if s not in comp.skills]
+                versoes = [comp.versao()] + [
+                    ciclo.Componente(ciclo.SKILL, s).versao()
+                    for s in ligadas if ciclo.Componente(ciclo.SKILL, s).existe
+                ]
+                out[(comp.nome, STAGE_TESTE)] = {
+                    "dir": comp.dir,
+                    "skills_path": [comp.dir / "skills", skills_dir()],
+                    "extra": extra,
+                    "assinatura": "|".join([*versoes, *extra]),
+                }
+        except Exception as e:  # noqa: BLE001
+            erros[(comp.nome, STAGE_TESTE)] = f"Definição inválida: {e}"
+    return out
 
 
 class _Server(uvicorn.Server):
@@ -85,6 +129,8 @@ class Plataforma:
         base_port: int = 8101,
         model_factory: ModelFactory | None = None,
         criador_model: Any = None,
+        fases: tuple[str, ...] = (STAGE_PRODUCAO, STAGE_TESTE),
+        public_host: str | None = None,
     ):
         self.host = host
         self.registry_port = registry_port
@@ -92,6 +138,10 @@ class Plataforma:
         self.base_port = base_port
         self.model_factory = model_factory
         self.criador_model = criador_model
+        # Que cópias este processo corre (ver docstring do módulo).
+        self.fases = tuple(fases)
+        # Nome pelo qual os outros contentores chegam aos agentes deste (ex.: "portal").
+        self.public_host = public_host
         self.instancias: dict[tuple[str, str], Instancia] = {}
         self.erros: dict[tuple[str, str], str] = {}
         self._lock = asyncio.Lock()
@@ -100,7 +150,13 @@ class Plataforma:
 
     # --- arranque ----------------------------------------------------------
     @property
+    def registo_local(self) -> bool:
+        return registry_client.backend() == registry_client.LOCAL
+
+    @property
     def registry_url(self) -> str:
+        if not self.registo_local:
+            return registry_client.registry_url()
         return f"http://{self.host}:{self.registry_port}"
 
     @property
@@ -119,16 +175,17 @@ class Plataforma:
         return server, task
 
     async def iniciar(self, portal: bool = True, gatilhos: bool = True) -> None:
-        os.environ["FLEET_REGISTRY_URL"] = self.registry_url
-        from registry.app import app as registry_app
+        if self.registo_local:
+            os.environ["FLEET_REGISTRY_URL"] = self.registry_url
+            from registry.app import app as registry_app
 
-        self._servers.append(await self._serve(registry_app, self.registry_port))
+            self._servers.append(await self._serve(registry_app, self.registry_port))
         if portal:
             from .portal import create_app
 
             self._servers.append(await self._serve(create_app(self), self.portal_port))
         await self.sincronizar()
-        if gatilhos:
+        if gatilhos and STAGE_PRODUCAO in self.fases:
             from .gatilhos import ciclo_gatilhos
 
             self._gatilhos = asyncio.create_task(ciclo_gatilhos(self))
@@ -146,42 +203,8 @@ class Plataforma:
 
     # --- o que deve estar a correr -------------------------------------------
     def desejado(self) -> dict[tuple[str, str], dict[str, Any]]:
-        out: dict[tuple[str, str], dict[str, Any]] = {}
-        for comp in ciclo.listar(ciclo.AGENTE):
-            try:
-                estado = comp.estado()
-                if estado == ciclo.RETIRADO:
-                    continue
-                if estado in (ciclo.PRODUCAO, ciclo.PRODUCAO_ALTERADO):
-                    extra = ciclo.skills_publicadas_para(comp.nome)
-                    versoes = [comp.ler_ciclo().get("versao_publicada")]
-                    versoes += [ciclo.Componente(ciclo.SKILL, s).ler_ciclo().get("versao_publicada") for s in extra]
-                    out[(comp.nome, STAGE_PRODUCAO)] = {
-                        "dir": comp.dir_publicado,
-                        "skills_path": [comp.dir_publicado / "skills", published_dir("skills")],
-                        "extra": extra,
-                        "assinatura": "|".join(str(v) for v in [*versoes, *extra]),
-                    }
-                ligadas = comp.skills_ligadas()
-                skills_em_teste = [
-                    s for s in ligadas
-                    if ciclo.Componente(ciclo.SKILL, s).existe and ciclo.Componente(ciclo.SKILL, s).em_teste
-                ]
-                if comp.em_teste or skills_em_teste:
-                    extra = [s for s in ligadas if s not in comp.skills]
-                    versoes = [comp.versao()] + [
-                        ciclo.Componente(ciclo.SKILL, s).versao()
-                        for s in ligadas if ciclo.Componente(ciclo.SKILL, s).existe
-                    ]
-                    out[(comp.nome, STAGE_TESTE)] = {
-                        "dir": comp.dir,
-                        "skills_path": [comp.dir / "skills", skills_dir()],
-                        "extra": extra,
-                        "assinatura": "|".join([*versoes, *extra]),
-                    }
-            except Exception as e:  # noqa: BLE001
-                self.erros[(comp.nome, STAGE_TESTE)] = f"Definição inválida: {e}"
-        return out
+        return {k: v for k, v in copias_desejadas(self.erros).items() if k[1] in self.fases}
+
 
     async def sincronizar(self) -> None:
         """Arranca, reinicia ou pára cópias para ficarem como o ciclo de vida diz."""
@@ -200,6 +223,8 @@ class Plataforma:
         port = free_port(self.host, self.base_port, taken)
         try:
             os.environ["AGENT_PORT"] = str(port)
+            if self.public_host:
+                os.environ["AGENT_PUBLIC_URL"] = f"http://{self.public_host}:{port}/"
             model = self.model_factory(nome, stage) if self.model_factory else None
             fa = FleetAgent(
                 spec["dir"], model=model, stage=stage,
@@ -211,6 +236,8 @@ class Plataforma:
             return
         finally:
             os.environ.pop("AGENT_PORT", None)
+            if self.public_host:
+                os.environ.pop("AGENT_PUBLIC_URL", None)
         try:
             server, task = await self._serve(fa.a2a_app(), port)
         except Exception as e:  # noqa: BLE001
@@ -280,8 +307,7 @@ async def conversar(runner: Runner, texto: str, sessao: str | None, user_id: str
     }
 
 
-async def correr(host: str = "localhost", registry_port: int = 8000, portal_port: int = 8080) -> None:
-    plataforma = Plataforma(host=host, registry_port=registry_port, portal_port=portal_port)
+async def correr(plataforma: Plataforma) -> None:
     await plataforma.iniciar()
     print(f"\nPortal:  {plataforma.portal_url}")
     print(f"Registo: {plataforma.registry_url}")
@@ -297,23 +323,36 @@ async def correr(host: str = "localhost", registry_port: int = 8000, portal_port
         await plataforma.parar()
 
 
-def main(argv: list[str] | None = None) -> None:
+def main(argv: list[str] | None = None, modo: str = "tudo") -> None:
+    """modo: "tudo" (fleet arrancar: tudo num processo) ou "portal" (fleet portal: só o
+    portal, o criador e as cópias de teste; a produção corre no fleet executor)."""
     import argparse
 
     from .paths import load_dotenv_file
 
-    parser = argparse.ArgumentParser(description="Arranca o registo, o portal e todos os agentes")
-    parser.add_argument("--host", default="localhost")
-    parser.add_argument("--registo", type=int, default=8000, help="porta do registo A2A")
+    parser = argparse.ArgumentParser(description="Arranca o portal e os agentes")
+    parser.add_argument("--host", default=os.environ.get("FLEET_HOST", "localhost"),
+                        help="endereço onde escutar (0.0.0.0 dentro de um contentor)")
+    parser.add_argument("--host-publico", default=os.environ.get("FLEET_PUBLIC_HOST"),
+                        help="nome pelo qual os outros chegam às cópias de teste (ex.: portal)")
+    parser.add_argument("--registo", type=int, default=8000, help="porta do registo local")
     parser.add_argument("--portal", type=int, default=8080, help="porta do portal")
+    parser.add_argument("--porta-agentes", type=int, default=8101, help="primeira porta das cópias")
     args = parser.parse_args(argv)
     load_dotenv_file()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    plataforma = Plataforma(
+        host=args.host,
+        registry_port=args.registo,
+        portal_port=args.portal,
+        base_port=args.porta_agentes,
+        fases=(STAGE_TESTE,) if modo == "portal" else (STAGE_PRODUCAO, STAGE_TESTE),
+        public_host=args.host_publico,
+    )
     with contextlib.suppress(KeyboardInterrupt):
-        asyncio.run(correr(args.host, args.registo, args.portal))
+        asyncio.run(correr(plataforma))
 
 
 if __name__ == "__main__":
     main()
-

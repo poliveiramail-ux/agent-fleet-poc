@@ -1,0 +1,49 @@
+# Protótipo em contentores: portal + executor partilhado de agentes.
+#
+#   docker compose up --build        (na pasta do repositório)
+#   portal: http://localhost:8080
+#
+# - portal:   portal, criador e cópias de teste (sandbox, escritas simuladas)
+# - executor: TODOS os agentes em produção, cada um no seu endereço A2A
+#             http://executor:8200/agentes/<nome>/ e com o seu cartão no Agent Registry.
+#             Carrega cada agente quando é chamado. Pode ter várias réplicas
+#             (docker compose up --scale executor=3, com FLEET_GATILHOS=0 em todas menos uma).
+#
+# Antes de arrancar, ponha no .env (ver docs/correr-em-contentores.md):
+#   FLEET_REGISTRY=agent_registry
+#   GCLOUD_CONFIG_DIR=C:/Users/<utilizador>/AppData/Roaming/gcloud   (Linux/Mac: ~/.config/gcloud)
+#   FLEET_CONFIG_DIR=C:/Users/<utilizador>/.config/agent-fleet
+
+x-fleet: &fleet
+  build: .
+  image: agent-fleet:dev
+  restart: unless-stopped
+  volumes:
+    - .:/fleet-home
+    - ${GCLOUD_CONFIG_DIR:?defina GCLOUD_CONFIG_DIR no .env}:/root/.config/gcloud:ro
+    - ${FLEET_CONFIG_DIR:?defina FLEET_CONFIG_DIR no .env}:/root/.config/agent-fleet
+  environment: &env
+    FLEET_HOST: 0.0.0.0
+    FLEET_REGISTRY: agent_registry
+    FLEET_GOOGLE_TOKEN: /root/.config/agent-fleet/google-token.json
+    FLEET_EVENTS_FILE: /fleet-home/process-events.csv
+
+services:
+  portal:
+    <<: *fleet
+    command: ["fleet", "portal", "--portal", "8080"]
+    environment:
+      <<: *env
+      FLEET_PUBLIC_HOST: portal
+    ports:
+      - "8080:8080"
+
+  executor:
+    <<: *fleet
+    command: ["fleet", "executor", "--porta", "8200"]
+    environment:
+      <<: *env
+      FLEET_PUBLIC_HOST: executor
+      FLEET_GATILHOS: "1"
+    ports:
+      - "8200:8200"   # só para ver http://localhost:8200/health
