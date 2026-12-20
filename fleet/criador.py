@@ -477,6 +477,7 @@ def construir_ferramentas(plataforma: Plataforma | None):
             avisos.append(f"{detalhe} (logged in: {p['onde']})")
         if not pendencia:
             principal = areas.criar_principal(area, aprovador, comp).nome
+            areas.atualizar_testes_principais()
         aviso = ""
         if avisos:
             aviso = (

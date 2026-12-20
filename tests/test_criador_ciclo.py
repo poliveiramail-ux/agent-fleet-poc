@@ -852,3 +852,44 @@ async def test_ferramentas_pelo_servidor_mcp(home, monkeypatch):
         permissoes.limpar_cache()
         server.should_exit = True
         await task
+
+
+def test_perguntas_do_principal_acompanham_os_especialistas_enquanto_esta_em_teste(home):
+    import asyncio
+
+    from fleet import areas
+    from fleet.criador import construir_ferramentas
+
+    t = {f.__name__: f for f in construir_ferramentas(None)}
+    base = dict(AGENTE_FALTAS, ferramentas=[{"tipo": "data_hoje"}])
+    assert asyncio.run(t["guardar_agente"](**base))["status"] == "ok"
+    p = ciclo.Componente(ciclo.AGENTE, "principal_faltas_e_justificacoes")
+    assert [x["pergunta"] for x in p.testes] == [x["pergunta"] for x in base["testes"]]
+
+    # O especialista muda as perguntas: o principal (ainda em teste) acompanha.
+    novas = [{"pergunta": "a falta de dia 3 está justificada?", "esperado": "Sim, com atestado"}]
+    r = asyncio.run(t["guardar_agente"](**dict(base, testes=novas, alterar_existente=True)))
+    assert r["status"] == "ok", r
+    assert [x["pergunta"] for x in p.testes] == ["a falta de dia 3 está justificada?"]
+    assert "Sim, com atestado" in p.testes[0]["esperado"]
+    assert p.definicao()["papel"] == "principal"
+    assert areas.atualizar_testes_principais() == []  # já está igual
+
+    # Um segundo especialista da área junta as suas perguntas.
+    outro = dict(base, nome="faltas_formacao", descricao="Faltas por formação.", capacidades=["formação"],
+                 instrucoes="Trata faltas por formação.", analise_sobreposicao="ok",
+                 testes=[{"pergunta": "faltei para uma formação", "esperado": "Regista"}])
+    assert asyncio.run(t["guardar_agente"](**outro))["status"] == "ok"
+    assert {x["pergunta"] for x in p.testes} == {"a falta de dia 3 está justificada?", "faltei para uma formação"}
+
+    # Em produção, o principal não é mexido (obrigava a nova aprovação).
+    import json
+    import shutil
+
+    shutil.copytree(p.dir, p.dir_publicado)
+    c = p.ler_ciclo()
+    c["versao_publicada"] = p.versao()
+    (p.dir / "ciclo.json").write_text(json.dumps(c), encoding="utf-8")
+    antes = p.testes
+    asyncio.run(t["guardar_agente"](**dict(outro, testes=[{"pergunta": "outra", "esperado": "x"}], alterar_existente=True)))
+    assert p.testes == antes
