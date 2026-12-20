@@ -27,6 +27,7 @@ async def procurar(texto: str) -> None:
 
 
 async def chamar(nome: str, texto: str) -> None:
+    import httpx
     from a2a.client import ClientConfig, create_client
     from a2a.client.card_resolver import parse_agent_card
     from a2a.helpers.proto_helpers import get_stream_response_text, new_text_message
@@ -36,8 +37,12 @@ async def chamar(nome: str, texto: str) -> None:
     if card is None:
         sys.exit(f"O agente {nome} não está no registo (em produção).")
     print(f"A chamar {nome} em {card['supportedInterfaces'][0]['url']} ...\n")
-    client = await create_client(parse_agent_card(card), client_config=ClientConfig(streaming=False))
-    async with client:
+    # Um agente pode demorar minutos (modelo + ferramentas): o limite de 5 s do httpx não chega.
+    http = httpx.AsyncClient(timeout=httpx.Timeout(300.0, connect=10.0))
+    client = await create_client(
+        parse_agent_card(card), client_config=ClientConfig(streaming=False, httpx_client=http)
+    )
+    async with http, client:
         request = SendMessageRequest(message=new_text_message(texto, role=Role.ROLE_USER))
         async for resp in client.send_message(request):
             if t := get_stream_response_text(resp):

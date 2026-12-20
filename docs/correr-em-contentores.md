@@ -57,7 +57,7 @@ docker compose up --build
 
 A primeira vez demora alguns minutos (constrói a imagem). Depois:
 
-- Portal: http://localhost:8080
+- Portal: http://localhost:8080 (se a 8080 estiver ocupada por outro programa, ponha `FLEET_PORTAL_PORT=8090` no .env e use http://localhost:8090)
 - Executor: http://localhost:8200/health mostra os agentes em produção e os que estão carregados.
 - Agent Registry: [consola, projeto agentes-poc-518218](https://console.cloud.google.com/agent-platform/agent-registry?project=agentes-poc-518218), separador **Agents**.
   Os agentes em produção aparecem com o nome deles; as cópias em teste com `(teste)`.
