@@ -17,7 +17,7 @@ from google.adk.agents import LlmAgent
 from google.adk.models import BaseLlm
 from pydantic import BaseModel, Field, ValidationError
 
-from . import catalogo, ciclo
+from . import cache_ficheiros, catalogo, ciclo
 from .builder import resolve_model
 from .config import AGENT_NAME_PATTERN, SKILL_NAME_PATTERN, AgentConfig
 from .fontes import carregar_fontes
@@ -453,6 +453,7 @@ def construir_ferramentas(plataforma: Plataforma | None):
             cabecalho + yaml.safe_dump(definicao, allow_unicode=True, sort_keys=False, width=100),
             encoding="utf-8",
         )
+        cache_ficheiros.limpar()
         comp.registar("guardado", por=dono, detalhe="alterado" if anterior else "criado")
         if analise_sobreposicao.strip():
             comp.registar("verificacao_sobreposicao", por="criador", detalhe=analise_sobreposicao.strip())
@@ -584,6 +585,7 @@ def construir_ferramentas(plataforma: Plataforma | None):
             + "---\n\n" + instrucoes.strip() + "\n",
             encoding="utf-8",
         )
+        cache_ficheiros.limpar()
         comp.registar("guardado", por=dono, detalhe="alterada" if anterior else "criada")
         if analise_sobreposicao.strip():
             comp.registar("verificacao_sobreposicao", por="criador", detalhe=analise_sobreposicao.strip())
