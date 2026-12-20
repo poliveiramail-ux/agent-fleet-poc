@@ -36,7 +36,7 @@ services:
       <<: *env
       FLEET_PUBLIC_HOST: portal
     ports:
-      - "8080:8080"
+      - "${FLEET_PORTAL_PORT:-8080}:8080"   # porta no PC: FLEET_PORTAL_PORT no .env se a 8080 estiver ocupada
 
   executor:
     <<: *fleet

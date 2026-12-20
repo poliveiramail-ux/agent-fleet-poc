@@ -9,6 +9,8 @@ from __future__ import annotations
 import os
 from typing import Any
 
+import httpx
+
 from a2a.client import ClientConfig, create_client
 from a2a.client.card_resolver import parse_agent_card
 from a2a.helpers.proto_helpers import get_stream_response_text, new_text_message
@@ -100,10 +102,14 @@ def make_a2a_tools(stage: str = PRODUCAO):
         texts: list[str] = []
         context_id = None
         try:
+            # O agente chamado pode demorar (modelo + ferramentas): os 5 s por omissão
+            # do httpx não chegam. FLEET_A2A_TIMEOUT (omissão 120 s).
+            http = httpx.AsyncClient(timeout=httpx.Timeout(CALL_TIMEOUT, connect=10.0))
             client = await create_client(
-                parse_agent_card(card_json), client_config=ClientConfig(streaming=False)
+                parse_agent_card(card_json),
+                client_config=ClientConfig(streaming=False, httpx_client=http),
             )
-            async with client:
+            async with http, client:
                 async for response in client.send_message(request):
                     if response.HasField("task"):
                         context_id = response.task.context_id or context_id
