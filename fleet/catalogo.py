@@ -428,6 +428,39 @@ def _build_email_ler(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[..., A
     return [ler_emails]
 
 
+def responder_no_gmail(email_id: str, texto: str, simular: bool = False) -> dict[str, Any]:
+    """Responde a um email da caixa do RH, na mesma conversa, e marca-o como lido."""
+    try:
+        original = _gmail().users().messages().get(
+            userId="me", id=email_id, format="metadata",
+            metadataHeaders=["From", "Reply-To", "Subject", "Message-ID", "References"],
+        ).execute()
+    except Exception as e:  # noqa: BLE001
+        return {"status": "erro", "erro": f"Email {email_id} not found: {e}"}
+    para = _header(original, "Reply-To") or _header(original, "From")
+    assunto = _header(original, "Subject")
+    if not assunto.lower().startswith("re:"):
+        assunto = f"Re: {assunto}"
+    dados = {"para": para, "assunto": assunto, "texto": texto}
+    if simular:
+        return {"status": "simulado", **dados}
+    msg = EmailMessage()
+    msg["To"] = para
+    msg["Subject"] = assunto
+    if mid := _header(original, "Message-ID"):
+        msg["In-Reply-To"] = mid
+        msg["References"] = (_header(original, "References") + " " + mid).strip()
+    msg.set_content(texto)
+    try:
+        _send(msg, original.get("threadId"))
+        _gmail().users().messages().modify(
+            userId="me", id=email_id, body={"removeLabelIds": ["UNREAD"]}
+        ).execute()
+    except Exception as e:  # noqa: BLE001
+        return {"status": "erro", "erro": str(e)}
+    return {"status": "ok", **dados}
+
+
 def _build_email_responder(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[..., Any]]:
     def responder_email(email_id: str, texto: str, tool_context: ToolContext) -> dict[str, Any]:
         """Replies to an email in the HR inbox (in the same thread) and marks it as read.
@@ -439,36 +472,12 @@ def _build_email_responder(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[
         Returns:
             status ok, or status simulado in the test phase.
         """
-        try:
-            original = _gmail().users().messages().get(
-                userId="me", id=email_id, format="metadata",
-                metadataHeaders=["From", "Reply-To", "Subject", "Message-ID", "References"],
-            ).execute()
-        except Exception as e:  # noqa: BLE001
-            return {"status": "erro", "erro": f"Email {email_id} not found: {e}"}
-        para = _header(original, "Reply-To") or _header(original, "From")
-        assunto = _header(original, "Subject")
-        if not assunto.lower().startswith("re:"):
-            assunto = f"Re: {assunto}"
-        dados = {"para": para, "assunto": assunto, "texto": texto}
-        if ctx.simular:
-            return ctx.simulado(tool_context, "responder_email", dados)
-        msg = EmailMessage()
-        msg["To"] = para
-        msg["Subject"] = assunto
-        if mid := _header(original, "Message-ID"):
-            msg["In-Reply-To"] = mid
-            msg["References"] = (_header(original, "References") + " " + mid).strip()
-        msg.set_content(texto)
-        try:
-            _send(msg, original.get("threadId"))
-            _gmail().users().messages().modify(
-                userId="me", id=email_id, body={"removeLabelIds": ["UNREAD"]}
-            ).execute()
-        except Exception as e:  # noqa: BLE001
-            return {"status": "erro", "erro": str(e)}
-        ctx.log(tool_context, "email_respondido", f"{parseaddr(para)[1]}: {assunto}")
-        return {"status": "ok", **dados}
+        r = responder_no_gmail(email_id, texto, simular=ctx.simular)
+        if r["status"] == "simulado":
+            return ctx.simulado(tool_context, "responder_email", {k: r[k] for k in ("para", "assunto", "texto")})
+        if r["status"] == "ok":
+            ctx.log(tool_context, "email_respondido", f"{parseaddr(r['para'])[1]}: {r['assunto']}")
+        return r
 
     return [responder_email]
 
