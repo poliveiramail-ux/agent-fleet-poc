@@ -53,6 +53,38 @@ def visivel(card: dict[str, Any], area: str) -> bool:
     return bool(area.strip()) and normalize(area_do_cartao(card)).strip() == normalize(area).strip()
 
 
+def pedido_a2a(message: str, meta: dict[str, Any], context_id: str | None = None) -> SendMessageRequest:
+    """Mensagem A2A com os metadados (quem chama, process id) na mensagem e no pedido."""
+    msg = new_text_message(message, role=Role.ROLE_USER, context_id=context_id)
+    metadata = Struct()
+    metadata.update(meta)
+    msg.metadata.update(meta)
+    return SendMessageRequest(message=msg, metadata=metadata)
+
+
+async def enviar(card_json: dict[str, Any], request: SendMessageRequest) -> tuple[str, str | None]:
+    """Envia um pedido A2A ao agente do cartão. Devolve (texto da resposta, context id)."""
+    texts: list[str] = []
+    context_id = None
+    # O agente chamado pode demorar (modelo + ferramentas): os 5 s por omissão
+    # do httpx não chegam. FLEET_A2A_TIMEOUT (omissão 120 s).
+    http = httpx.AsyncClient(timeout=httpx.Timeout(CALL_TIMEOUT, connect=10.0))
+    client = await create_client(
+        parse_agent_card(card_json),
+        client_config=ClientConfig(streaming=False, httpx_client=http),
+    )
+    async with http, client:
+        async for response in client.send_message(request):
+            if response.HasField("task"):
+                context_id = response.task.context_id or context_id
+            elif response.HasField("message"):
+                context_id = response.message.context_id or context_id
+            text = get_stream_response_text(response)
+            if text:
+                texts.append(text)
+    return "\n".join(texts), context_id
+
+
 def make_a2a_tools(stage: str = PRODUCAO, area: str = ""):
     """find_agents e call_agent para um agente numa fase.
 
@@ -106,38 +138,15 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = ""):
 
         process_id = current_process_id(tool_context)
         context_key = f"a2a_context:{agent_name}"
-        msg = new_text_message(
-            message, role=Role.ROLE_USER, context_id=tool_context.state.get(context_key)
-        )
-        metadata = Struct()
         meta: dict[str, Any] = {CALLER_KEY: me}
         if process_id:
             meta[PROCESS_ID_KEY] = process_id
-        metadata.update(meta)
-        msg.metadata.update(meta)
         relacoes.registar(me, agent_name, stage, message)
-        request = SendMessageRequest(message=msg, metadata=metadata)
+        request = pedido_a2a(message, meta, tool_context.state.get(context_key))
 
         events.log("chamada_agente", f"{agent_name}: {message}", process_id=process_id)
-        texts: list[str] = []
-        context_id = None
         try:
-            # O agente chamado pode demorar (modelo + ferramentas): os 5 s por omissão
-            # do httpx não chegam. FLEET_A2A_TIMEOUT (omissão 120 s).
-            http = httpx.AsyncClient(timeout=httpx.Timeout(CALL_TIMEOUT, connect=10.0))
-            client = await create_client(
-                parse_agent_card(card_json),
-                client_config=ClientConfig(streaming=False, httpx_client=http),
-            )
-            async with http, client:
-                async for response in client.send_message(request):
-                    if response.HasField("task"):
-                        context_id = response.task.context_id or context_id
-                    elif response.HasField("message"):
-                        context_id = response.message.context_id or context_id
-                    text = get_stream_response_text(response)
-                    if text:
-                        texts.append(text)
+            answer, context_id = await enviar(card_json, request)
         except Exception as e:  # noqa: BLE001
             events.log("erro_chamada_agente", f"{agent_name}: {e}", process_id=process_id)
             return {"status": "error", "error": f"Falha ao chamar '{agent_name}': {e}"}
@@ -145,7 +154,6 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = ""):
         if context_id:
             # Próximas chamadas ao mesmo agente continuam a mesma conversa.
             tool_context.state[context_key] = context_id
-        answer = "\n".join(texts)
         events.log("resposta_agente", f"{agent_name}: {answer}", process_id=process_id)
         return {"status": "ok", "agent": agent_name, "response": answer}
 
