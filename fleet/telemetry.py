@@ -11,6 +11,10 @@ Destino dos spans, pela variável FLEET_TRACE_EXPORTER:
   console  imprime os spans no terminal (útil localmente)
   gcp      Cloud Trace do projeto GCP das credenciais (Agentes-POC)
   otlp     coletor OTLP em OTEL_EXPORTER_OTLP_ENDPOINT (ex.: Jaeger local)
+
+O service.name é o do processo (fleet-portal, fleet-executor...), porque vários agentes
+partilham o mesmo; o agente vê-se no nome do span (invoke_agent <nome>). Um agente que
+corre sozinho no seu processo dá-lhe o nome. FLEET_SERVICE_NAME muda-o.
 """
 
 from __future__ import annotations
@@ -27,9 +31,20 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor, ConsoleSpanExport
 
 logger = logging.getLogger(__name__)
 _configured = False
+_processo = ""
 
 
-def setup_tracing(service_name: str) -> None:
+def nomear_processo(nome: str) -> None:
+    """Nome de serviço de um processo com vários agentes (chamar antes de os construir)."""
+    global _processo
+    _processo = nome
+
+
+def nome_do_servico(agente: str) -> str:
+    return os.environ.get("FLEET_SERVICE_NAME") or _processo or agente
+
+
+def setup_tracing(agente: str) -> None:
     """Configura o tracing uma vez por processo."""
     global _configured
     if _configured:
@@ -37,7 +52,7 @@ def setup_tracing(service_name: str) -> None:
     _configured = True
 
     exporter = os.environ.get("FLEET_TRACE_EXPORTER", "none").lower()
-    attributes = {"service.name": service_name}
+    attributes = {"service.name": nome_do_servico(agente)}
     if exporter == "gcp":
         # O Cloud Trace (telemetry.googleapis.com) rejeita spans sem o projeto no recurso.
         project = os.environ.get("GOOGLE_CLOUD_PROJECT")
