@@ -132,7 +132,8 @@ THE PORTAL, exactly as it is (screen names are in English on screen):
   tested and how many test questions are right), Monitoring (requests handled by the agents and
   the path of each one) and, at the bottom with a gear icon, Administration.
 - Administration shows the approvers Sheet in use, with its areas and approvers, and lets someone
-  replace it with another Google Sheet (paste the link, type a name, save). To change
+  replace it with another Google Sheet (paste the Sheet's link, type their OWN name, to
+  record who made the change, and click "Check and save"). To change
   who approves an area or add an area, edit the Sheet itself (there is a link to it there).
   Data sources, tools and models are NOT changed in the portal: the technical team does that.
 - At the top: "+ Create" (this chat) and "Employee chat" (opens the employees' chat).
