@@ -1,6 +1,6 @@
 """Que ferramentas cada área pode usar, confirmadas pelo aprovador da área.
 
-Separador "Ferramentas" da Sheet de aprovadores (APROVADORES_SHEET_ID):
+Separador "Ferramentas" da Sheet de aprovadores (ver fleet/definicoes.py):
 
     area | ferramenta | fonte | confirmado_por
 
@@ -18,11 +18,11 @@ Ferramentas livres, para todas as áreas: data_hoje e agentes_chamar.
 from __future__ import annotations
 
 import logging
-import os
 import threading
 import time
 from typing import Any
 
+from . import definicoes
 from .texto import normalize
 
 logger = logging.getLogger(__name__)
@@ -31,13 +31,13 @@ SEPARADOR = "Ferramentas"
 COLUNAS = ["area", "ferramenta", "fonte", "confirmado_por"]
 LIVRES = {"data_hoje", "agentes_chamar"}
 CACHE_SECONDS = 60
-_cache: dict[str, Any] = {"em": 0.0, "linhas": None, "lido": False}
+_cache: dict[str, Any] = {"em": 0.0, "linhas": None, "lido": False, "sheet": None}
 _a_renovar = threading.Lock()
 
 
 def _ler() -> list[dict[str, str]] | None:
     """Linhas do separador, ou None se não houver separador (sem restrições)."""
-    sheet_id = os.environ.get("APROVADORES_SHEET_ID", "")
+    sheet_id = definicoes.aprovadores_sheet_id()
     if not sheet_id:
         return None
     from .google_workspace import open_spreadsheet
@@ -51,12 +51,13 @@ def _ler() -> list[dict[str, str]] | None:
 
 
 def _renovar() -> None:
+    sheet_id = definicoes.aprovadores_sheet_id()
     try:
         _cache["linhas"] = _ler()
     except Exception as e:  # noqa: BLE001
         logger.warning("Tool permissions unavailable (%s): no restrictions", e)
         _cache["linhas"] = None
-    _cache.update(em=time.time(), lido=True)
+    _cache.update(em=time.time(), lido=True, sheet=sheet_id)
 
 
 def _renovar_em_fundo() -> None:
@@ -75,7 +76,7 @@ def _renovar_em_fundo() -> None:
 def linhas() -> list[dict[str, str]] | None:
     """Linhas da Sheet (~1 s a ler): a primeira vez lê já; depois, passado CACHE_SECONDS,
     devolve as que tem e lê as novas em segundo plano."""
-    if not _cache["lido"]:
+    if not _cache["lido"] or _cache["sheet"] != definicoes.aprovadores_sheet_id():
         _renovar()
     elif time.time() - _cache["em"] > CACHE_SECONDS:
         _renovar_em_fundo()
@@ -83,7 +84,7 @@ def linhas() -> list[dict[str, str]] | None:
 
 
 def limpar_cache() -> None:
-    _cache.update(em=0.0, linhas=None, lido=False)
+    _cache.update(em=0.0, linhas=None, lido=False, sheet=None)
 
 
 def permitida(area: str, tipo: str, fonte: str = "") -> bool | None:

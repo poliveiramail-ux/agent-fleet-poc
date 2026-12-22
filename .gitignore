@@ -10,3 +10,5 @@ client_secret*.json
 *token*.json
 registry/data/
 conversas/
+definicoes.json
+definicoes.json.tmp

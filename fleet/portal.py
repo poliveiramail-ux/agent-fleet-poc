@@ -10,6 +10,7 @@ mesma app, mas só fala com os agentes em produção e não usa as outras rotas.
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -19,7 +20,7 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from pydantic import BaseModel
 
-from . import cache_ficheiros, catalogo, ciclo, monitor
+from . import aprovadores, cache_ficheiros, catalogo, ciclo, definicoes, monitor, permissoes
 from .catalogo import STAGE_PRODUCAO, STAGE_TESTE
 from .criador import criar_criador
 from .fontes import carregar_fontes
@@ -58,6 +59,11 @@ class Correr(BaseModel):
 class Decisao(BaseModel):
     por: str
     motivo: str = ""
+
+
+class SheetAprovadores(BaseModel):
+    sheet: str
+    por: str = ""
 
 
 class Ligacao(BaseModel):
@@ -251,6 +257,62 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
         comp.retirar(d.por, d.motivo)
         await plataforma.sincronizar()
         return resumo(comp)
+
+    # --- administração ------------------------------------------------------------
+    # Sem login, qualquer pessoa que abra o portal chega aqui: fica registado o nome
+    # que escreveu, como nas aprovações. Com login, estas rotas passam a ser só dos
+    # administradores.
+    def administracao() -> dict[str, Any]:
+        sheet_id = definicoes.aprovadores_sheet_id()
+        r: dict[str, Any] = {
+            "url": definicoes.url_da_sheet(sheet_id),
+            "origem": definicoes.origem_aprovadores(),
+            "areas": [],
+            "erro": "",
+        }
+        try:
+            r["areas"] = [
+                {k: a.get(k, "") for k in ("area", "descricao", "aprovador", "suplente", "email")}
+                for a in aprovadores.areas(force=True)
+            ]
+        except Exception as e:  # noqa: BLE001
+            r["erro"] = str(e) or type(e).__name__
+        historico = [
+            {"em": h["em"], "por": h["por"], "de": definicoes.url_da_sheet(h["de"]),
+             "para": definicoes.url_da_sheet(h["para"])}
+            for h in reversed(definicoes.ler().get("historico", []))
+        ]
+        return {"aprovadores": r, "historico": historico}
+
+    @app.get("/api/admin")
+    def ver_administracao() -> dict[str, Any]:
+        return administracao()
+
+    @app.post("/api/admin/aprovadores")
+    async def mudar_sheet_aprovadores(m: SheetAprovadores) -> dict[str, Any]:
+        """Troca a Sheet de aprovadores, só se ela abrir e tiver uma lista que sirva."""
+        por = m.por.strip()
+        if not por:
+            raise HTTPException(400, "Enter your name.")
+        try:
+            sheet_id = definicoes.id_da_sheet(m.sheet)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        try:
+            linhas = await asyncio.to_thread(aprovadores.ler_sheet, sheet_id)
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(
+                400, "Could not open that Sheet, so nothing was changed. Check that it is shared with the "
+                f"platform's Google account. ({type(e).__name__}: {e})") from e
+        if not any(a.get("aprovador") for a in aprovadores.ativas(linhas)):
+            raise HTTPException(
+                400, "That Sheet has no active area with an approver, so nothing was changed. It needs a tab "
+                "called Areas with the columns area, descricao, aprovador, email, suplente and ativo.")
+        definicoes.mudar_aprovadores(sheet_id, por)
+        aprovadores.limpar_cache()
+        permissoes.limpar_cache()
+        await plataforma.sincronizar()  # rascunhos à espera de uma área podem já a ter
+        return await asyncio.to_thread(administracao)
 
     @app.get("/api/monitor")
     def monitorizacao(stage: str | None = None) -> dict[str, Any]:
