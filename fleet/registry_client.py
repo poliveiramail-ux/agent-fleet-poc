@@ -109,6 +109,14 @@ async def search(query: str, stages: str = PRODUCAO) -> list[dict[str, Any]]:
         return r.json()
 
 
+def limpar_cache() -> None:
+    """Esquece cartões e pesquisas em memória (ex.: um agente que deixou de responder)."""
+    if backend() == AGENT_REGISTRY:
+        from . import agent_registry
+
+        agent_registry.limpar_cache()
+
+
 async def get_card(name: str, stages: str = PRODUCAO) -> dict[str, Any] | None:
     if backend() == AGENT_REGISTRY:
         from . import agent_registry

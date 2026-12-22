@@ -1,7 +1,7 @@
 """Dono único de cada recurso partilhado (Sheet, pasta do Drive, caixa de email...).
 
 Regra: cada recurso tem UM agente dono. Os outros agentes não lhe mexem diretamente:
-pedem ao dono (call_agent), e isso fica registado na definição deles (depende_de).
+pedem ao dono, que descobrem por pesquisa no momento do pedido (find_agents, call_agent).
 Conhecimento puro (instruções, regras) reutiliza-se como skill do dono. Se o recurso
 também é uma porta de entrada (ex.: a caixa de email com o gatilho email_novo), só o
 dono a vigia, e é ele que encaminha o que lá chega.
@@ -79,7 +79,7 @@ def verificar(nome: str, ferramentas: list[dict[str, Any]], gatilho_email: bool)
         else:
             erros.append(
                 f"The source '{fonte}' belongs to agent {dono}. Don't touch it directly: remove the tools "
-                f"for that source, put {dono} in depende_de (and the agentes_chamar tool) and ask it for what "
-                f"you need. If only the knowledge is needed (rules, instructions), teach it a skill of {dono}."
+                "for that source, and say in the instructions which information or action to ask other agents "
+                "for, by subject and without naming an agent: it finds the owner by searching. If only the knowledge is needed (rules, instructions), teach it a skill of {dono}."
             )
     return erros, proprios

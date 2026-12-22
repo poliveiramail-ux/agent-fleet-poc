@@ -31,7 +31,7 @@ async def test_limite_de_pesquisas_por_pedido(monkeypatch):
 
     monkeypatch.setattr(registry_client, "search", search)
     monkeypatch.setattr(a2a_tools, "MAX_PESQUISAS", 3)
-    find_agents, _ = a2a_tools.make_a2a_tools()
+    find_agents, *_ = a2a_tools.make_a2a_tools()
     ctx = SimpleNamespace(state={}, invocation_id="inv-1", agent_name="principal_rh")
     for i in range(5):
         r = await find_agents(f"area {i}", ctx)

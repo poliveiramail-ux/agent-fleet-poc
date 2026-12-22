@@ -52,7 +52,7 @@ This guide summarises what is already implemented.
   `dono` in `fontes.yaml`, if it is there; otherwise, the first agent that used it
   (production ones first). A new agent that needs a source with no owner becomes its owner.
 - A new agent that needs a source with an owner **doesn't touch it**: the creator refuses
-  to save and explains that it should ask the owner (`agentes_chamar` + `depende_de`). If
+  to save and explains that it should ask the owner, which it finds by searching. If
   only the knowledge is needed, it is taught a skill of the owner.
 - An email inbox with an owner already has someone watching it: no other `email_novo`
   trigger is added. The owner only watches the inbox: once an area has its main agent in
@@ -62,13 +62,21 @@ This guide summarises what is already implemented.
   reply. Without areas in production, the owner gets the email and replies itself.
 - The creator shows the owners with `ver_donos_de_recursos`.
 
-## Dependencies and observed links
+## Finding other agents, and the links that are kept
 
-- At creation, the agents the new one depends on are recorded (`depende_de` in
-  `agent.yaml`). It calls them by name; `find_agents` is for new cases. From another
-  area, it can only depend on that area's main agent.
-- In Relations, a call seen in tests that was not declared (the agent found the other one
-  by searching) shows up under **Links awaiting approval**. The approver of the called
+- Agents look for each other at the moment of a request (`find_agents`). No link is set
+  when an agent is created; a `depende_de` left in an older `agent.yaml` has no effect.
+- When a concrete request finds an agent by searching and that agent answers, the link is
+  kept (`caminhos/<stage>/<agent>.json`) and used directly in later requests. Links found
+  in tests stay in testing: in production, the first real request finds them.
+- A kept link is dropped, and the agent searches again, when the other agent is no longer in
+  the registry, is no longer visible from the area, changed what it does, failed, or said
+  the subject is not its job (`forget_agent`).
+- In Relations, **Links it found by searching** asks the owner (or the area approver)
+  whether to keep each one as preferred or always search. Requests don't wait for the
+  answer. A preferred link survives a temporary failure and changes to the other agent, but not its removal.
+- A request never goes back to an agent it has already been through.
+- In Relations, a call to an agent of the same area found by searching shows up under **Links awaiting approval**. The approver of the called
   agent's area approves it there. Calls to a main agent, and from a main agent to the
   specialists of its area, need no approval.
 
@@ -104,7 +112,8 @@ This guide summarises what is already implemented.
 | `fleet/a2a_tools.py` | `visivel()`: filter for `find_agents` and `call_agent` |
 | `fleet/builder.py` | main agent tools: `especialistas_da_area`, `registar_sem_dono`, `enviar_para_triagem` |
 | `fleet/recursos.py` | owner of each source and the check at creation |
-| `fleet/relacoes_mapa.py` | `depende_de`, links awaiting approval and approved links |
+| `fleet/caminhos.py` | links found by searching: when they are kept, used and dropped |
+| `fleet/relacoes_mapa.py` | links awaiting approval and approved links |
 | `fleet/mcp_workspace.py` | fleet-workspace MCP server and registration in Agent Registry |
 | `fleet/permissoes.py` | `Ferramentas` tab: per-area permissions |
 | `fleet/pendentes.py` | `Pendentes` tab of the approvers Sheet (`area_em_falta`, `sem_dono`, `triagem`) |

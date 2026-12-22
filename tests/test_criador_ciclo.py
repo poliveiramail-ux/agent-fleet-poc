@@ -732,14 +732,11 @@ def test_cada_recurso_tem_um_dono_e_os_outros_pedem_lhe(home):
     r = asyncio.run(t["guardar_agente"](**novo))
     erros = " ".join(r["erros"])
     assert "belongs to agent justificacao_faltas" in erros and "already watched by agent justificacao_faltas" in erros
-    # O dono é de outra área: depende-se do principal dela, não do especialista.
-    sem = dict(novo, ferramentas=[{"tipo": "agentes_chamar"}], gatilho_email=False)
-    r = asyncio.run(t["guardar_agente"](**dict(sem, depende_de=["justificacao_faltas"])))
-    assert r["status"] == "erro" and "principal_faltas_e_justificacoes" in " ".join(r["erros"])
-    r = asyncio.run(t["guardar_agente"](**dict(sem, depende_de=["principal_faltas_e_justificacoes"])))
-    assert r["status"] == "ok" and r["depende_de"] == ["principal_faltas_e_justificacoes"], r
+    # Sem a Sheet, grava-se. Nenhuma ligação fica escrita: descobre o dono num pedido concreto.
+    r = asyncio.run(t["guardar_agente"](**dict(novo, ferramentas=[], gatilho_email=False)))
+    assert r["status"] == "ok", r
     d = ciclo.Componente(ciclo.AGENTE, "saldos_ferias").definicao()
-    assert d["depende_de"] == ["principal_faltas_e_justificacoes"] and d["can_call_agents"]
+    assert "depende_de" not in d and d["can_call_agents"] is True
 
     # O dono fixado em fontes.yaml vale mais do que o primeiro a usar.
     tmp, _ = home
@@ -778,14 +775,6 @@ def test_ligacao_descoberta_por_pesquisa_fica_por_aprovar_pelo_dono(home):
     m = mapa(faltas)
     assert m["ligacoes_por_aprovar"] == []
     assert any(l["rotulo"] == "approved link" for l in m["ligacoes"])
-
-    # Declarada na criação (depende_de): nunca fica por aprovar.
-    relacoes.limpar()
-    r = asyncio.run(t["guardar_agente"](**dict(outro, depende_de=["justificacao_faltas"], alterar_existente=True)))
-    assert r["status"] == "ok", r
-    relacoes.registar("faltas_formacao", "justificacao_faltas", "teste")
-    m = mapa(ciclo.Componente(ciclo.AGENTE, "faltas_formacao"))
-    assert m["ligacoes_por_aprovar"] == [] and "Depends on: justificacao_faltas." in m["resumo"]
 
 
 def test_ferramenta_em_falta_ou_sem_autorizacao_deixa_em_rascunho(home, monkeypatch):

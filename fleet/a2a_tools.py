@@ -1,7 +1,9 @@
 """Ferramentas para um agente descobrir e chamar outros agentes por A2A.
 
 São dinâmicas: o agente procura no registo no momento do pedido, por isso passa a
-usar agentes novos sem qualquer alteração ao seu código.
+usar agentes novos sem qualquer alteração ao seu código. Um caminho descoberto assim, e
+que resultou, fica guardado para os pedidos seguintes até deixar de ser válido
+(fleet/caminhos.py).
 """
 
 from __future__ import annotations
@@ -14,14 +16,14 @@ import httpx
 from a2a.client import ClientConfig, create_client
 from a2a.client.card_resolver import parse_agent_card
 from a2a.helpers.proto_helpers import get_stream_response_text, new_text_message
-from a2a.types import Role, SendMessageRequest
+from a2a.types import Role, SendMessageRequest, TaskState
 from google.adk.tools import ToolContext
 from google.protobuf.struct_pb2 import Struct
 
-from . import registry_client, relacoes
+from . import caminhos, registry_client, relacoes
 from .agent_card import area_do_cartao, e_interno, e_principal
 from .events import get_event_logger
-from .process import PROCESS_ID_KEY, current_process_id
+from .process import PROCESS_ID_KEY, cadeia_de_chamadas, current_process_id
 from .texto import normalize
 
 CALL_TIMEOUT = float(os.environ.get("FLEET_A2A_TIMEOUT", "120"))
@@ -30,6 +32,10 @@ CALL_TIMEOUT = float(os.environ.get("FLEET_A2A_TIMEOUT", "120"))
 MAX_PESQUISAS = int(os.environ.get("FLEET_MAX_PESQUISAS", "3"))
 # Metadado A2A com o nome de quem chama (para o mapa de relações do portal).
 CALLER_KEY = "caller"
+# Metadado A2A com os agentes por onde o pedido já passou: nenhum volta a ser chamado
+# (com todos a poderem pedir ajuda, dois agentes podiam ficar a passar o pedido um ao outro).
+CADEIA_KEY = "cadeia"
+PESQUISAR = "Look for another agent with find_agents."
 PRODUCAO = "producao"
 
 
@@ -66,7 +72,10 @@ def pedido_a2a(message: str, meta: dict[str, Any], context_id: str | None = None
 
 
 async def enviar(card_json: dict[str, Any], request: SendMessageRequest) -> tuple[str, str | None]:
-    """Envia um pedido A2A ao agente do cartão. Devolve (texto da resposta, context id)."""
+    """Envia um pedido A2A ao agente do cartão. Devolve (texto da resposta, context id).
+
+    Um pedido que o agente não conseguiu acabar é uma falha, não uma resposta.
+    """
     texts: list[str] = []
     context_id = None
     # O agente chamado pode demorar (modelo + ferramentas): os 5 s por omissão
@@ -85,17 +94,33 @@ async def enviar(card_json: dict[str, Any], request: SendMessageRequest) -> tupl
             text = get_stream_response_text(response)
             if text:
                 texts.append(text)
+            if response.HasField("task") and response.task.status.state == TaskState.TASK_STATE_FAILED:
+                raise RuntimeError(text or "the agent could not finish the request")
     return "\n".join(texts), context_id
 
 
 def make_a2a_tools(stage: str = PRODUCAO, area: str = ""):
-    """find_agents e call_agent para um agente numa fase.
+    """find_agents, call_agent e forget_agent para um agente numa fase.
 
     Em produção só se veem agentes de produção. Numa cópia de teste veem-se
     também os agentes em teste (preferidos aos de produção com o mesmo nome).
     area: a área de quem chama. Fora da área só se veem os agentes principais.
     """
     stages = PRODUCAO if stage == PRODUCAO else f"{stage},{PRODUCAO}"
+
+    def _do_pedido(tool_context: ToolContext, o_que: str) -> dict[str, Any]:
+        """Estado que só vale durante este pedido (ex.: agentes encontrados, agentes a evitar)."""
+        return dict(tool_context.state.get(f"temp:fleet_{o_que}:{tool_context.invocation_id}") or {})
+
+    def _anotar(tool_context: ToolContext, o_que: str, valor: dict[str, Any]) -> None:
+        tool_context.state[f"temp:fleet_{o_que}:{tool_context.invocation_id}"] = valor
+
+    def _registo_de_eventos(me: str):
+        return get_event_logger(me if stage == PRODUCAO else f"{me}@{stage}")
+
+    def _esquecer(me: str, alvo: str, motivo: str, process_id: str | None) -> None:
+        if caminhos.esquecer(me, stage, alvo):
+            _registo_de_eventos(me).log("caminho_esquecido", f"{alvo}: {motivo}", process_id=process_id)
 
     async def find_agents(capability: str, tool_context: ToolContext) -> dict[str, Any]:
         """Searches the registry for agents that have a capability.
@@ -121,13 +146,21 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = ""):
         except Exception as e:  # noqa: BLE001
             return {"status": "error", "error": f"Registry unavailable: {e}"}
         me = tool_context.agent_name
-        agents = [_summary(r) for r in results if r["card"]["name"] != me and visivel(r["card"], area)]
+        fora = {me, *cadeia_de_chamadas(getattr(tool_context, "run_config", None)), *_do_pedido(tool_context, "evitar")}
+        agents = [_summary(r) for r in results if r["card"]["name"] not in fora and visivel(r["card"], area)]
+        # Com que pesquisa se descobriu cada agente: a em que ele ficou mais acima.
+        encontrados = _do_pedido(tool_context, "encontrados")
+        for i, a in enumerate(agents):
+            if a["name"] not in encontrados or i <= encontrados[a["name"]]["posicao"]:
+                encontrados[a["name"]] = {"tema": capability, "posicao": i}
+        _anotar(tool_context, "encontrados", encontrados)
         return {"status": "ok", "agents": agents}
 
     async def call_agent(agent_name: str, message: str, tool_context: ToolContext) -> dict[str, Any]:
         """Sends a request to another agent (over A2A) and returns its answer.
 
-        Use find_agents first, to know which agents exist.
+        Use find_agents first, to know which agents exist, unless you already know the
+        agent from an earlier request.
 
         Args:
             agent_name: agent name, as returned by find_agents.
@@ -137,20 +170,40 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = ""):
             The other agent's text answer.
         """
         me = tool_context.agent_name
-        events = get_event_logger(me if stage == PRODUCAO else f"{me}@{stage}")
-        card_json = await registry_client.get_card(agent_name, stages)
+        events = _registo_de_eventos(me)
+        process_id = current_process_id(tool_context)
+        cadeia = [*cadeia_de_chamadas(getattr(tool_context, "run_config", None)), me]
+        if agent_name in cadeia:
+            return {"status": "error", "error": (
+                f"'{agent_name}' already has this request and is waiting for your answer: don't send it back. "
+                "Answer what you can and say which part is not yours."
+            )}
+        try:
+            card_json = await registry_client.get_card(agent_name, stages)
+        except Exception as e:  # noqa: BLE001
+            return {"status": "error", "error": f"Registry unavailable: {e}"}
         if card_json is None:
-            return {"status": "error", "error": f"Agent '{agent_name}' is not in the registry"}
+            _esquecer(me, agent_name, "no longer in the registry", process_id)
+            return {"status": "error", "error": f"Agent '{agent_name}' is not in the registry. {PESQUISAR}"}
+        encontrado = _do_pedido(tool_context, "encontrados").get(agent_name)
         if not visivel(card_json, area):
+            _esquecer(me, agent_name, "no longer visible from this area", process_id)
             dono = area_do_cartao(card_json)
             return {"status": "error", "error": (
                 f"'{agent_name}' is an internal specialist of the {dono} area. "
                 f"Talk to that area's main agent (look for it with find_agents \"{dono}\")."
             )}
 
-        process_id = current_process_id(tool_context)
+        ref = None if encontrado else caminhos.referencia(me, stage, agent_name)
+        if ref and not ref["preferencial"] and ref.get("assinatura") != caminhos.assinatura(card_json):
+            _esquecer(me, agent_name, "what it does has changed", process_id)
+            return {"status": "error", "error": (
+                f"What '{agent_name}' does has changed since you last used it. "
+                "Search again with find_agents (it may still be the right one)."
+            )}
+
         context_key = f"a2a_context:{agent_name}"
-        meta: dict[str, Any] = {CALLER_KEY: me}
+        meta: dict[str, Any] = {CALLER_KEY: me, CADEIA_KEY: ",".join(cadeia)}
         if process_id:
             meta[PROCESS_ID_KEY] = process_id
         relacoes.registar(me, agent_name, stage, message)
@@ -161,15 +214,46 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = ""):
             answer, context_id = await enviar(card_json, request)
         except Exception as e:  # noqa: BLE001
             events.log("erro_chamada_agente", f"{agent_name}: {e}", process_id=process_id)
-            return {"status": "error", "error": f"Falha ao chamar '{agent_name}': {e}"}
+            # Pode ter sido apagado há pouco: a cache do registo ainda o mostraria.
+            registry_client.limpar_cache()
+            _anotar(tool_context, "evitar", {**_do_pedido(tool_context, "evitar"), agent_name: "failed"})
+            preferencial = (caminhos.decisoes(me).get(agent_name) or {}).get("decisao") == caminhos.PREFERENCIAL
+            if not preferencial:  # um preferencial só sai se desaparecer do registo
+                _esquecer(me, agent_name, "the call failed", process_id)
+            return {"status": "error", "error": f"The call to '{agent_name}' failed: {e}. {PESQUISAR}"}
 
         if context_id:
             # Próximas chamadas ao mesmo agente continuam a mesma conversa.
             tool_context.state[context_key] = context_id
         events.log("resposta_agente", f"{agent_name}: {answer}", process_id=process_id)
+        # Só se guarda um caminho que este pedido descobriu por pesquisa e que respondeu.
+        if encontrado and answer.strip() and caminhos.guardar(
+            me, stage, agent_name, encontrado["tema"], card_json, process_id or ""
+        ):
+            events.log("caminho_guardado", f"{agent_name}: {encontrado['tema']}", process_id=process_id)
         return {"status": "ok", "agent": agent_name, "response": answer}
 
-    return find_agents, call_agent
+    async def forget_agent(agent_name: str, reason: str, tool_context: ToolContext) -> dict[str, Any]:
+        """Forgets an agent you had kept from earlier requests, when it says the subject is not its job.
+
+        After this, search again with find_agents.
+
+        Args:
+            agent_name: the agent that turned out not to be the right one.
+            reason: what it answered, in a few words.
+
+        Returns:
+            status.
+        """
+        me = tool_context.agent_name
+        _anotar(tool_context, "evitar", {**_do_pedido(tool_context, "evitar"), agent_name: "not its job"})
+        ref = caminhos.referencia(me, stage, agent_name)
+        if ref and ref["preferencial"]:
+            return {"status": "ok", "note": f"The owner chose to keep it as preferred, so it stays; for this request, {PESQUISAR.lower()}"}
+        _esquecer(me, agent_name, reason, current_process_id(tool_context))
+        return {"status": "ok", "note": PESQUISAR}
+
+    return find_agents, call_agent, forget_agent
 
 
-find_agents, call_agent = make_a2a_tools(PRODUCAO)
+find_agents, call_agent, forget_agent = make_a2a_tools(PRODUCAO)

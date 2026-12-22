@@ -6,7 +6,7 @@ Junta três tipos de ligação:
     instruções) e agentes que o devem chamar (as capacidades dele aparecem nas
     instruções de agentes que pedem ajuda a outros);
   - observadas: chamadas reais entre agentes feitas durante os testes. As que não estão
-    declaradas (depende_de) foram descobertas por pesquisa: ficam "por aprovar" até o
+    aprovadas foram descobertas por pesquisa: ficam "por aprovar" até o
     aprovador da área do agente chamado (o dono) as aceitar.
 """
 
@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import catalogo, ciclo, relacoes
+from . import caminhos, catalogo, ciclo, relacoes
 from .texto import tokens
 
 
@@ -132,24 +132,8 @@ def mapa(comp: ciclo.Componente) -> dict[str, Any]:
             + (f", which is also used by {', '.join(partilham)}." if partilham else ".")
         )
 
-    # --- dependências declaradas e ligações aprovadas -------------------------------
+    # --- ligações aprovadas -----------------------------------------------------------
     declaradas: set[tuple[str, str]] = set()
-    for a in [*([comp] if comp.tipo == ciclo.AGENTE else []), *agentes]:
-        try:
-            deps = list(a.definicao().get("depende_de") or [])
-        except Exception:  # noqa: BLE001
-            continue
-        for d in deps:
-            declaradas.add((a.nome, d))
-        if a == comp:
-            for d in deps:
-                dc = ciclo.Componente(ciclo.AGENTE, d)
-                liga(centro, no(ciclo.AGENTE, d, dc.estado() if dc.existe else ""), "depends on", "declarada")
-            if deps:
-                frases.append(f"Depends on: {', '.join(deps)}.")
-        elif comp.nome in deps:
-            liga(no(ciclo.AGENTE, a.nome, a.estado()), centro, "depends on it", "declarada")
-            frases.append(f"Agent {a.nome} depends on it.")
     if comp.tipo == ciclo.AGENTE:
         for de in comp.ligacoes_aprovadas():
             declaradas.add((de, comp.nome))
@@ -197,7 +181,14 @@ def mapa(comp: ciclo.Componente) -> dict[str, Any]:
     alvo = comp.nome if comp.tipo == ciclo.AGENTE else comp.agente_de_teste
     vistos = set()
     por_aprovar: list[dict[str, str]] = []
-    for ch in relacoes.chamadas(alvo) if alvo else []:
+    observadas = relacoes.chamadas(alvo) if alvo else []
+    if comp.tipo == ciclo.AGENTE:
+        # Os caminhos guardados sobrevivem a um reinício e incluem os de produção, que
+        # acontecem noutro processo (o executor).
+        observadas = observadas + [
+            {"de": comp.nome, "para": c["para"], "stage": f} for c in caminhos.para_portal(comp.nome) for f in c["fases"]
+        ]
+    for ch in observadas:
         key = (ch["de"], ch["para"])
         if key in vistos:
             continue
@@ -206,15 +197,16 @@ def mapa(comp: ciclo.Componente) -> dict[str, Any]:
         para = no(ciclo.AGENTE, ch["para"]) if ch["para"] != comp.nome else centro
         liga(de, para, f"called ({'test' if ch['stage'] == 'teste' else 'production'})", "observada")
         alvo_c = ciclo.Componente(ciclo.AGENTE, ch["para"])
+        onde = "In tests" if ch["stage"] == "teste" else "In production"
         aprovada = key in declaradas or _ligacao_natural(ch["de"], alvo_c) or (
             alvo_c.existe and ch["de"] in alvo_c.ligacoes_aprovadas()
         )
         if aprovada:
-            frases.append(f"In tests, {ch['de']} called {ch['para']}.")
+            frases.append(f"{onde}, {ch['de']} called {ch['para']}.")
         else:
             por_aprovar.append({"de": ch["de"], "para": ch["para"], "area": alvo_c.area if alvo_c.existe else ""})
             frases.append(
-                f"In tests, {ch['de']} called {ch['para']} without declaring it (it found it by searching): "
+                f"{onde}, {ch['de']} called {ch['para']}, which it found by searching: "
                 f"the approver of {ch['para']} has to approve this link."
             )
 

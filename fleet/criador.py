@@ -67,11 +67,12 @@ How you work:
    - the goal and what the agent should and should NOT do;
    - what data it looks up and where (pick from the data sources; never invent sources);
    - what actions it takes (write to a Sheet, reply to emails...), picked from the catalogue;
-   - whether it needs help from other agents (e.g. legal) -> tool agentes_chamar,
-     and those agents go into depende_de (from another area, it is always that area's main agent);
+   - what it may need help with (e.g. legal questions). Every agent looks for others by itself,
+     at the moment of a request (see FINDING OTHER AGENTS below): write the SUBJECTS it should
+     ask others about in the instructions, never the names of agents;
    - SHARED RESOURCES: see ver_donos_de_recursos. Each source (Sheet, folder, email
      inbox) has ONE owner. If the source the agent needs already has an owner, the new agent
-     does NOT use it directly: it asks the owner (agentes_chamar + depende_de). If it only needs
+     does NOT use it directly: it asks for that information, and finds the owner by searching. If it only needs
      the knowledge, teach it a skill of the owner. If the source has no owner yet, the new
      agent becomes the owner. An email inbox with an owner already has someone watching it:
      don't add another email_novo trigger;
@@ -121,6 +122,18 @@ How you work:
    and mark them as right or wrong. Also show what it will relate to (the save
    result includes the relations map). Then the area approver clicks
    "Approve and move to production".
+
+FINDING OTHER AGENTS. The platform does this for every agent, with no configuration:
+- When a request needs help, the agent searches for who can help, at that moment. No link to
+  another agent is set when an agent is created.
+- After a concrete request has found an agent and that agent answered, the link is remembered
+  and used directly next time. It is dropped, and the agent searches again, when the other
+  agent is deleted, changes what it does, fails or says the subject is not its job.
+- The owner is asked in the portal, in the agent's Relations tab ("Links it found by searching"):
+  keep as preferred, or always search. The request never waits for that answer.
+So never write rules about searching, saving links or asking the owner about them in the
+instructions or in the test questions, and never name other agents there. If an agent you are changing
+has such rules, remove them and explain that the platform now does it.
 
 To change something that already exists, use ver_definicao, confirm the changes and save with
 alterar_existente=true. A change goes through testing again before reaching production;
@@ -239,24 +252,6 @@ def _resolver_area(area: str, erros: list[str]) -> tuple[str, str, str]:
     if not r.get("aprovador"):
         return r["area"], "", f"The area '{r['area']}' has no approver in the approvers list yet."
     return r["area"], r.get("aprovador", ""), ""
-
-
-def _erros_dependencias(nome: str, area: str, deps: list[str]) -> list[str]:
-    """Each dependency must exist and be visible from the agent's area."""
-    erros = []
-    for d in deps:
-        c = ciclo.Componente(ciclo.AGENTE, d)
-        if d == nome:
-            erros.append("An agent can't depend on itself.")
-        elif not c.existe or c.estado() == ciclo.RETIRADO:
-            erros.append(f"The agent '{d}' (in depende_de) does not exist.")
-        elif c.area and not areas.e_principal(c) and not areas.mesma_area(c.area, area):
-            p = areas.principal_da_area(c.area)
-            erros.append(
-                f"'{d}' is internal to the {c.area} area: depend on that area's main agent instead"
-                + (f" ({p.nome})." if p else ".")
-            )
-    return erros
 
 
 def _verificar(descricao, instrucoes, capacidades, excluir, agente_alvo, analise, erros) -> list[dict[str, Any]]:
@@ -385,7 +380,7 @@ def construir_ferramentas(plataforma: Plataforma | None):
         analise_sobreposicao: str = "",
         gatilho_email: bool = False,
         alterar_existente: bool = False,
-        depende_de: list[str] | None = None,
+        pede_ajuda: bool = True,
     ) -> dict[str, Any]:
         """Saves a new (or changed) agent and puts it in the TEST PHASE. Only after the person confirms the summary.
 
@@ -401,8 +396,8 @@ def construir_ferramentas(plataforma: Plataforma | None):
             analise_sobreposicao: your conclusion from the overlap and contradiction check.
             gatilho_email: true if it should handle each new email in the HR inbox on its own.
             alterar_existente: true only to change an agent that already exists.
-            depende_de: agents it will ask for help (e.g. the owners of the resources it needs,
-                or another area's main agent). Call them by name.
+            pede_ajuda: leave it true, so it can look for other agents when a request needs it.
+                False only if the person explicitly wants it never to ask others.
 
         Returns:
             status, state (teste), errors to fix, and the map of relations with other agents.
@@ -424,8 +419,6 @@ def construir_ferramentas(plataforma: Plataforma | None):
             erros.append("Test questions are missing.")
         area, aprovador, pendencia = _resolver_area(area, erros)
         sem_permissao = permissoes.em_falta(area, ferr) if area and not pendencia else []
-        deps = list(dict.fromkeys(d.strip() for d in depende_de or [] if d.strip()))
-        erros += _erros_dependencias(nome, area, deps)
         erros_rec, recursos_proprios = recursos.verificar(nome, ferr, gatilho_email)
         erros += erros_rec
         outras = areas.outras_areas_com_principal(area) if area else []
@@ -447,8 +440,7 @@ def construir_ferramentas(plataforma: Plataforma | None):
             "instruction": instrucoes.strip() + "\n",
             "capabilities": capacidades,
             "ferramentas": [f for f in ferr if f.get("tipo") != "agentes_chamar"],
-            "can_call_agents": catalogo.usa_agentes(ferr) or bool(deps),
-            "depende_de": deps,
+            "can_call_agents": pede_ajuda or catalogo.usa_agentes(ferr),
             **({"ferramentas_pedidas": pedidas} if pedidas else {}),
             "skills": anterior.get("skills", []),
             "gatilhos": [{"tipo": "email_novo", "intervalo_segundos": 60}] if gatilho_email else [],
@@ -513,7 +505,6 @@ def construir_ferramentas(plataforma: Plataforma | None):
             "aprovador": aprovador,
             "agente_principal_da_area": principal,
             "dono_de": recursos_proprios,
-            "depende_de": deps,
             "aviso": aviso,
             "portal": f"/#agente/{nome}",
             "relacoes": mapa(comp),

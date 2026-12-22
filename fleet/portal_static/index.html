@@ -350,13 +350,27 @@ async function vistaComponente(tipo, nome) {
         <div id="wf-${i}"></div></div>`).join("")}
       <div class="card"><h3 style="margin-top:0">${wfs.length ? "In short" : "Relations"}</h3>
       ${wfs.length ? "" : `<div id="grafo"></div>`}<ul>${c.relacoes.resumo.map(f => `<li>${esc(f)}</li>`).join("")}</ul></div>
+      ${(c.caminhos || []).length ? `<div class="card"><h3 style="margin-top:0">Links it found by searching</h3>
+        <p class="muted" style="margin-top:0">Agents that ${esc(nome)} found while handling a request. It goes straight to them next time, and searches again if one is deleted, changes what it does or fails. Should it keep them as preferred? Only the owner or the area's approver decides; requests don't wait for it.</p>
+        <table><tbody>${c.caminhos.map(l => `<tr><td><b>${esc(l.para)}</b>${l.temas.length ? `<div class="muted">found for: ${esc(l.temas.join(", "))}</div>` : ""}</td>
+          <td>${l.decisao === "preferencial" ? `Preferred <span class="muted">(${esc(l.por)})</span>` : l.decisao === "nao" ? `Always search <span class="muted">(${esc(l.por)})</span>` : "Remembered automatically"}
+            <div class="muted">${l.fases.length ? "in use in " + l.fases.map(f => f === "teste" ? "test" : "production").join(" and ") : "not in use now"}</div></td>
+          <td style="white-space:nowrap">
+            ${l.decisao !== "preferencial" ? `<button class="ok" data-cam="${esc(l.para)}" data-dec="preferencial">Keep as preferred</button>` : ""}
+            ${l.decisao !== "nao" ? `<button data-cam="${esc(l.para)}" data-dec="nao">Always search</button>` : ""}
+            ${l.decisao ? `<button data-cam="${esc(l.para)}" data-dec="">Back to automatic</button>` : ""}</td></tr>`).join("")}</tbody></table></div>` : ""}
       ${(c.relacoes.ligacoes_por_aprovar || []).length ? `<div class="card"><h3 style="margin-top:0">Links awaiting approval</h3>
-        <p class="muted" style="margin-top:0">Calls seen in tests that were not declared (the agent found the other one by searching). The approver of the called agent's area decides whether they stay.</p>
+        <p class="muted" style="margin-top:0">Calls to an agent that was found by searching. The approver of the called agent's area decides whether they stay.</p>
         <table><tbody>${c.relacoes.ligacoes_por_aprovar.map(l => `<tr><td>${esc(l.de)} → <b>${esc(l.para)}</b>${l.area ? ` <span class="muted">(area ${esc(l.area)})</span>` : ""}</td>
           <td><button class="ok" data-lig-de="${esc(l.de)}" data-lig-para="${esc(l.para)}">Approve link</button></td></tr>`).join("")}</tbody></table></div>` : ""}`;
     el.querySelectorAll("[data-lig-para]").forEach(b => b.onclick = async () => {
       const por = st.nome || prompt("Your name (approver of the called agent's area)") || "";
       try { await api(`/api/ligacoes/${b.dataset.ligPara}/aprovar`, { de: b.dataset.ligDe, por }); } catch (e) { alertar(e); }
+      vistaComponente(tipo, nome);
+    });
+    el.querySelectorAll("[data-cam]").forEach(b => b.onclick = async () => {
+      const por = st.nome || prompt("Your name (owner of the agent or approver of its area)") || "";
+      try { await api(`/api/caminhos/${nome}`, { para: b.dataset.cam, decisao: b.dataset.dec, por }); } catch (e) { alertar(e); }
       vistaComponente(tipo, nome);
     });
     if (wfs.length) wfs.forEach((f, i) => desenharWorkflow(document.getElementById(`wf-${i}`), f));
