@@ -144,3 +144,5 @@ Automatic events: `pedido_recebido`, `resposta_enviada`, `chamada_agente`,
 **Tracing** (`FLEET_TRACE_EXPORTER`): `console` prints the spans in the terminal; `gcp`
 sends them to Cloud Trace in the credentials' project (the agente-poc service account
 already has `cloudtrace.agent`); `otlp` sends them to a local collector such as Jaeger.
+The service name is the process (`fleet-portal`, `fleet-executor`), since many agents share it;
+the agent is in the step name (`invoke_agent <name>`). `FLEET_SERVICE_NAME` changes it.

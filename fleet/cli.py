@@ -21,6 +21,10 @@ import sys
 def main(argv: list[str] | None = None) -> None:
     argv = list(sys.argv[1:] if argv is None else argv)
     cmd = argv.pop(0) if argv else "ajuda"
+    if cmd in ("arrancar", "portal", "executor"):
+        from .telemetry import nomear_processo
+
+        nomear_processo("fleet" if cmd == "arrancar" else f"fleet-{cmd}")
     if cmd == "arrancar":
         from .plataforma import main as arrancar
 
