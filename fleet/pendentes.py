@@ -1,6 +1,6 @@
 """Pendentes: o que a plataforma não consegue resolver sozinha e precisa de uma pessoa.
 
-Ficam no separador "Pendentes" da Sheet de aprovadores (APROVADORES_SHEET_ID), que os
+Ficam no separador "Pendentes" da Sheet de aprovadores (ver fleet/definicoes.py), que os
 administradores da plataforma e os aprovadores veem. Se a Sheet não estiver
 configurada ou acessível, ficam em pendentes.csv na pasta da plataforma.
 
@@ -28,6 +28,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+from . import definicoes
 from .ciclo import agora
 from .paths import home
 
@@ -45,7 +46,7 @@ def _ficheiro() -> Path:
 
 
 def _separador():
-    sheet_id = os.environ.get("APROVADORES_SHEET_ID", "")
+    sheet_id = definicoes.aprovadores_sheet_id()
     if not sheet_id:
         return None
     from .google_workspace import open_spreadsheet

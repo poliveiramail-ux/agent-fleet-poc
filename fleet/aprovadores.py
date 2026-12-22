@@ -2,7 +2,8 @@
 
 A Sheet (RH-Agentes/Dados/Aprovadores, criada por scripts/preparar_aprovadores.py)
 tem um separador Areas com as colunas: area, descricao, aprovador, email,
-suplente, ativo. O id vem de APROVADORES_SHEET_ID no .env.
+suplente, ativo. O id vem do menu Administration do portal ou, sem isso, de
+APROVADORES_SHEET_ID no .env (fleet/definicoes.py).
 
 O criador pergunta a área e grava o aprovador que a Sheet tem para ela. Na
 aprovação volta-se a ler a Sheet: se o aprovador da área mudou entretanto, vale
@@ -12,15 +13,15 @@ o que lá está agora.
 from __future__ import annotations
 
 import logging
-import os
 import threading
 import time
 from typing import Any
 
+from . import definicoes
 from .texto import normalize
 
 CACHE_SECONDS = 60
-_cache: dict[str, Any] = {"em": 0.0, "areas": None}
+_cache: dict[str, Any] = {"em": 0.0, "areas": None, "sheet": None}
 _a_renovar = threading.Lock()
 logger = logging.getLogger(__name__)
 
@@ -30,12 +31,17 @@ class AprovadoresIndisponiveis(RuntimeError):
 
 
 def _ler() -> list[dict[str, str]]:
-    sheet_id = os.environ.get("APROVADORES_SHEET_ID", "")
+    sheet_id = definicoes.aprovadores_sheet_id()
     if not sheet_id:
         raise AprovadoresIndisponiveis(
-            "The approvers list is not configured (APROVADORES_SHEET_ID is missing from .env; "
-            "create it with python scripts/preparar_aprovadores.py)."
+            "The approvers list is not configured. Set the approvers Sheet in the portal, under "
+            "Administration (create it with python scripts/preparar_aprovadores.py)."
         )
+    return ler_sheet(sheet_id)
+
+
+def ler_sheet(sheet_id: str) -> list[dict[str, str]]:
+    """Linhas do separador Areas de uma Sheet de aprovadores."""
     from .google_workspace import open_spreadsheet
 
     sh = open_spreadsheet(sheet_id)
@@ -46,12 +52,16 @@ def _ler() -> list[dict[str, str]]:
     return [{k: str(v).strip() for k, v in r.items()} for r in ws.get_all_records()]
 
 
-def _renovar() -> None:
-    linhas = _ler()
-    _cache.update(em=time.time(), areas=[
+def ativas(linhas: list[dict[str, str]]) -> list[dict[str, str]]:
+    return [
         r for r in linhas
         if r.get("area") and normalize(r.get("ativo", "sim")) not in ("nao", "n", "false", "0")
-    ])
+    ]
+
+
+def _renovar() -> None:
+    sheet_id = definicoes.aprovadores_sheet_id()
+    _cache.update(areas=ativas(_ler()), em=time.time(), sheet=sheet_id)
 
 
 def _renovar_em_fundo() -> None:
@@ -74,8 +84,9 @@ def areas(force: bool = False) -> list[dict[str, str]]:
 
     A Sheet demora ~1 s a ler. Com a lista já lida e com mais de CACHE_SECONDS, devolve-se
     a que se tem e lê-se a nova em segundo plano; force=True (ex.: ao aprovar) lê já.
+    Se a Sheet foi trocada no portal, a lista antiga já não serve e lê-se também já.
     """
-    if force or _cache["areas"] is None:
+    if force or _cache["areas"] is None or _cache["sheet"] != definicoes.aprovadores_sheet_id():
         _renovar()
     elif time.time() - _cache["em"] > CACHE_SECONDS:
         _renovar_em_fundo()
@@ -83,7 +94,7 @@ def areas(force: bool = False) -> list[dict[str, str]]:
 
 
 def limpar_cache() -> None:
-    _cache.update(em=0.0, areas=None)
+    _cache.update(em=0.0, areas=None, sheet=None)
 
 
 def da_area(area: str) -> dict[str, str] | None:

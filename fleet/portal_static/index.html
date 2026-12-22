@@ -11,16 +11,33 @@
     --alt: #2b6cb0; --alt-bg: #e6eff9; --ret: #718096; --ret-bg: #edf0f3; --erro: #c53030;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--text); background: var(--bg); }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--text); background: var(--bg); height: 100vh; display: flex; flex-direction: column; }
   header { display: flex; align-items: center; gap: 16px; padding: 10px 20px; background: var(--card); border-bottom: 1px solid var(--line); }
   header h1 { font-size: 16px; margin: 0; }
   header .sub { color: var(--muted); font-size: 13px; }
-  .layout { display: grid; grid-template-columns: 280px 1fr; height: calc(100vh - 49px); }
+  .layout { display: grid; grid-template-columns: 184px 280px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); flex: 1; min-height: 0; }
+  .layout.sem-lista { grid-template-columns: 184px minmax(0, 1fr); }
+  .layout.sem-lista aside { display: none; }
+  nav { display: flex; flex-direction: column; gap: 2px; padding: 12px 8px; background: var(--card); border-right: 1px solid var(--line); overflow-y: auto; }
+  nav a { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 8px; color: var(--muted); text-decoration: none; font-weight: 600; }
+  nav a:hover { background: var(--bg); color: var(--text); }
+  nav a.ativo { background: var(--alt-bg); color: var(--accent); }
+  nav a:last-child { margin-top: auto; }
+  nav svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  nav .conta { margin-left: auto; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--teste-bg); color: var(--teste); }
+  nav .conta:empty { display: none; }
+  @media (max-width: 1000px) {
+    .layout { grid-template-columns: 56px 220px minmax(0, 1fr); }
+    .layout.sem-lista { grid-template-columns: 56px minmax(0, 1fr); }
+    nav a { justify-content: center; }
+    nav .rotulo, nav .conta { display: none; }
+  }
   aside { border-right: 1px solid var(--line); background: var(--card); overflow-y: auto; padding: 12px; }
   aside h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 16px 6px 6px; }
   .item { display: block; padding: 8px 10px; border-radius: 8px; color: inherit; text-decoration: none; margin-bottom: 2px; }
   .item:hover, .item.ativo { background: var(--bg); }
   .item .nome { font-weight: 600; display: flex; justify-content: space-between; gap: 6px; align-items: center; }
+  .item .nome > span:first-child { overflow: hidden; text-overflow: ellipsis; }
   .item .desc { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
   .b-teste { color: var(--teste); background: var(--teste-bg); }
@@ -75,10 +92,15 @@
   <span class="sub">The organisation's agents and skills</span>
   <span style="flex:1"></span>
   <a href="/chat" target="_blank" rel="noopener"><button>Employee chat ↗</button></a>
-  <button onclick="location.hash='#monitor'">Monitoring</button>
   <button class="prim" onclick="location.hash='#criar'">+ Create</button>
 </header>
-<div class="layout">
+<div class="layout" id="layout">
+  <nav aria-label="Main menu">
+    <a href="#agentes" data-menu="agentes" title="Agents"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 8V4M9 13h.01M15 13h.01"/></svg><span class="rotulo">Agents</span></a>
+    <a href="#testes" data-menu="testes" title="Tests"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg><span class="rotulo">Tests</span><span class="conta" id="conta-testes" title="Waiting to be tested"></span></a>
+    <a href="#monitor" data-menu="monitor" title="Monitoring"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg><span class="rotulo">Monitoring</span></a>
+    <a href="#admin" data-menu="admin" title="Administration"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/><circle cx="12" cy="12" r="6.4"/></svg><span class="rotulo">Administration</span></a>
+  </nav>
   <aside id="lista"></aside>
   <main id="principal"></main>
 </div>
@@ -116,6 +138,19 @@ function desenharLista() {
       </a>`).join("") : `<div class="muted" style="padding:4px 10px">None yet.</div>`);
   };
   document.getElementById("lista").innerHTML = sec("agente", "Agents") + sec("skill", "Skills");
+  document.getElementById("conta-testes").textContent = porTestar().length || "";
+}
+
+// Has a test copy with a version that is not approved yet.
+const porTestar = () => st.estado.componentes.filter(c => !["producao", "retirado"].includes(c.estado));
+
+function desenharMenu(h) {
+  const menu = !h || h === "criar" ? "agentes" : h.startsWith("processo/") ? "monitor" : ["testes", "monitor", "admin"].includes(h) ? h : "agentes";
+  document.querySelectorAll("nav a").forEach(a => {
+    a.classList.toggle("ativo", a.dataset.menu === menu);
+    if (a.dataset.menu === menu) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  });
+  document.getElementById("layout").classList.toggle("sem-lista", menu !== "agentes");
 }
 
 // --- generic chat (creator and sandbox) ---------------------------------------
@@ -172,6 +207,74 @@ function vistaCriar() {
   ligarChat("criador", "/api/criador", async r => {
     if (r.ferramentas.some(f => f.nome.startsWith("guardar_") && f.status === "ok")) await carregar();
   });
+}
+
+function vistaAgentes() {
+  document.getElementById("principal").innerHTML = `<div class="vazio">
+    <p>Pick an agent or a skill from the list to test it, see what it relates to or approve it.</p>
+    <button class="prim" onclick="location.hash='#criar'">+ Create</button></div>`;
+}
+
+function vistaTestes() {
+  const comps = porTestar();
+  document.getElementById("principal").innerHTML = `
+    <h2 style="margin-top:0">Tests</h2>
+    <p class="muted">Agents and skills in the test phase. Open one to chat with it, run its test questions and mark the answers.</p>
+    <div class="card">${comps.length ? `<table><thead><tr><th>Name</th><th>Status</th><th>Area</th><th>Test questions</th><th></th></tr></thead><tbody>
+      ${comps.map(c => {
+        const certas = c.testes.filter(t => t.ok === true).length, erradas = c.testes.filter(t => t.ok === false).length;
+        const porCorrer = c.testes.filter(t => t.resposta == null).length;
+        return `<tr><td><b>${esc(c.nome)}</b> <span class="muted">${c.tipo === "skill" ? "skill" : "agent"}</span><div class="muted">${esc(c.descricao)}</div></td>
+          <td>${badge(c.estado)}</td><td>${esc(c.area)}</td>
+          <td style="white-space:nowrap">${certas} of ${c.testes.length} right${erradas ? `<div class="erro">${erradas} wrong</div>` : ""}${porCorrer ? `<div class="muted">${porCorrer} not run yet</div>` : ""}</td>
+          <td><a href="#${c.tipo}/${esc(c.nome)}"><button>Open test</button></a></td></tr>`;
+      }).join("")}</tbody></table>` : `<p class="muted" style="margin:0">Nothing is waiting to be tested.</p>`}</div>`;
+}
+
+const ligacao = (url, texto) => url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(texto)}</a>` : "–";
+
+async function vistaAdmin(dados) {
+  const p = document.getElementById("principal");
+  const titulo = `<h2 style="margin-top:0">Administration</h2>`;
+  if (!dados) {
+    p.innerHTML = `${titulo}<p class="muted">Reading the approvers Sheet…</p>`;
+    try { dados = await api("/api/admin"); }
+    catch (e) { if (location.hash === "#admin") p.innerHTML = `${titulo}<p class="erro">${esc(e.message)}</p>`; return; }
+  }
+  if (location.hash !== "#admin") return;  // moved to another screen meanwhile
+  const a = dados.aprovadores;
+  p.innerHTML = `${titulo}
+    <div class="banner teste">The portal has no login yet, so anyone who can open it can change this page. Each change is recorded with the name typed.</div>
+    <div class="card"><h3 style="margin-top:0">Approvers Sheet</h3>
+      <p>${a.url ? `In use: ${ligacao(a.url, "open the Sheet ↗")} <span class="muted">(${a.origem === "portal" ? "set on this page" : "set in the .env file"})</span>` : "No Sheet is set."}</p>
+      ${a.erro ? `<p class="erro">Could not read it: ${esc(a.erro)}</p>` : ""}
+      ${a.areas.length ? `<table><thead><tr><th>Area</th><th>Approver</th><th>Deputy</th><th>Email</th></tr></thead><tbody>
+        ${a.areas.map(x => `<tr><td><b>${esc(x.area)}</b><div class="muted">${esc(x.descricao)}</div></td><td>${esc(x.aprovador) || '<span class="erro">missing</span>'}</td><td>${esc(x.suplente)}</td><td>${esc(x.email)}</td></tr>`).join("")}</tbody></table>
+        <p class="muted">To add an area or change who approves it, edit the Sheet.</p>` : ""}
+    </div>
+    <div class="card"><h3 style="margin-top:0">Use another Sheet</h3>
+      <p class="muted">It needs a tab called <b>Areas</b> with the columns area, descricao, aprovador, email, suplente and ativo. It is checked before being saved, and applies to all agents.</p>
+      <form id="form-sheet" style="display:grid;gap:10px;max-width:640px">
+        <label>Google Sheet link<input id="sheet" required placeholder="https://docs.google.com/spreadsheets/d/…"></label>
+        <label>Your name<input id="por" required value="${esc(st.nome)}"></label>
+        <div><button class="prim" id="guardar-sheet">Check and save</button></div>
+        <div id="res-sheet" role="status"></div></form></div>
+    ${dados.historico.length ? `<div class="card"><h3 style="margin-top:0">Changes</h3><table><thead><tr><th>When</th><th>Who</th><th>Before</th><th>After</th></tr></thead><tbody>
+      ${dados.historico.map(h => `<tr><td>${esc(fmtHora(h.em))}</td><td>${esc(h.por)}</td><td>${ligacao(h.de, "Sheet ↗")}</td><td>${ligacao(h.para, "Sheet ↗")}</td></tr>`).join("")}</tbody></table></div>` : ""}`;
+  document.getElementById("form-sheet").onsubmit = async e => {
+    e.preventDefault();
+    const btn = document.getElementById("guardar-sheet"), res = document.getElementById("res-sheet");
+    st.nome = document.getElementById("por").value.trim();
+    localStorage.setItem("fleet_nome", st.nome);
+    btn.disabled = true; res.className = "muted"; res.textContent = "Checking the Sheet…";
+    try {
+      const novo = await api("/api/admin/aprovadores", { sheet: document.getElementById("sheet").value, por: st.nome });
+      await vistaAdmin(novo);
+      const ok = document.getElementById("res-sheet");
+      if (ok) ok.textContent = "Saved. The new Sheet is in use.";
+      carregar().catch(() => {});
+    } catch (err) { res.className = "erro"; res.textContent = err.message; btn.disabled = false; }
+  };
 }
 
 async function vistaComponente(tipo, nome) {
@@ -715,7 +818,11 @@ async function rota() {
   if (!st.estado) await carregar();
   desenharLista();
   const h = location.hash.slice(1);
+  desenharMenu(h);
   if (!h || h === "criar") return vistaCriar();
+  if (h === "agentes") return vistaAgentes();
+  if (h === "testes") return vistaTestes();
+  if (h === "admin") return vistaAdmin();
   if (h === "monitor") return vistaMonitor();
   if (h.startsWith("processo/")) return vistaProcesso(h.slice(9));
   const [tipo, nome] = h.split("/");
@@ -725,7 +832,7 @@ async function rota() {
 }
 window.addEventListener("hashchange", rota);
 rota();
-setInterval(() => carregar().catch(() => {}), 15000);
+setInterval(() => carregar().then(() => { if (location.hash === "#testes") vistaTestes(); }).catch(() => {}), 15000);
 </script>
 </body>
 </html>
