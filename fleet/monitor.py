@@ -160,6 +160,10 @@ def percurso(eventos: list[dict[str, str]], process_id: str) -> dict[str, Any]:
                     passos.append({**base, "de": agente, "para": agente, "tipo": "ferramenta", "estado": estado, "titulo": "Searches the registry for agents", "texto": det})
                 continue
             passos.append({**base, "de": agente, "para": agente, "tipo": "ferramenta", "estado": estado, "titulo": nome, "texto": det})
+        elif ev in ("caminho_guardado", "caminho_esquecido"):
+            alvo, _, texto = det.partition(": ")
+            titulo = f"Remembers {alvo} for next time" if ev == "caminho_guardado" else f"Forgets {alvo}: will search again"
+            passos.append({**base, "de": agente, "para": agente, "tipo": "ferramenta", "estado": "ok", "titulo": titulo, "texto": texto})
         elif ev.startswith("erro"):
             passos.append({**base, "de": agente, "para": agente, "tipo": "erro", "titulo": ev, "texto": det})
     # Entrada à esquerda, saída à direita.

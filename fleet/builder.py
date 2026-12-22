@@ -15,7 +15,7 @@ from google.adk.models import BaseLlm
 from google.adk.tools import ToolContext
 from google.adk.tools.skill_toolset import SkillToolset
 
-from . import catalogo, registry_client
+from . import caminhos, catalogo, registry_client
 from .a2a_tools import make_a2a_tools
 from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
@@ -32,6 +32,8 @@ You can ask other agents in the organisation for help:
 - use call_agent to send them the request, with all the context they need.
 From other areas you can only find each area's main agent: that is who you ask.
 If no agent fits, say so clearly instead of making up an answer.
+The platform remembers by itself the agents that helped you, and asks your owner about them
+in the portal: never ask the person you are talking to whether to keep or save a link.
 """
 
 
@@ -311,11 +313,6 @@ class FleetAgent:
             instruction += "\n" + PRINCIPAL_INSTRUCTION
         if any(c.get("tipo") == "email_ler" for c in cfg.ferramentas):
             instruction += "\n" + EMAIL_INSTRUCTION
-        if cfg.depende_de:
-            instruction += (
-                "\nAgents you depend on (call them directly by name with call_agent; "
-                "use find_agents only for new cases): " + ", ".join(cfg.depende_de) + ".\n"
-            )
         if cfg.gatilhos:
             instruction += "\n" + ENTRADA_INSTRUCTION
         if self.stage != catalogo.STAGE_PRODUCAO:
@@ -329,6 +326,7 @@ class FleetAgent:
             generate_content_config=config_raciocinio(model, cfg.papel == "principal", cfg.raciocinio),
             before_agent_callback=self._before_agent,
             after_agent_callback=self._after_agent,
+            before_model_callback=self._before_model if self.calls_agents else None,
             after_model_callback=self._after_model,
             after_tool_callback=self._after_tool,
         )
@@ -343,6 +341,12 @@ class FleetAgent:
         caller = caller_from_a2a_metadata(callback_context.run_config)
         canal = f"agent {caller}" if caller else canal_de(getattr(callback_context, "user_id", ""))
         self.events.log("pedido_recebido", f"via {canal}: {text}", tool_context=callback_context)
+        return None
+
+    def _before_model(self, callback_context, llm_request):
+        """Junta às instruções os caminhos já descobertos (mudam sem reconstruir o agente)."""
+        if texto := caminhos.instrucao(self.config.name, self.stage):
+            llm_request.append_instructions([texto])
         return None
 
     def _after_model(self, callback_context, llm_response):

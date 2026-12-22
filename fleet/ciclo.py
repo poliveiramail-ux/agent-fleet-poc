@@ -252,6 +252,33 @@ class Componente:
                                    "detalhe": f"{de} can call {self.nome}", "versao": self.versao()})
         self._gravar(ciclo)
 
+    def decidir_caminho(self, para: str, decisao: str, por: str) -> None:
+        """O dono deste agente (ou o aprovador da área) diz o que fazer a um caminho descoberto.
+
+        decisao: "preferencial", "nao" (pesquisar sempre) ou "" (volta ao automático).
+        """
+        if decisao not in ("preferencial", "nao", ""):
+            raise ValueError(f"Unknown decision: {decisao}")
+        if not por.strip():
+            raise PermissionError("Enter your name.")
+        autorizados, aviso = self.aprovadores_autorizados()
+        nomes = list(dict.fromkeys(n for n in [self.dono, *autorizados] if n))
+        if nomes and not self.e_autorizado(por, nomes):
+            raise PermissionError(f"Only {' or '.join(nomes)} can decide the links of {self.nome}.")
+        if not nomes and aviso:
+            raise PermissionError(aviso)
+        ciclo = self.ler_ciclo()
+        caminhos = dict(ciclo.get("caminhos") or {})
+        if decisao:
+            caminhos[para] = {"decisao": decisao, "por": por, "em": agora()}
+        else:
+            caminhos.pop(para, None)
+        ciclo["caminhos"] = caminhos
+        texto = {"preferencial": "preferred link", "nao": "always search instead of", "": "automatic link"}[decisao]
+        ciclo["historico"].append({"em": agora(), "evento": "caminho_decidido", "por": por,
+                                   "detalhe": f"{texto}: {para}", "versao": self.versao()})
+        self._gravar(ciclo)
+
     # --- pendências (rascunho) ---------------------------------------------
     def pendencias(self) -> list[dict[str, str]]:
         """O que falta resolver fora do agente (ex.: a área na lista de aprovadores)."""

@@ -13,3 +13,4 @@ client_secret*.json
 service-account*.json
 conversas
 definicoes.json
+caminhos

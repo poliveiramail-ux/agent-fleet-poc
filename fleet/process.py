@@ -58,6 +58,16 @@ def caller_from_a2a_metadata(run_config: Any) -> str | None:
     return str(value) if value else None
 
 
+def cadeia_de_chamadas(run_config: Any) -> list[str]:
+    """Agentes por onde este pedido já passou até chegar aqui (metadado "cadeia" ou, sem ele, "caller")."""
+    custom = getattr(run_config, "custom_metadata", None) or {}
+    valor = (custom.get("a2a_metadata") or {}).get("cadeia")
+    if valor:
+        return [n for n in str(valor).split(",") if n]
+    quem = caller_from_a2a_metadata(run_config)
+    return [quem] if quem else []
+
+
 def current_process_id(tool_context: Any) -> str | None:
     """Process id da sessão atual, a partir de um ToolContext ou CallbackContext."""
     if tool_context is None:

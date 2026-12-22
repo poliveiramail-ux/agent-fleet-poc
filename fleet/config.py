@@ -65,8 +65,8 @@ class AgentConfig(BaseModel):
     # "especialista" (omissão) ou "principal": o ponto de entrada da área (fleet/areas.py).
     # Fora da área só se encontram principais.
     papel: str = "especialista"
-    # Agentes a que este pede ajuda, registados na criação (ex.: os donos dos recursos
-    # de que precisa). Chamam-se pelo nome; find_agents fica para casos novos.
+    # Sem efeito: ligações escritas na criação, de versões anteriores. Um agente descobre
+    # quem o ajuda por pesquisa, em pedidos concretos (fleet/caminhos.py).
     depende_de: list[str] = Field(default_factory=list)
     testes: list[CasoTeste] = Field(default_factory=list)
     # O que faz o agente trabalhar sozinho em produção, ex.: [{tipo: email_novo}].

@@ -20,7 +20,7 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from pydantic import BaseModel
 
-from . import aprovadores, cache_ficheiros, catalogo, ciclo, definicoes, monitor, permissoes
+from . import aprovadores, cache_ficheiros, caminhos, catalogo, ciclo, definicoes, monitor, permissoes
 from .catalogo import STAGE_PRODUCAO, STAGE_TESTE
 from .criador import criar_criador
 from .fontes import carregar_fontes
@@ -63,6 +63,12 @@ class Decisao(BaseModel):
 
 class SheetAprovadores(BaseModel):
     sheet: str
+    por: str = ""
+
+
+class DecisaoCaminho(BaseModel):
+    para: str
+    decisao: str = ""
     por: str = ""
 
 
@@ -185,6 +191,7 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
             "relacoes": mapa(comp),
             "fluxo": fluxo(comp),
             "workflow": workflow(comp),
+            "caminhos": caminhos.para_portal(nome) if tipo == ciclo.AGENTE else [],
         }
 
     @app.get("/api/relacoes/{tipo}/{nome}")
@@ -248,6 +255,20 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
         except PermissionError as e:
             raise HTTPException(409, str(e)) from e
         return {"status": "ok", "aprovadas": comp.ligacoes_aprovadas()}
+
+    @app.post("/api/caminhos/{nome}")
+    def decidir_caminho(nome: str, d: DecisaoCaminho) -> dict[str, Any]:
+        """O dono de um agente diz se um caminho que ele descobriu fica como preferencial."""
+        comp = componente(ciclo.AGENTE, nome)
+        if d.para not in {c["para"] for c in caminhos.para_portal(nome)}:
+            raise HTTPException(404, f"{nome} has not discovered {d.para}.")
+        try:
+            comp.decidir_caminho(d.para, d.decisao, d.por)
+        except PermissionError as e:
+            raise HTTPException(409, str(e)) from e
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        return {"status": "ok", "caminhos": caminhos.para_portal(nome)}
 
     @app.post("/api/retirar/{tipo}/{nome}")
     async def retirar(tipo: str, nome: str, d: Decisao) -> dict[str, Any]:
