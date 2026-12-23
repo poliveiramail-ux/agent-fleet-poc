@@ -110,9 +110,10 @@ def home(tmp_path, monkeypatch):
     ws = FakeWorksheet()
     monkeypatch.setattr(catalogo, "_worksheet", lambda sheet_id, separador: ws)
     relacoes.limpar()
-    from fleet import aprovadores
+    from fleet import aprovadores, permissoes
 
     aprovadores.limpar_cache()
+    permissoes.limpar_cache()
     monkeypatch.setattr(aprovadores, "_ler", lambda: [
         {"area": "Faltas e justificações", "aprovador": "Pedro", "suplente": "", "ativo": "sim"},
         {"area": "Férias e ausências", "aprovador": "Pedro", "suplente": "Marta", "ativo": "sim"},
@@ -630,9 +631,9 @@ def test_area_que_nao_existe_fica_em_rascunho_ate_os_administradores_a_criarem(h
     r = asyncio.run(t["guardar_agente"](**novo))
     assert r["status"] == "ok" and "DRAFT" in r["aviso"], r
     comp = ciclo.Componente(ciclo.AGENTE, "compras_material")
-    assert comp.estado() == ciclo.RASCUNHO and comp.em_teste  # corre na sandbox
+    assert comp.estado() == ciclo.RASCUNHO and not comp.em_teste  # não corre, nem para testar
     assert r["agente_principal_da_area"] is None and areas.principal_da_area("Compras") is None
-    assert any("draft" in m for m in comp.motivos_para_nao_aprovar("Pedro"))
+    assert any("Requirement missing" in m for m in comp.motivos_para_nao_aprovar("Pedro"))
     [linha] = pendentes.listar_locais()
     assert linha["tipo"] == "area_em_falta" and linha["area"] == "Compras" and linha["agente"] == "compras_material"
 
@@ -816,8 +817,12 @@ def test_ferramenta_em_falta_ou_sem_autorizacao_deixa_em_rascunho(home, monkeypa
     assert {p["tipo"] for p in comp.pendencias()} == {"ferramenta_em_falta", "permissao_em_falta"}
     assert comp.definicao()["ferramentas_pedidas"] == [{"tipo": "assinar_pdf", "descricao": "Assina digitalmente um PDF"}]
     assert {l["tipo"] for l in pendentes.listar_locais()} == {"ferramenta_em_falta", "permissao_em_falta"}
-    # A área tem principal (a área existe); só a parte das ferramentas está por resolver.
-    assert r["agente_principal_da_area"] == "principal_faltas_e_justificacoes"
+    # O principal só aparece quando houver um especialista a entrar em teste.
+    assert r["agente_principal_da_area"] is None and areas.principal_da_area("Faltas e justificações") is None
+    pend = {x["tipo"]: x for x in pendentes.requisitos_em_falta()}
+    assert pend["ferramenta_em_falta"]["responsavel"] == "Technical team"
+    assert pend["permissao_em_falta"]["responsavel"] == "Approver of Faltas e justificações (Pedro)"
+    assert all(x["desde"] and x["ligacao"] == "#agente/justificacao_faltas" for x in pend.values())
 
     # O aprovador confirma a ferramenta: a pendência de autorização resolve-se sozinha.
     linhas.append({"area": "Faltas e justificações", "ferramenta": "sheet_acrescentar", "fonte": "", "confirmado_por": "Pedro"})
@@ -828,6 +833,77 @@ def test_ferramenta_em_falta_ou_sem_autorizacao_deixa_em_rascunho(home, monkeypa
     r = asyncio.run(t["guardar_agente"](**dict(AGENTE_FALTAS, ferramentas=[{"tipo": "sheet_acrescentar", "fonte": "ferias"}],
                                                 alterar_existente=True)))
     assert r["status"] == "ok" and r["aviso"] == "" and comp.estado() == ciclo.TESTE, r
+    assert pendentes.requisitos_em_falta() == []
+
+
+def _copias():
+    from fleet.plataforma import copias_desejadas
+
+    return set(copias_desejadas({}))
+
+
+def test_uma_alteracao_com_requisitos_em_falta_nao_entra_em_teste_e_a_producao_continua(home, monkeypatch):
+    import asyncio
+
+    from fleet import areas, cartoes
+    from fleet.criador import construir_ferramentas
+
+    t = {f.__name__: f for f in construir_ferramentas(None)}
+    base = dict(AGENTE_FALTAS, ferramentas=[{"tipo": "data_hoje"}])
+    assert asyncio.run(t["guardar_agente"](**base))["status"] == "ok"
+    comp = ciclo.Componente(ciclo.AGENTE, "justificacao_faltas")
+    comp._publicar("Pedro")
+    assinar = {"tipo": "assinar_pdf", "descricao": "Assina um PDF"}
+    assert asyncio.run(t["guardar_agente"](**dict(base, ferramentas=[assinar], alterar_existente=True)))["status"] == "ok"
+    assert comp.estado() == ciclo.PRODUCAO_ALTERADO and not comp.em_teste
+    # Só a versão aprovada corre, e a nova não pode ser aprovada.
+    assert ("justificacao_faltas", "producao") in _copias() and ("justificacao_faltas", "teste") not in _copias()
+    assert any("assinar_pdf" in m for m in comp.motivos_para_nao_aprovar("Pedro"))
+
+    # A equipa técnica põe a ferramenta no catálogo: o agente passa a usá-la e entra em teste sozinho.
+    monkeypatch.setitem(catalogo.CATALOGO, "assinar_pdf", catalogo.CATALOGO["data_hoje"])
+    assert "justificacao_faltas: the tools it was waiting for are in the catalogue" in areas.manter()
+    assert comp.definicao()["ferramentas"] == [{"tipo": "assinar_pdf"}] and "ferramentas_pedidas" not in comp.definicao()
+    assert comp.pendencias() == [] and comp.em_teste and ("justificacao_faltas", "teste") in _copias()
+    assert [c["fase"] for c in cartoes.gerados()] == ["producao"]
+
+
+async def test_um_rascunho_nao_corre_nem_fica_no_registo(home):
+    from fleet import cartoes, registry_client
+    from fleet.criador import construir_ferramentas
+    from fleet.plataforma import Plataforma
+
+    plat = Plataforma(host="127.0.0.1", registry_port=free_port(), portal_port=free_port(), base_port=free_port(),
+                      model_factory=lambda nome, stage: AgenteFalso(), criador_model=CriadorFalso())
+    t = {f.__name__: f for f in construir_ferramentas(None)}
+    pedido = dict(AGENTE_FALTAS, ferramentas=[{"tipo": "assinar_pdf", "descricao": "Assina um PDF"}])
+    assert (await t["guardar_agente"](**pedido))["status"] == "ok"
+    await plat.iniciar(gatilhos=False)
+    try:
+        assert plat.instancias == {}
+        # Uma cópia de teste que ficou no registo de um arranque anterior sai de lá.
+        cartao = {"name": "justificacao_faltas", "description": "Faltas", "skills": []}
+        assert await registry_client.register(cartao, stage="teste")
+        plat._registo_limpo = False
+        await plat.sincronizar()
+        assert await registry_client.listar("teste") == []
+        # O assistente continua a saber que existe, pelo cartão que vai publicar.
+        [c] = await cartoes.do_registo()
+        assert (c["nome"], c["fase"], c["origem"]) == ("justificacao_faltas", "rascunho", "definition")
+        async with httpx.AsyncClient(base_url=plat.portal_url, timeout=30) as portal:
+            r = await portal.post("/api/sandbox/agente/justificacao_faltas", json={"texto": "olá"})
+            assert r.status_code == 409 and "assinar_pdf" in r.json()["detail"]
+            [p] = (await portal.get("/api/pendentes")).json()["pendentes"]
+            assert "assinar_pdf" in p["detalhe"] and p["responsavel"] == "Technical team"
+            catalogo.CATALOGO["assinar_pdf"] = catalogo.CATALOGO["data_hoje"]
+            try:
+                r = await portal.post("/api/pendentes/verificar", json={})
+                assert r.json()["pendentes"] == [] and ("justificacao_faltas", "teste") in plat.instancias
+                assert ("principal_faltas_e_justificacoes", "teste") in plat.instancias
+            finally:
+                del catalogo.CATALOGO["assinar_pdf"]
+    finally:
+        await plat.parar()
 
 
 async def test_ferramentas_pelo_servidor_mcp(home, monkeypatch):

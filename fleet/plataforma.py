@@ -5,7 +5,7 @@
 Para cada agente em agents/ corre, conforme o ciclo de vida (fleet/ciclo.py):
   - a cópia de produção (a versão aprovada, em publicado/), se estiver em produção;
   - a cópia de teste (a versão atual), se estiver em teste, tiver alterações por
-    aprovar, ou se alguma skill dele estiver em teste.
+    aprovar, ou se alguma skill dele estiver em teste. Com requisitos em falta, não corre.
 As portas são escolhidas sozinhas. Quando o criador guarda um agente ou alguém
 aprova ou retira um, a plataforma volta a sincronizar e arranca ou pára cópias.
 
@@ -66,8 +66,26 @@ def copias_da_area(area: str, stage: str, copias: dict[tuple[str, str], dict[str
     return out
 
 
+def copia_atual(comp: ciclo.Componente) -> dict[str, Any]:
+    """A versão atual de um agente, com as skills dele que não estão à espera de requisitos."""
+    ligadas = [s for s in comp.skills_ligadas()
+               if not (ciclo.Componente(ciclo.SKILL, s).existe and ciclo.Componente(ciclo.SKILL, s).pendencias())]
+    extra = [s for s in ligadas if s not in comp.skills]
+    versoes = [comp.versao()] + [
+        ciclo.Componente(ciclo.SKILL, s).versao() for s in ligadas if ciclo.Componente(ciclo.SKILL, s).existe
+    ]
+    return {
+        "dir": comp.dir,
+        "skills_path": [comp.dir / "skills", skills_dir()],
+        "extra": extra,
+        "assinatura": "|".join([*versoes, *extra]),
+    }
+
+
 def copias_desejadas(erros: dict[tuple[str, str], str]) -> dict[tuple[str, str], dict[str, Any]]:
     """Que cópias (agente, fase) devem estar a correr, segundo o ciclo de vida."""
+    from . import areas
+
     out: dict[tuple[str, str], dict[str, Any]] = {}
     for comp in ciclo.listar(ciclo.AGENTE):
         try:
@@ -84,25 +102,21 @@ def copias_desejadas(erros: dict[tuple[str, str], str]) -> dict[tuple[str, str],
                     "extra": extra,
                     "assinatura": "|".join(str(v) for v in [*versoes, *extra]),
                 }
-            ligadas = comp.skills_ligadas()
-            skills_em_teste = [
-                s for s in ligadas
-                if ciclo.Componente(ciclo.SKILL, s).existe and ciclo.Componente(ciclo.SKILL, s).em_teste
-            ]
-            if comp.em_teste or skills_em_teste:
-                extra = [s for s in ligadas if s not in comp.skills]
-                versoes = [comp.versao()] + [
-                    ciclo.Componente(ciclo.SKILL, s).versao()
-                    for s in ligadas if ciclo.Componente(ciclo.SKILL, s).existe
-                ]
-                out[(comp.nome, STAGE_TESTE)] = {
-                    "dir": comp.dir,
-                    "skills_path": [comp.dir / "skills", skills_dir()],
-                    "extra": extra,
-                    "assinatura": "|".join([*versoes, *extra]),
-                }
+            copia = copia_atual(comp)
+            if comp.em_teste:
+                out[(comp.nome, STAGE_TESTE)] = copia
+            elif estado == ciclo.PRODUCAO and any(
+                ciclo.Componente(ciclo.SKILL, s).em_teste for s in comp.skills_ligadas()
+                if ciclo.Componente(ciclo.SKILL, s).existe
+            ):
+                out[(comp.nome, STAGE_TESTE)] = copia
         except Exception as e:  # noqa: BLE001
             erros[(comp.nome, STAGE_TESTE)] = f"Invalid definition: {e}"
+    # Um principal só entra em teste com algum especialista da área: sem nenhum, não tem a quem encaminhar.
+    for nome, stage in list(out):
+        comp = ciclo.Componente(ciclo.AGENTE, nome)
+        if stage == STAGE_TESTE and areas.e_principal(comp) and not copias_da_area(comp.area, stage, out):
+            del out[(nome, stage)]
     _juntar_especialistas(out)
     return out
 
@@ -170,6 +184,7 @@ class Plataforma:
         self.instancias: dict[tuple[str, str], Instancia] = {}
         self.erros: dict[tuple[str, str], str] = {}
         self._lock = asyncio.Lock()
+        self._registo_limpo = False
         self._servers: list[tuple[_Server, asyncio.Task]] = []
         self._gatilhos: asyncio.Task | None = None
 
@@ -244,9 +259,24 @@ class Plataforma:
             for key in list(self.instancias):
                 if key not in desejado or desejado[key]["assinatura"] != self.instancias[key].assinatura:
                     await self._parar_instancia(key)
+            if STAGE_TESTE in self.fases and not self._registo_limpo:
+                self._registo_limpo = await self._limpar_registo(desejado)
             for key, spec in desejado.items():
                 if key not in self.instancias:
                     await self._iniciar_instancia(key, spec)
+
+    async def _limpar_registo(self, desejado: dict[tuple[str, str], dict[str, Any]]) -> bool:
+        """Tira do registo as cópias de teste que lá ficaram de um arranque anterior e já não correm."""
+        try:
+            registados = {e["card"]["name"] for e in await registry_client.listar(STAGE_TESTE)}
+        except Exception as e:  # noqa: BLE001
+            logger.warning("Old test copies not checked (registry unavailable): %s", e)
+            return False
+        for c in ciclo.listar(ciclo.AGENTE):
+            if c.nome in registados and (c.nome, STAGE_TESTE) not in desejado:
+                logger.info("Agent %s no longer has a test copy: taken off the registry", c.nome)
+                await registry_client.unregister(c.nome, self.registry_url, STAGE_TESTE)
+        return True
 
     async def _iniciar_instancia(self, key: tuple[str, str], spec: dict[str, Any]) -> None:
         nome, stage = key

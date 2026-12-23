@@ -11,9 +11,13 @@ Estados:
   producao_com_alteracoes    a versão aprovada continua em produção, e a versão
                              alterada corre ao lado, em teste, até ser aprovada.
   retirado                   tirado de produção; não corre.
-  rascunho                   gravado mas com pendências (ex.: a área não existe na
-                             lista de aprovadores). Corre como cópia de teste
-                             (sandbox), mas não pode ser aprovado.
+  rascunho                   gravado mas com requisitos em falta (ex.: a área não existe
+                             na lista de aprovadores, falta uma ferramenta).
+
+Nada entra em teste com requisitos em falta (pendencias no ciclo.json), seja qual for a
+forma como foi criado: um rascunho não corre, e a versão alterada de um agente em
+produção também não, até os ter todos. A versão aprovada continua a servir. O que falta
+vê-se no menu Pending do portal (fleet/pendentes.py).
 
 Agentes principais (fleet/areas.py): o principal de uma área é aprovado junto com
 o primeiro especialista dela (aprovar o especialista aprova os dois) e nunca vai
@@ -286,8 +290,10 @@ class Componente:
 
     def acrescentar_pendencia(self, pendencia: dict[str, str]) -> None:
         ciclo = self.ler_ciclo()
-        atuais = [p for p in ciclo.get("pendencias") or [] if p.get("tipo") != pendencia.get("tipo")]
-        ciclo["pendencias"] = [*atuais, pendencia]
+        anteriores = ciclo.get("pendencias") or []
+        atuais = [p for p in anteriores if p.get("tipo") != pendencia.get("tipo")]
+        desde = next((p.get("em") for p in anteriores if p.get("tipo") == pendencia.get("tipo")), None)
+        ciclo["pendencias"] = [*atuais, {**pendencia, "em": desde or agora()}]
         ciclo["historico"].append({"em": agora(), "evento": "rascunho", "por": "plataforma",
                                    "detalhe": pendencia.get("detalhe", ""), "versao": self.versao()})
         self._gravar(ciclo)
@@ -316,8 +322,8 @@ class Componente:
 
     @property
     def em_teste(self) -> bool:
-        """Corre como cópia de teste (sandbox). Um rascunho também."""
-        return self.estado() in (TESTE, PRODUCAO_ALTERADO, RASCUNHO)
+        """Corre como cópia de teste (sandbox). Com requisitos em falta, não."""
+        return self.estado() in (TESTE, PRODUCAO_ALTERADO) and not self.pendencias()
 
     # --- testes ------------------------------------------------------------
     def resultados(self) -> list[dict[str, Any]]:
@@ -369,8 +375,7 @@ class Componente:
         estado = self.estado()
         if estado == PRODUCAO:
             return ["Already in production, with no changes to approve."]
-        if estado == RASCUNHO:
-            motivos += [f"It is a draft: {p.get('detalhe') or p.get('tipo')}" for p in self.pendencias()]
+        motivos += [f"Requirement missing: {p.get('detalhe') or p.get('tipo')}" for p in self.pendencias()]
         if self.tipo == AGENTE and areas.e_principal(self) and not self.em_producao and not junto_com:
             if not [e for e in areas.especialistas(self.area) if e.em_producao]:
                 em_teste = [e.nome for e in areas.especialistas(self.area, incluir_teste=True)]

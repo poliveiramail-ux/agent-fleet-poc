@@ -84,6 +84,6 @@ def test_o_criador_conhece_os_menus_que_existem(portal):
     from fleet.criador import INSTRUCAO
 
     menus = re.findall(r'<span class="rotulo">(.+?)</span>', portal.get("/").text)
-    assert menus == ["Agents", "Processes", "Tests", "Monitoring", "Administration"]
+    assert menus == ["Agents", "Processes", "Tests", "Pending", "Monitoring", "Administration"]
     descricao = INSTRUCAO.split("THE PORTAL, exactly as it is")[1]
     assert all(m in descricao for m in menus)

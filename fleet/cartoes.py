@@ -59,16 +59,18 @@ def gerados() -> list[dict[str, Any]]:
 
     Os agentes principais ficam de fora: só encaminham, não fazem passos.
     """
-    from .plataforma import copias_desejadas  # as cópias que correm e se registam
+    from .plataforma import copia_atual, copias_desejadas  # as cópias que correm e se registam
 
     copias = copias_desejadas({})
     out = []
     for c in ciclo.listar(ciclo.AGENTE):
         stage = next((s for s in (ciclo.PRODUCAO, ciclo.TESTE) if (c.nome, s) in copias), None)
-        if stage is None or areas.e_principal(c):
+        rascunho = stage is None and c.estado() == ciclo.RASCUNHO  # não corre, mas já se sabe o que vai fazer
+        if (stage is None and not rascunho) or areas.e_principal(c):
             continue
         try:
-            out.append(_resumo(build_card_dict(*ler_copia(copias[(c.nome, stage)])), stage, "definition"))
+            copia = copia_atual(c) if rascunho else copias[(c.nome, stage)]
+            out.append(_resumo(build_card_dict(*ler_copia(copia)), stage or ciclo.RASCUNHO, "definition"))
         except Exception as e:  # noqa: BLE001
             logger.warning("Could not build the card of '%s': %s", c.nome, e)
     return out
@@ -79,6 +81,8 @@ async def do_registo() -> list[dict[str, Any]]:
     vagas = asyncio.Semaphore(PEDIDOS_EM_PARALELO)
 
     async def ler(gerado: dict[str, Any]) -> dict[str, Any]:
+        if gerado["fase"] == ciclo.RASCUNHO:
+            return gerado
         try:
             async with vagas:
                 card = await asyncio.wait_for(
