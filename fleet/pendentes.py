@@ -1,5 +1,9 @@
 """Pendentes: o que a plataforma não consegue resolver sozinha e precisa de uma pessoa.
 
+Os avisos ficam no próprio portal, no menu Pending (requisitos_em_falta), e não por email
+(Pedro, 2026-12-23). Essa lista é calculada do estado de cada agente, por isso um requisito
+sai dela assim que se resolve. O resto deste módulo guarda o registo do que foi pedido:
+
 Ficam no separador "Pendentes" da Sheet de aprovadores (ver fleet/definicoes.py), que os
 administradores da plataforma e os aprovadores veem. Se a Sheet não estiver
 configurada ou acessível, ficam em pendentes.csv na pasta da plataforma.
@@ -80,6 +84,42 @@ def registar(tipo: str, area: str = "", agente: str = "", detalhe: str = "", pro
             w.writeheader()
         w.writerow(linha)
     return {**linha, "onde": str(path.name)}
+
+
+RESPONSAVEL = {
+    AREA_EM_FALTA: ("Platform administrators", "Add the area, with an approver, to the approvers Sheet (Areas tab)."),
+    FERRAMENTA_EM_FALTA: ("Technical team", "Add the tool to the catalogue."),
+    PERMISSAO_EM_FALTA: ("", "Confirm the tool in the approvers Sheet (Ferramentas tab)."),
+}
+
+
+def aprovador_de(area: str) -> str:
+    """Quem responde pela área, com o nome quando a lista de aprovadores se consegue ler."""
+    from . import aprovadores
+
+    try:
+        nomes = aprovadores.autorizados(area)
+    except Exception:  # noqa: BLE001
+        nomes = []
+    return f"Approver of {area}" + (f" ({' or '.join(nomes)})" if nomes else "")
+
+
+def requisitos_em_falta() -> list[dict[str, str]]:
+    """O que falta a cada agente ou skill para poder entrar em teste, do mais antigo para o mais recente."""
+    from . import ciclo
+
+    out = []
+    for c in ciclo.listar():
+        if c.estado() == ciclo.RETIRADO:
+            continue
+        for p in c.pendencias():
+            quem, como = RESPONSAVEL.get(p.get("tipo", ""), ("", ""))
+            out.append({
+                "tipo": p.get("tipo", ""), "detalhe": p.get("detalhe") or p.get("tipo", ""), "area": c.area,
+                "responsavel": quem or aprovador_de(c.area), "como": como, "desde": p.get("em", ""),
+                "de": c.nome, "ligacao": f"#{c.tipo}/{c.nome}",
+            })
+    return sorted(out, key=lambda x: x["desde"])
 
 
 def listar_locais() -> list[dict[str, Any]]:

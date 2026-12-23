@@ -105,6 +105,11 @@ def permitida(area: str, tipo: str, fonte: str = "") -> bool | None:
     return False
 
 
+def explicar(area: str, falta: list[dict[str, str]]) -> str:
+    lista = ", ".join(f"{x['tipo']}" + (f" ({x['fonte']})" if x["fonte"] else "") for x in falta)
+    return f"The {area} area is not yet authorised to use: {lista}. The area approver has to confirm."
+
+
 def em_falta(area: str, ferramentas: list[dict[str, Any]]) -> list[dict[str, str]]:
     """As ferramentas que a área ainda não tem autorizadas."""
     out = []

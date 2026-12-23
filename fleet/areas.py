@@ -202,10 +202,31 @@ def atualizar_testes_principais() -> list[str]:
     return mudancas
 
 
+def _usar_ferramentas_pedidas(c: ciclo.Componente) -> bool:
+    """Se a equipa técnica já pôs no catálogo todas as ferramentas que o agente pediu, passa a usá-las."""
+    from . import catalogo, permissoes
+
+    texto = c.ficheiro.read_text(encoding="utf-8")
+    d = yaml.safe_load(texto) or {}
+    pedidas = [{k: v for k, v in f.items() if k != "descricao"} for f in d.get("ferramentas_pedidas") or []]
+    if not pedidas or any(catalogo.validar(f) for f in pedidas):
+        return False
+    d["ferramentas"] = [*(d.get("ferramentas") or []), *pedidas]
+    del d["ferramentas_pedidas"]
+    cabecalho = "".join(l + "\n" for l in texto.splitlines() if l.startswith("#"))
+    c.ficheiro.write_text(cabecalho + yaml.safe_dump(d, allow_unicode=True, sort_keys=False, width=100), encoding="utf-8")
+    cache_ficheiros.limpar()
+    if falta := permissoes.em_falta(c.area, pedidas):
+        c.acrescentar_pendencia({"tipo": "permissao_em_falta", "area": c.area, "detalhe": permissoes.explicar(c.area, falta)})
+    c.resolver_pendencia("ferramenta_em_falta", por="plataforma")
+    return True
+
+
 def manter() -> list[str]:
     """Chamado na sincronização do portal. Devolve o que mudou.
 
-    - Rascunhos cuja área já existe na Sheet, com aprovador, voltam a teste.
+    - Requisitos em falta que já estão resolvidos (área na Sheet, ferramenta no catálogo,
+      permissão da área) fecham-se sozinhos; sem nenhum em falta, o agente entra em teste.
     - Áreas com especialistas e sem principal (ex.: agentes de antes desta regra)
       ganham o principal, em teste.
     - As perguntas de teste de um principal ainda em teste acompanham as dos especialistas.
@@ -224,16 +245,19 @@ def manter() -> list[str]:
         pend = [p for p in c.pendencias() if p.get("tipo") == PENDENCIA_AREA]
         if pend and normalize(c.area).strip() in validas:
             c.resolver_pendencia(PENDENCIA_AREA, por="plataforma")
-            mudancas.append(f"{c.nome}: the area {c.area} now exists; back to testing")
+            mudancas.append(f"{c.nome}: the area {c.area} now exists")
     from . import permissoes
 
+    for c in agentes:
+        if any(p.get("tipo") == "ferramenta_em_falta" for p in c.pendencias()) and _usar_ferramentas_pedidas(c):
+            mudancas.append(f"{c.nome}: the tools it was waiting for are in the catalogue")
     for c in agentes:
         if any(p.get("tipo") == "permissao_em_falta" for p in c.pendencias()):
             if not permissoes.em_falta(c.area, c.ferramentas):
                 c.resolver_pendencia("permissao_em_falta", por="plataforma")
                 mudancas.append(f"{c.nome}: tools authorised by the area")
     for c in agentes:
-        if e_principal(c) or not c.area or c.estado() in (ciclo.RETIRADO, ciclo.RASCUNHO):
+        if e_principal(c) or not c.area or c.pendencias() or c.estado() == ciclo.RETIRADO:
             continue
         linha = validas.get(normalize(c.area).strip())
         if linha and principal_da_area(c.area) is None:

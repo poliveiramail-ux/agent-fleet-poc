@@ -144,7 +144,7 @@ async def ver_cartoes() -> dict[str, Any]:
     """Reads the presentation card (A2A card) of every existing agent: what it does, its capabilities and skills.
 
     Returns:
-        The cards, with the area, the phase (producao or teste) and the origin: "registry", or "definition"
+        The cards, with the area, the phase (producao, teste or rascunho: a draft) and the origin: "registry", or "definition"
         when the agent is not registered yet and this is the card it would publish.
     """
     return {"cartoes": await cartoes.do_registo()}

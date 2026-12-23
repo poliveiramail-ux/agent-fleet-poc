@@ -102,6 +102,7 @@
     <a href="#agentes" data-menu="agentes" title="Agents"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 8V4M9 13h.01M15 13h.01"/></svg><span class="rotulo">Agents</span></a>
     <a href="#processos" data-menu="processos" title="Processes"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="6" r="2.2"/><circle cx="19" cy="12" r="2.2"/><circle cx="5" cy="18" r="2.2"/><path d="M7.2 6H10c3 0 3 6 6.8 6M7.2 18H10c3 0 3-6 6.8-6"/></svg><span class="rotulo">Processes</span></a>
     <a href="#testes" data-menu="testes" title="Tests"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg><span class="rotulo">Tests</span><span class="conta" id="conta-testes" title="Waiting to be tested"></span></a>
+    <a href="#pendentes" data-menu="pendentes" title="Pending"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7"/><path d="M10 20.5h4"/></svg><span class="rotulo">Pending</span><span class="conta" id="conta-pendentes" title="Waiting for someone"></span></a>
     <a href="#monitor" data-menu="monitor" title="Monitoring"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg><span class="rotulo">Monitoring</span></a>
     <a href="#admin" data-menu="admin" title="Administration"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/><circle cx="12" cy="12" r="6.4"/></svg><span class="rotulo">Administration</span></a>
   </nav>
@@ -127,7 +128,7 @@ async function api(path, body, metodo = "GET") {
 }
 
 async function carregar() {
-  st.estado = await api("/api/estado");
+  [st.estado, st.pendentes] = await Promise.all([api("/api/estado"), api("/api/pendentes")]);
   desenharLista();
 }
 
@@ -143,13 +144,14 @@ function desenharLista() {
   };
   document.getElementById("lista").innerHTML = sec("agente", "Agents") + sec("skill", "Skills");
   document.getElementById("conta-testes").textContent = porTestar().length || "";
+  document.getElementById("conta-pendentes").textContent = st.pendentes.pendentes.length || "";
 }
 
-// Has a test copy with a version that is not approved yet.
-const porTestar = () => st.estado.componentes.filter(c => !["producao", "retirado"].includes(c.estado));
+// Has a version that is not approved yet and has everything it needs to be tested.
+const porTestar = () => st.estado.componentes.filter(c => !["producao", "retirado"].includes(c.estado) && !c.pendencias.length);
 
 function desenharMenu(h) {
-  const menu = !h || h === "criar" ? "agentes" : h.startsWith("processo/") ? "monitor" : h.startsWith("processos/") ? "processos" : ["processos", "testes", "monitor", "admin"].includes(h) ? h : "agentes";
+  const menu = !h || h === "criar" ? "agentes" : h.startsWith("processo/") ? "monitor" : h.startsWith("processos/") ? "processos" : ["processos", "testes", "pendentes", "monitor", "admin"].includes(h) ? h : "agentes";
   document.querySelectorAll("nav a").forEach(a => {
     a.classList.toggle("ativo", a.dataset.menu === menu);
     if (a.dataset.menu === menu) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
@@ -206,7 +208,7 @@ function vistaCriar() {
   if (!st.conversas.criador) st.conversas.criador = [{ quem: "ele", texto: "Hi! Tell me what you need to have done, for example: \"handle the absence justifications that arrive by email\" or \"work out the working days in a holiday request\". I'll look at what already exists and decide whether to create a new agent or teach an existing one." }];
   document.getElementById("principal").innerHTML = `
     <h2 style="margin-top:0">Create</h2>
-    <p class="muted">Describe what you need, in your own words. The assistant decides whether to create a new agent or teach an existing one, asks questions, shows a summary and, once you confirm, creates it <b>in the test phase</b>.</p>
+    <p class="muted">Describe what you need, in your own words. The assistant decides whether to create a new agent or teach an existing one, asks questions, shows a summary and, once you confirm, creates it <b>in the test phase</b>. If something is still missing, it stays a draft and shows up in Pending.</p>
     <div class="card">${chatHtml("criador", "Type here…")}</div>`;
   ligarChat("criador", "/api/criador", async r => {
     if (r.ferramentas.some(f => f.nome.startsWith("guardar_") && f.status === "ok")) await carregar();
@@ -233,6 +235,29 @@ function vistaTestes() {
           <td style="white-space:nowrap">${certas} of ${c.testes.length} right${erradas ? `<div class="erro">${erradas} wrong</div>` : ""}${porCorrer ? `<div class="muted">${porCorrer} not run yet</div>` : ""}</td>
           <td><a href="#${c.tipo}/${esc(c.nome)}"><button>Open test</button></a></td></tr>`;
       }).join("")}</tbody></table>` : `<p class="muted" style="margin:0">Nothing is waiting to be tested.</p>`}</div>`;
+}
+
+function vistaPendentes(aviso = "") {
+  const { pendentes: todos, sheet } = st.pendentes, quem = [...new Set(todos.map(x => x.responsavel))].sort();
+  if (!quem.includes(st.responsavel)) st.responsavel = "";
+  const lista = todos.filter(x => !st.responsavel || x.responsavel === st.responsavel);
+  document.getElementById("principal").innerHTML = `
+    <div style="display:flex;align-items:center;gap:12px"><h2 style="margin:0">Pending</h2><span style="flex:1"></span>
+      ${quem.length > 1 ? `<select id="filtro-resp" aria-label="Responsible"><option value="">Everyone</option>${quem.map(q => `<option ${q === st.responsavel ? "selected" : ""}>${esc(q)}</option>`).join("")}</select>` : ""}
+      <button id="verificar">Check now</button></div>
+    <p class="muted">What is missing before an agent or skill can be tested, and who has to handle it. Nothing runs, not even for testing, until it has everything it needs. Items leave this list on their own once they are resolved.</p>
+    ${aviso ? `<p class="erro">${esc(aviso)}</p>` : ""}
+    <div class="card rolar">${lista.length ? `<table><thead><tr><th>What is missing</th><th>For</th><th>Responsible</th><th>Since</th></tr></thead><tbody>
+      ${lista.map(x => `<tr><td><b>${esc(x.detalhe)}</b><div class="muted">${esc(x.como)}</div></td><td><a href="${esc(x.ligacao)}">${esc(x.de)}</a></td><td>${esc(x.responsavel)}</td><td class="muted" style="white-space:nowrap">${x.desde ? esc(fmtHora(x.desde)) : "–"}</td></tr>`).join("")}</tbody></table>
+      ${sheet ? `<p class="muted" style="margin-bottom:0">${ligacao(sheet, "Open the approvers Sheet ↗")}</p>` : ""}` : `<p class="muted" style="margin:0">Nothing is pending.</p>`}</div>`;
+  const filtro = document.getElementById("filtro-resp"), btn = document.getElementById("verificar");
+  if (filtro) filtro.onchange = () => { st.responsavel = filtro.value; vistaPendentes(); };
+  btn.onclick = async () => {
+    btn.disabled = true; btn.textContent = "Checking…";
+    let erro = "";
+    try { await api("/api/pendentes/verificar", {}); await carregar(); } catch (e) { erro = e.message; }
+    if (location.hash === "#pendentes") vistaPendentes(erro);
+  };
 }
 
 const ligacao = (url, texto) => url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(texto)}</a>` : "–";
@@ -301,14 +326,13 @@ async function vistaComponente(tipo, nome) {
   if (st.separador === "teste") {
     const erroTeste = c.instancias && c.instancias.erro_teste;
     el.innerHTML = `
-      ${c.estado === "producao" ? `<div class="banner teste">In production with no changes waiting to be tested. To change something, ask the creation assistant; the new version shows up here in testing.</div>` :
+      ${c.pendencias.length ? `<div class="banner teste"><b>Waiting for requirements.</b> ${c.estado === "rascunho" ? "It doesn't run yet, not even for testing" : "The approved version keeps working, but the new one can't be tested yet"}. See <a href="#pendentes">Pending</a>.<ul style="margin:6px 0 0;padding-left:20px">${c.pendencias.map(x => `<li>${esc(x.detalhe || x.tipo)}</li>`).join("")}</ul></div>` : c.estado === "producao" ? `<div class="banner teste">In production with no changes waiting to be tested. To change something, ask the creation assistant; the new version shows up here in testing.</div>` :
         `<div class="banner teste"><b>Test phase.</b> ${tipo === "skill" ? `It is tested with the test copy of agent <b>${esc(alvo || "?")}</b>. ` : ""}Production agents can't find it yet, and writing to Sheets or sending emails is <b>simulated</b> (shown in orange).</div>`}
       ${erroTeste ? `<p class="erro">${esc(erroTeste)}</p>` : ""}
-      ${(c.pendencias || []).map(x => `<div class="banner teste"><b>Draft.</b> ${esc(x.detalhe || x.tipo)} You can try it here, but it can't be approved; the administrators have been notified.</div>`).join("")}
       ${c.papel === "principal" ? `<div class="banner teste"><b>Area main agent.</b> It is the entry point of the ${esc(c.area)} area: it routes each request to the right specialist or to another area. It is approved together with the area's first specialist.</div>` : ""}
       <div class="grid2">
         <div class="card"><h3 style="margin-top:0">Chat with ${esc(alvo || nome)} (test)</h3>
-          ${testeAtivo ? chatHtml("sb-" + chave, "Ask a question the way an employee would…") : `<p class="muted">No test copy is running.</p>`}</div>
+          ${testeAtivo ? chatHtml("sb-" + chave, "Ask a question the way an employee would…") : `<p class="muted">No test copy is running.${c.papel === "principal" && c.estado !== "producao" ? " A main agent starts when its area has a specialist ready to be tested." : ""}</p>`}</div>
         <div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">Test questions</h3>
           <button class="prim" id="correr-todos" ${testeAtivo ? "" : "disabled"}>Run all</button></div>
           <table><thead><tr><th>Question and expected result</th><th>Answer</th><th></th></tr></thead><tbody>
@@ -992,6 +1016,7 @@ async function rota() {
   if (h === "processos/novo") return vistaProcessoNovo();
   if (h.startsWith("processos/")) return vistaDesenho(h.slice(10));
   if (h === "testes") return vistaTestes();
+  if (h === "pendentes") return vistaPendentes();
   if (h === "admin") return vistaAdmin();
   if (h === "monitor") return vistaMonitor();
   if (h.startsWith("processo/")) return vistaProcesso(h.slice(9));

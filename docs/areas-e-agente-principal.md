@@ -22,12 +22,15 @@ This guide summarises what is already implemented.
   and allow calls to specialists of the same area; from other areas, only main agents.
   Agents with no area stay visible to everyone.
 - **Area that doesn't exist = draft.** If the area is not in the approvers Sheet (or has
-  no approver), the agent is saved as a **draft**: it runs in the sandbox so it can be
-  tried out, but it can't be approved. A pending item `area_em_falta` is left in the
-  `Pendentes` tab of the approvers Sheet (or in `pendentes.csv`, if the Sheet can't be
-  reached), which the platform administrators see. There is no default approver. When an
-  administrator adds the area, the agent goes back to testing and gets its main agent at
-  the next sync.
+  no approver), the agent is saved as a **draft**: it doesn't run, not even for testing. The
+  missing area shows up in the portal's **Pending** menu for the platform administrators
+  (and is logged in the `Pendentes` tab of the approvers Sheet, or in `pendentes.csv` if the
+  Sheet can't be reached). There is no default approver. When an administrator adds the
+  area, the agent goes to testing and gets its main agent at the next sync, or right away with
+  **Check now** in Pending.
+- **Nothing is tested with something missing.** The same goes for any missing requirement (area,
+  tool or permission), however the agent was created. If an agent in production is changed
+  and the new version is missing something, the approved version keeps working and the new one waits.
 
 ## Cross-area requests
 
@@ -98,7 +101,8 @@ This guide summarises what is already implemented.
   tools run in the agent's process.
 - Only the technical team adds tools to the catalogue. If the creator needs one that
   doesn't exist, it saves the agent as a **draft** with the tool in `ferramentas_pedidas`
-  and a `ferramenta_em_falta` pending item is left for the technical team.
+  and a `ferramenta_em_falta` pending item is left for the technical team. Once the tool is in
+  the catalogue, the agent starts using it and goes to testing.
 - **Per-area permissions**: the `Ferramentas` tab of the approvers Sheet
   (`area | ferramenta | fonte | confirmado_por`). A tool with no confirmed row for the area
   leaves the agent as a draft (pending item `permissao_em_falta` for the area approver) and
@@ -115,7 +119,7 @@ This guide summarises what is already implemented.
 
 | File | What |
 |---|---|
-| `fleet/areas.py` | main agent template, creation, `manter()` (drafts and missing main agents) |
+| `fleet/areas.py` | main agent template, creation, `manter()` (requirements already met and missing main agents) |
 | `fleet/ciclo.py` | `rascunho` state, pending issues, joint approval |
 | `fleet/agent_card.py` | `fleet-principal` and `fleet-interno` labels |
 | `fleet/a2a_tools.py` | `visivel()`: filter for `find_agents` and `call_agent` |

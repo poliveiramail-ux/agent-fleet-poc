@@ -159,8 +159,8 @@ def test_o_cartao_do_principal_acompanha_as_skills_dos_especialistas(casa):
     assert mudada != com_skill and "barcos" in str(agente.card_dict)
     ciclo.Componente(ciclo.AGENTE, "saldos").retirar("Pedro")
     cache_ficheiros.limpar()
-    sem, agente = _principal_em_teste(casa)
-    assert sem != mudada and "barcos" not in str(agente.card_dict) and "do ficheiro" not in str(agente.card_dict)
+    # Sem especialistas não tem a quem encaminhar: a cópia de teste pára e sai do registo.
+    assert ("principal_ferias", "teste") not in copias_desejadas({})
 
 
 def test_em_producao_so_conta_o_que_esta_aprovado(casa):

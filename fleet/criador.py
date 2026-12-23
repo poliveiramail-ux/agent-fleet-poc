@@ -84,17 +84,18 @@ How you work:
    - who the owner is and which AREA it belongs to (show the areas from ver_areas and ask only
      for the area; the approver is whoever the approvers list has for that area, NEVER ask
      who approves). If the area the person wants is not in the list, explain that only the
-     platform administrators add areas: you can save anyway, the agent stays as a DRAFT
-     (it can be tried out, not approved) and the administrators are notified;
+     platform administrators add areas: you can save anyway, the agent stays as a DRAFT;
    - 3 to 5 realistic test questions, with what is expected of each answer.
      Suggest the questions yourself and let the person correct them. If other areas already
      have a main agent, include at least one question that mixes this area with another (e.g. a
      holiday request with a legal question) and mark it with entre_areas=true: the expected
      answer combines both parts, each with its own area.
    If a tool is missing from the catalogue, include it anyway with a new type and a descricao of
-   what it should do: the agent stays as a DRAFT and the request goes to the technical team. If the
+   what it should do: the agent stays as a DRAFT and the technical team has to add it. If the
    area is not yet authorised to use a catalogue tool, it also stays a draft until the area
-   approver confirms it. Explain this to the person.
+   approver confirms it. A DRAFT DOES NOT RUN: it can't be tried out or tested until every requirement
+   is met; then it goes to testing. What is missing, and who handles it, is listed in the Pending
+   menu. Nobody is notified by email. Explain this to the person.
 3. Write the agent's instructions yourself (clear, in the second person, with concrete rules,
    what to do when it doesn't know, and the tone of the answers), the keywords
    (capabilities) and a short lowercase name (agents with _, skills with -). Write the instructions,
@@ -147,7 +148,8 @@ THE PORTAL, exactly as it is (screen names are in English on screen):
 - Left-hand menu, the same for everyone: Agents (list of agents and skills; open one to see its
   tabs Test, Relations, Approval, Definition and History), Processes (describe a whole process and
   see and save a proposal of the areas, agents and skills it needs; it does NOT create them yet), Tests (what is waiting to be
-  tested and how many test questions are right), Monitoring (requests handled by the agents and
+  tested and how many test questions are right), Pending (the requirements still missing, who has to
+  handle each one and how; "Check now" looks again at what is already done), Monitoring (requests handled by the agents and
   the path of each one) and, at the bottom with a gear icon, Administration.
 - Administration shows the approvers Sheet in use, with its areas and approvers, and lets someone
   replace it with another Google Sheet (paste the Sheet's link, type their OWN name, to
@@ -225,8 +227,8 @@ def _resolver_area(area: str, erros: list[str]) -> tuple[str, str, str]:
     """(canonical area name, approver, pending issue) from the approvers list.
 
     An empty area is an error (the creator must ask for it). An area that is not in the list,
-    or has no approver, does not stop saving: the agent stays as a DRAFT and the administrators
-    are notified (pending issue). There is no default approver.
+    or has no approver, does not stop saving: the agent stays as a DRAFT, with the missing area
+    in the Pending menu. There is no default approver.
     """
     if not area.strip():
         erros.append("The area is missing (use ver_areas).")
@@ -473,9 +475,7 @@ def construir_ferramentas(plataforma: Plataforma | None):
             novas.append((pendentes.FERRAMENTA_EM_FALTA, pendentes.FERRAMENTA_EM_FALTA,
                           f"The tool '{f.get('tipo')}' is missing from the catalogue: {f.get('descricao', '')}".strip(": ")))
         if sem_permissao:
-            lista = ", ".join(f"{x['tipo']}" + (f" ({x['fonte']})" if x["fonte"] else "") for x in sem_permissao)
-            novas.append((pendentes.PERMISSAO_EM_FALTA, pendentes.PERMISSAO_EM_FALTA,
-                          f"The {area} area is not yet authorised to use: {lista}. The area approver has to confirm."))
+            novas.append((pendentes.PERMISSAO_EM_FALTA, pendentes.PERMISSAO_EM_FALTA, permissoes.explicar(area, sem_permissao)))
         for tipo in (areas.PENDENCIA_AREA, pendentes.FERRAMENTA_EM_FALTA, pendentes.PERMISSAO_EM_FALTA):
             if tipo not in {n[0] for n in novas} and any(p.get("tipo") == tipo for p in comp.pendencias()):
                 comp.resolver_pendencia(tipo, por=dono)
@@ -483,15 +483,15 @@ def construir_ferramentas(plataforma: Plataforma | None):
             comp.acrescentar_pendencia({"tipo": tipo_pend, "area": area, "detalhe": detalhe})
             p = pendentes.registar(tipo_pendente, area, nome, detalhe)
             avisos.append(f"{detalhe} (logged in: {p['onde']})")
-        if not pendencia:
+        if not comp.pendencias():  # o principal entra em teste com o primeiro especialista, não com um rascunho
             principal = areas.criar_principal(area, aprovador, comp).nome
             areas.atualizar_testes_principais()
         aviso = ""
         if avisos:
             aviso = (
-                "The agent stays as a DRAFT: it can be tried out in the Test tab, but it can't "
-                "be approved until this is resolved. " + " ".join(avisos)
-                + " Who handles it: new areas the platform administrators, new tools the "
+                "The agent stays as a DRAFT: it doesn't run, not even for testing, until this is "
+                "resolved. " + " ".join(avisos)
+                + " It is all in the Pending menu. Who handles it: new areas the platform administrators, new tools the "
                 "technical team, authorisations the area approver."
             )
         await _sincronizar()
@@ -505,7 +505,8 @@ def construir_ferramentas(plataforma: Plataforma | None):
             "aviso": aviso,
             "portal": f"/#agente/{nome}",
             "relacoes": mapa(comp),
-            "proximo_passo": "Open the Test tab in the portal, chat and run the test questions.",
+            "proximo_passo": "See the Pending menu: when nothing is missing, it goes to testing." if avisos
+            else "Open the Test tab in the portal, chat and run the test questions.",
         }
 
     async def guardar_skill(

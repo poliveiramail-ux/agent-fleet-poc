@@ -21,7 +21,9 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from pydantic import BaseModel
 
-from . import aprovadores, cache_ficheiros, caminhos, catalogo, ciclo, definicoes, monitor, permissoes, processos
+from . import (
+    aprovadores, cache_ficheiros, caminhos, catalogo, ciclo, definicoes, monitor, pendentes, permissoes, processos,
+)
 from .arquiteto import PROCESSO_KEY, criar_arquiteto, retomar
 from .catalogo import STAGE_PRODUCAO, STAGE_TESTE
 from .criador import criar_criador
@@ -271,9 +273,27 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
                 nome, por_guardar[sessao] = "", falas
         return {**r, "processo": nome}
 
+    # --- pendentes: os avisos do que falta, no próprio portal ------------------------
+    @app.get("/api/pendentes")
+    def ver_pendentes() -> dict[str, Any]:
+        return {"pendentes": pendentes.requisitos_em_falta(),
+                "sheet": definicoes.url_da_sheet(definicoes.aprovadores_sheet_id())}
+
+    @app.post("/api/pendentes/verificar")
+    async def verificar_pendentes() -> dict[str, Any]:
+        """Volta a ler as listas: o que já está resolvido sai, e o que ficou completo entra em teste."""
+        aprovadores.limpar_cache()
+        permissoes.limpar_cache()
+        await plataforma.sincronizar()
+        cache_ficheiros.limpar()
+        return await asyncio.to_thread(ver_pendentes)
+
     def agente_de_teste(comp: ciclo.Componente) -> str:
         alvo = comp.agente_de_teste
         if not alvo or (alvo, STAGE_TESTE) not in plataforma.instancias:
+            falta = [x["detalhe"] for x in comp.pendencias()]
+            if falta:
+                raise HTTPException(409, f"{comp.nome} doesn't run until its requirements are met: {' '.join(falta)}")
             erro = plataforma.erros.get((alvo or "", STAGE_TESTE), "")
             raise HTTPException(409, f"No test copy is running for {alvo or comp.nome}. {erro}".strip())
         return alvo
