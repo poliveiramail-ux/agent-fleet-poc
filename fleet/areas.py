@@ -17,6 +17,7 @@ especialista certo da área ou ao principal de outra área.
 
 from __future__ import annotations
 
+import copy
 import logging
 import re
 from typing import Any
@@ -202,20 +203,39 @@ def atualizar_testes_principais() -> list[str]:
     return mudancas
 
 
+def usar_ferramentas(c: ciclo.Componente, novas: list[dict[str, str]]) -> None:
+    """Junta ferramentas do catálogo a um agente ou skill, e tira-as das que ele estava à espera."""
+    skill = c.tipo == ciclo.SKILL
+    d, corpo = ciclo.ler_skill_md(c.ficheiro) if skill else (c.definicao(), "")
+    d = copy.deepcopy(d)
+    onde, tem, pede = (d["metadata"], "fleet_ferramentas", "fleet_ferramentas_pedidas") if skill else (
+        d, "ferramentas", "ferramentas_pedidas")
+    atuais, tipos = list(onde.get(tem) or []), {f["tipo"] for f in novas}
+    depois = [*atuais, *(f for f in novas if f not in atuais)]
+    pedidas = [f for f in onde.get(pede) or [] if f["tipo"] not in tipos]
+    if depois == atuais and pedidas == (onde.get(pede) or []):
+        return
+    onde[tem] = depois
+    onde.pop(pede, None)
+    if pedidas:
+        onde[pede] = pedidas
+    texto = yaml.safe_dump(d, allow_unicode=True, sort_keys=False, width=100)
+    if skill:
+        texto = f"---\n{texto}---\n\n{corpo}\n"
+    else:
+        texto = "".join(l + "\n" for l in c.ficheiro.read_text(encoding="utf-8").splitlines() if l.startswith("#")) + texto
+    c.ficheiro.write_text(texto, encoding="utf-8")
+    cache_ficheiros.limpar()
+
+
 def _usar_ferramentas_pedidas(c: ciclo.Componente) -> bool:
     """Se a equipa técnica já pôs no catálogo todas as ferramentas que o agente pediu, passa a usá-las."""
     from . import catalogo, permissoes
 
-    texto = c.ficheiro.read_text(encoding="utf-8")
-    d = yaml.safe_load(texto) or {}
-    pedidas = [{k: v for k, v in f.items() if k != "descricao"} for f in d.get("ferramentas_pedidas") or []]
+    pedidas = [{k: v for k, v in f.items() if k != "descricao"} for f in c.definicao().get("ferramentas_pedidas") or []]
     if not pedidas or any(catalogo.validar(f) for f in pedidas):
         return False
-    d["ferramentas"] = [*(d.get("ferramentas") or []), *pedidas]
-    del d["ferramentas_pedidas"]
-    cabecalho = "".join(l + "\n" for l in texto.splitlines() if l.startswith("#"))
-    c.ficheiro.write_text(cabecalho + yaml.safe_dump(d, allow_unicode=True, sort_keys=False, width=100), encoding="utf-8")
-    cache_ficheiros.limpar()
+    usar_ferramentas(c, pedidas)
     if falta := permissoes.em_falta(c.area, pedidas):
         c.acrescentar_pendencia({"tipo": "permissao_em_falta", "area": c.area, "detalhe": permissoes.explicar(c.area, falta)})
     c.resolver_pendencia("ferramenta_em_falta", por="plataforma")

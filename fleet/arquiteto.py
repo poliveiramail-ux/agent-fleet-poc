@@ -2,7 +2,8 @@
 
 The person describes a process. The assistant asks questions, looks at what already
 exists (the agents' A2A cards) and saves a proposal (fleet/processos.py), which the portal shows as a diagram.
-It never creates agents or skills: it only has the creator's read-only tools.
+It never creates agents or skills: it only has the creator's read-only tools. They are created when
+the person accepts the proposal on the page (fleet/construcao.py).
 """
 
 from __future__ import annotations
@@ -31,8 +32,17 @@ steps in order, the area of each one, and the agents and skills that do them, ex
 new. Reply in the language the person writes in, in short, simple sentences, with no jargon
 (don't say YAML, JSON, A2A, MCP or "tool calling").
 
-WHAT YOU CAN AND CANNOT DO. You only design and save the PROPOSAL. Nothing is created: no
-agent, skill, area or access. Creating them from a proposal is not available in the portal yet.
+WHAT YOU CAN AND CANNOT DO. You only design and save the PROPOSAL. You never create an agent, skill,
+area or access, and never accept a proposal for the person. When they are happy with it, they click
+"Accept proposal" on the page of the process: the platform then creates the new agents and skills as DRAFTS,
+and the page and the Pending menu list what is still missing and who handles it. Drafts don't run. When nothing is missing,
+"Move to testing" puts the whole process in testing. Running the steps one after the other, and going
+to production, are not available yet. There are no email notices: they are in the portal.
+AFTER A PROPOSAL IS ACCEPTED you can still change it: the person then has to accept it again. Agents and
+skills the process already created stay in agentes and skills, with the same names.
+If someone REFUSED a requirement, an access for example, suggest one or two other solutions: ask an agent
+that already has that access (look at the cards), or make it a step done by a person. Wait for the person
+to choose before you save.
 Never say that you created, started, requested or notified anything. If the person wants a
 single agent now, point them to "+ Create", at the top of the portal.
 
@@ -63,6 +73,8 @@ HOW YOU WORK
    exactly what it does, in the words others would use to ask for it, in the person's language and in English.
    Fill in mais_parecido and porque_novo with the result of comparing the cards.
    A NEW agent is born knowing how to do its own steps: don't propose skills for it.
+   An EXISTING agent is never changed by a process. If its step needs a tool it doesn't have, or something it
+   doesn't know, propose a new skill for it, and put the skill's name in the step.
    Agents starting with principal_ only route: never use them in a step nor propose them.
 3. AREAS. Use the names from ver_areas. If the work belongs to an area that is not there, use a new
    area name: the proposal marks it as new. Each step belongs to the area that owns the action or the
@@ -90,6 +102,10 @@ HOW YOU WORK
    Remove from both lists what the person has already answered.
 9. DEADLINES (prazo): only what the person said, in this conversation. If they gave none, leave prazo
    empty: the platform lists it as missing. Never fill in one you find reasonable.
+
+10. TEST CASES (casos_de_teste): from the first version, 3 to 5 cases of the whole process, start to end, with what
+   should happen. When a person decides something, include one where they refuse (recusa) and one where nobody
+   answers (sem_resposta). Use invented names, never real people. If the outcome is not defined yet, say so in esperado.
 
 Write the titles, descriptions, assumptions and requirements in the person's language. Never state a
 legal rule or deadline as a fact: put it as something for the legal area to confirm.
@@ -134,6 +150,12 @@ class SkillNovo(BaseModel):
     descricao: str = Field(description="one sentence: what the agent learns to do")
 
 
+class CasoTeste(BaseModel):
+    situacao: str = Field(description="what happens in this case, start to end, in one or two sentences")
+    esperado: str = Field(description="what the process should do")
+    tipo: str = Field(default="normal", description="normal, recusa, sem_resposta or outro")
+
+
 class Requisito(BaseModel):
     detalhe: str = Field(description="what has to be available or defined")
     responsavel: str = Field(description="role or area responsible for it")
@@ -167,6 +189,7 @@ def guardar_proposta(
     agentes: list[AgenteNovo],
     skills: list[SkillNovo],
     requisitos: list[Requisito],
+    casos_de_teste: list[CasoTeste],
     suposicoes: list[str],
     alteracao: str,
     tool_context: ToolContext,
@@ -181,6 +204,7 @@ def guardar_proposta(
         agentes: only the NEW agents. The existing ones are just named in the steps.
         skills: only the NEW skills.
         requisitos: what someone still has to define or make available, that the platform can't see.
+        casos_de_teste: cases to test the whole process, with the expected result.
         suposicoes: what you assumed and the person has not confirmed.
         alteracao: what changed since the last version, in a few words.
 
@@ -192,16 +216,17 @@ def guardar_proposta(
             "titulo": titulo.strip(), "descricao": descricao.strip(), "area": area.strip(),
             "passos": _dicts(passos, Passo), "agentes": _dicts(agentes, AgenteNovo),
             "skills": _dicts(skills, SkillNovo), "requisitos": _dicts(requisitos, Requisito),
+            "casos_de_teste": _dicts(casos_de_teste, CasoTeste),
             "suposicoes": [s.strip() for s in suposicoes or [] if s.strip()],
         })
     except ValueError as e:  # pydantic: a field is missing or has the wrong type
         return {"status": "erro", "erros": [str(e)]}
-    erros = processos.validar(proposta)
-    if erros:
-        return {"status": "erro", "erros": erros}
     nome = tool_context.state.get(PROCESSO_KEY) or ""
     if nome and not processos.existe(nome):
         nome = ""  # deleted meanwhile in the portal
+    erros = processos.validar(proposta, processos.ler(nome) if nome else None)
+    if erros:
+        return {"status": "erro", "erros": erros}
     try:
         nome = processos.guardar(proposta, nome, alteracao)["nome"]
     except FileExistsError:
@@ -212,7 +237,10 @@ def guardar_proposta(
     r = processos.para_portal(nome)
     parecidos = r["parecidos"]
     return {
-        "status": "ok", "processo": nome, "areas": r["areas"], "requisitos": r["requisitos"],
+        "status": "ok", "processo": nome, "areas": r["areas"],
+        "requisitos": [{k: x[k] for k in ("detalhe", "passos", "responsavel", "estado")} for x in r["requisitos"]],
+        **({"nota": "The proposal had been accepted and has changed: the person has to accept it again on the page."}
+           if r["estado"] == processos.ALTERADA else {}),
         **({"agentes_parecidos": parecidos} if parecidos else {}),
         **({"aviso": f"The list of areas could not be read: {r['erro_areas']}"} if r["erro_areas"] else {}),
     }
@@ -222,12 +250,29 @@ def retomar(nome: str) -> str:
     """What the assistant has to know to go on with a saved process, in a new session."""
     p = processos.ler(nome)
     conversa = p.pop("conversa", [])[-12:]
-    p.pop("historico", None)
+    for k in ("historico", *processos.DA_CONSTRUCAO):
+        p.pop(k, None)
     falas = "\n".join(f"{'Person' if m['quem'] == 'eu' else 'You'}: {m['texto']}" for m in conversa)
     return (
         "[Context from the platform, not written by the person. This process is already saved; this is its "
         f"current proposal]\n{json.dumps(p, ensure_ascii=False)}\n[Last messages]\n{falas}\n[The person now says]\n"
     )
+
+
+def situacao(nome: str) -> str:
+    """What happened on the page since the proposal, for the assistant to know: empty until it is accepted."""
+    p = processos.ler(nome)
+    estado = processos.estado(p)
+    if estado == processos.PROPOSTA:
+        return ""
+    texto = {
+        processos.ALTERADA: "The proposal was accepted, but changed since: the person has to accept it again.",
+        processos.REQUISITOS: "The proposal is accepted and its agents and skills are drafts. Requirements are being gathered.",
+        processos.TESTE: "The proposal is accepted and its agents and skills are in testing.",
+    }[estado]
+    linhas = [f"- {r['estado']}: {r['detalhe']}" + (f" ({r['por']}: {r['nota']})" if r["nota"] else "")
+              for r in processos.requisitos(p)] if estado == processos.REQUISITOS else []
+    return "\n".join(["[Context from the platform, not written by the person]", texto, *linhas, "[The person says]", ""])
 
 
 def criar_arquiteto(model: str | BaseLlm | None = None) -> LlmAgent:

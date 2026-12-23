@@ -245,7 +245,7 @@ function vistaPendentes(aviso = "") {
     <div style="display:flex;align-items:center;gap:12px"><h2 style="margin:0">Pending</h2><span style="flex:1"></span>
       ${quem.length > 1 ? `<select id="filtro-resp" aria-label="Responsible"><option value="">Everyone</option>${quem.map(q => `<option ${q === st.responsavel ? "selected" : ""}>${esc(q)}</option>`).join("")}</select>` : ""}
       <button id="verificar">Check now</button></div>
-    <p class="muted">What is missing before an agent or skill can be tested, and who has to handle it. Nothing runs, not even for testing, until it has everything it needs. Items leave this list on their own once they are resolved.</p>
+    <p class="muted">What is missing before an agent, skill or process can be tested, and who has to handle it. Nothing runs, not even for testing, until it has everything it needs. Items leave this list on their own once they are resolved.</p>
     ${aviso ? `<p class="erro">${esc(aviso)}</p>` : ""}
     <div class="card rolar">${lista.length ? `<table><thead><tr><th>What is missing</th><th>For</th><th>Responsible</th><th>Since</th></tr></thead><tbody>
       ${lista.map(x => `<tr><td><b>${esc(x.detalhe)}</b><div class="muted">${esc(x.como)}</div></td><td><a href="${esc(x.ligacao)}">${esc(x.de)}</a></td><td>${esc(x.responsavel)}</td><td class="muted" style="white-space:nowrap">${x.desde ? esc(fmtHora(x.desde)) : "–"}</td></tr>`).join("")}</tbody></table>
@@ -447,6 +447,8 @@ function alertar(e) { alert(e.message); }
 
 // --- processes: describe, see the proposal, keep it ------------------------------
 const TIPO_PASSO = { agente: "agent", sistema: "external system", pessoa: "person" };
+const ESTADO_DESENHO = { proposta: ["Proposal", "b-novo"], alterada: ["Changed, accept again", "b-teste"], requisitos: ["Gathering requirements", "b-teste"], teste: ["In testing", "b-producao"] };
+const badgeDesenho = e => `<span class="badge ${ESTADO_DESENHO[e][1]}">${ESTADO_DESENHO[e][0]}</span>`;
 const COR_PASSO = { agente: ["#fff", "#9aa3ae"], sistema: ["#e6eff9", "#2f5bd3"], pessoa: ["#fdf4e3", "#b7791f"] };
 
 async function vistaProcessos() {
@@ -458,10 +460,10 @@ async function vistaProcessos() {
   p.innerHTML = `
     <div style="display:flex;align-items:center;gap:12px"><h2 style="margin:0">Processes</h2><span style="flex:1"></span>
       <button class="prim" onclick="location.hash='#processos/novo'">+ Describe a process</button></div>
-    <p class="muted">A process is a set of agents and skills that follow a sequence. Describe one and see which areas, agents and skills it needs.</p>
+    <p class="muted">A process is a set of agents and skills that follow a sequence. Describe one, see which areas, agents and skills it needs, and accept the proposal to create them.</p>
     <div class="card">${r.processos.length ? `<table><thead><tr><th>Process</th><th>Status</th><th>Owner area</th><th>Steps</th><th>Areas involved</th><th>Changed</th></tr></thead><tbody>
       ${r.processos.map(x => `<tr><td><a href="#processos/${esc(x.nome)}"><b>${esc(x.titulo)}</b></a><div class="muted">${esc(x.descricao)}</div></td>
-        <td><span class="badge b-novo">Proposal</span></td><td>${esc(x.area)}</td><td>${x.passos}</td><td>${esc(x.areas.join(", "))}</td>
+        <td>${badgeDesenho(x.estado)}</td><td>${esc(x.area)}</td><td>${x.passos}</td><td>${esc(x.areas.join(", "))}</td>
         <td class="muted" style="white-space:nowrap">${esc(fmtHora(x.alterado))}</td></tr>`).join("")}</tbody></table>`
       : `<div class="vazio">No processes yet.</div>`}</div>`;
 }
@@ -472,7 +474,7 @@ function vistaProcessoNovo() {
   document.getElementById("principal").innerHTML = `
     <p style="margin-top:0"><a href="#processos">← Processes</a></p>
     <h2 style="margin-top:0">Describe a process</h2>
-    <p class="muted">The proposal appears here as soon as there is a first version, and is saved. No agents are created.</p>
+    <p class="muted">The proposal appears here as soon as there is a first version, and is saved. No agents are created until you accept it.</p>
     <div class="card">${chatHtml(id, "Describe the process…")}</div>`;
   ligarChat(id, "/api/processos/conversa", async r => {
     if (!r.processo) return;
@@ -486,6 +488,7 @@ function quemFaz(x) {
   const s = x.situacao;
   if (x.tipo === "pessoa") return esc(x.quem);
   const marca = { novo: ["New", "b-novo"], existe: ["Exists", "b-producao"], muda: ["Exists, changes", "b-teste"], desapareceu: ["No longer exists", "b-erro"] }[s.agente];
+  if (s.agente === "novo" && s.estado) marca.splice(0, 2, ROTULO[s.estado], "b-" + s.estado);
   const nome = s.estado ? `<a href="#agente/${esc(x.quem)}">${esc(x.quem)}</a>` : esc(x.quem);
   return `${nome} <span class="badge ${marca[1]}">${marca[0]}</span>` + (x.skill ? `<div class="muted">skill ${esc(x.skill)}${x.skill_novo ? ' <span class="badge b-novo">New</span>' : ""}</div>` : "");
 }
@@ -509,11 +512,14 @@ async function vistaDesenho(nome) {
   st.conversas[id] ||= r.conversa.map(m => ({ ...m }));
   const novasAreas = r.areas.filter(a => a.nova).map(a => a.area), principais = r.areas.filter(a => a.principal_novo);
   const lista = (titulo, itens) => itens.length ? `<h4 style="margin:12px 0 4px">${titulo}</h4><ul style="margin:0;padding-left:20px">${itens.map(i => `<li>${i}</li>`).join("")}</ul>` : "";
+  const nomeNovo = (tipo, n) => r.existem.includes(n) ? `<a href="#${tipo}/${esc(n)}"><b>${esc(n)}</b></a>` : `<b>${esc(n)}</b>`;
+  const aReunir = r.estado === "requisitos";
   p.innerHTML = `
     <p style="margin-top:0"><a href="#processos">← Processes</a></p>
-    <div style="display:flex;align-items:center;gap:12px"><h2 style="margin:0">${esc(r.titulo)}</h2><span class="badge b-novo">Proposal</span><span style="flex:1"></span>
+    <div style="display:flex;align-items:center;gap:12px"><h2 style="margin:0">${esc(r.titulo)}</h2>${badgeDesenho(r.estado)}<span style="flex:1"></span>
       <button class="nok" id="apagar">Delete</button></div>
-    <p class="muted">${esc(r.descricao)} Owner area: ${esc(r.area)}. Saved ${esc(fmtHora(r.alterado))}. No agents have been created.</p>
+    <p class="muted">${esc(r.descricao)} Owner area: ${esc(r.area)}. Saved ${esc(fmtHora(r.alterado))}. ${r.aceite ? `Accepted by ${esc(r.aceite.por)}, ${esc(fmtHora(r.aceite.em))}.` : "No agents have been created."}</p>
+    <div class="card" id="passo-seguinte"></div>
     ${r.erro_areas ? `<p class="erro">The list of areas could not be read, so new areas are not marked: ${esc(r.erro_areas)}</p>` : ""}
     <div class="card">${chatHtml(id, "Ask for a change or answer the question…").replace('class="chat"', 'class="chat baixo"')}</div>
     <div class="card"><div class="rolar" id="diagrama"></div>
@@ -522,28 +528,100 @@ async function vistaDesenho(nome) {
       ${r.passos.map(x => `<tr><td><b>${x.numero}. ${esc(x.titulo)}</b><div class="muted">${TIPO_PASSO[x.tipo]}</div></td><td>${esc(x.area)}${novasAreas.includes(x.area) ? ' <span class="badge b-teste">New area</span>' : ""}</td><td>${quemFaz(x)}</td><td>${detalhesPasso(x)}</td></tr>`).join("")}
     </tbody></table></div>
     <div class="grid2">
-      <div class="card"><h3 style="margin-top:0">What it would create</h3>
-        ${lista("New agents", r.agentes.map(a => `<b>${esc(a.nome)}</b>: ${esc(a.descricao)}${(r.referencias[a.nome] || []).length ? `<div class="muted">Born knowing: ${esc(r.referencias[a.nome].join(", "))}</div>` : ""}${(a.capacidades || []).length ? `<div class="muted">Card: ${esc(a.capacidades.join(", "))}</div>` : ""}${a.porque_novo ? `<div class="muted">Why new: ${esc(a.porque_novo)}</div>` : ""}${(r.parecidos[a.nome] || []).map(x => `<div style="color:#b7791f">Similar work: <a href="#agente/${esc(x.nome)}">${esc(x.nome)}</a>${x.capacidades.length ? ` (${esc(x.capacidades.join(", "))})` : ""}</div>`).join("")}`))}
-        ${lista("New skills", r.skills.map(s => `<b>${esc(s.nome)}</b>, taught to ${esc(s.agente)}: ${esc(s.descricao)}`))}
+      <div class="card"><h3 style="margin-top:0">${r.aceite ? "What it creates" : "What it would create"}</h3>
+        ${lista("New agents", r.agentes.map(a => `${nomeNovo("agente", a.nome)}: ${esc(a.descricao)}${(r.referencias[a.nome] || []).length ? `<div class="muted">Born knowing: ${esc(r.referencias[a.nome].join(", "))}</div>` : ""}${(a.capacidades || []).length ? `<div class="muted">Card: ${esc(a.capacidades.join(", "))}</div>` : ""}${a.porque_novo ? `<div class="muted">Why new: ${esc(a.porque_novo)}</div>` : ""}${(r.parecidos[a.nome] || []).map(x => `<div style="color:#b7791f">Similar work: <a href="#agente/${esc(x.nome)}">${esc(x.nome)}</a>${x.capacidades.length ? ` (${esc(x.capacidades.join(", "))})` : ""}</div>`).join("")}`))}
+        ${lista("New skills", r.skills.map(s => `${nomeNovo("skill", s.nome)}, taught to ${esc(s.agente)}: ${esc(s.descricao)}`))}
         ${lista("Area main agents, created by the platform", principais.map(a => `${esc(a.principal_novo)} <span class="muted">(${esc(a.area)})</span>`))}
         ${lista("New areas", novasAreas.map(esc))}
         ${r.agentes.length || r.skills.length ? "" : `<p class="muted">No new agents or skills: what exists is enough.</p>`}</div>
-      <div class="card"><h3 style="margin-top:0">What is needed before testing</h3>
-        ${r.requisitos.length ? `<table><thead><tr><th>Requirement</th><th>Steps</th><th>Responsible</th></tr></thead><tbody>${r.requisitos.map(q => `<tr><td>${esc(q.detalhe)}</td><td>${esc(q.passos.join(", ") || "all")}</td><td>${esc(q.responsavel)}</td></tr>`).join("")}</tbody></table>` : `<p class="muted">Nothing identified yet.</p>`}
+      <div class="card">${aReunir ? "" : `<h3 style="margin-top:0">What is needed before testing</h3>`}
+        ${aReunir ? "" : r.requisitos.length ? `<table><thead><tr><th>Requirement</th><th>Steps</th><th>Responsible</th></tr></thead><tbody>${r.requisitos.map(q => `<tr><td>${esc(q.detalhe)}</td><td>${esc(q.passos.join(", ") || "all")}</td><td>${esc(q.responsavel)}</td></tr>`).join("")}</tbody></table>` : `<p class="muted">Nothing identified yet.</p>`}
+        ${lista("Test cases for the whole process", r.casos_de_teste.map(c => `${esc(c.situacao)}<div class="muted">Expected: ${esc(c.esperado)}</div>`))}
         ${lista("Assumptions to confirm", r.suposicoes.map(esc))}</div>
     </div>`;
+  desenharPassoSeguinte(document.getElementById("passo-seguinte"), r, nome);
   desenharProcesso(document.getElementById("diagrama"), r);
   const apagar = document.getElementById("apagar");
   apagar.onclick = async () => {
-    if (!apagar.dataset.certo) { apagar.dataset.certo = "1"; apagar.textContent = "Delete for good?"; return; }
+    if (!apagar.dataset.certo) { apagar.dataset.certo = "1"; apagar.textContent = r.existem.length ? "Delete, and retire what it created?" : "Delete for good?"; return; }
     try { await api(aqui.replace("#processos", "/api/processos"), undefined, "DELETE"); }
     catch (e) { apagar.textContent = e.message; return; }
     delete st.conversas[id];
+    carregar().catch(() => {});
     location.hash = "#processos";
   };
   ligarChat(id, "/api/processos/conversa", async x => {
     if (x.ferramentas.some(f => f.nome === "guardar_proposta" && f.status === "ok") && location.hash === aqui) await vistaDesenho(nome);
   }, { processo: nome });
+}
+
+// What the person can do now: accept the proposal, gather the requirements or move to testing.
+function desenharPassoSeguinte(el, r, nome) {
+  const aqui = "#processos/" + nome, url = "/api/processos/" + encodeURIComponent(nome);
+  const quem = `<label>Your name <input id="pp-nome" value="${esc(st.nome)}" style="width:200px"></label>`;
+  const estado = `<div id="pp-res" role="status" style="margin-top:8px"></div>`;
+  const agir = async (btn, texto, caminho, corpo = {}) => {
+    const campo = document.getElementById("pp-nome"), res = document.getElementById("pp-res"), antes = btn.textContent;
+    if (campo) { st.nome = campo.value.trim(); localStorage.setItem("fleet_nome", st.nome); }
+    btn.disabled = true; btn.textContent = texto; res.textContent = "";
+    try {
+      await api(url + caminho, { por: st.nome, ...corpo });
+      await carregar().catch(() => {});
+      if (location.hash === aqui) await vistaDesenho(nome);
+    } catch (e) { res.className = "erro"; res.textContent = e.message; btn.disabled = false; btn.textContent = antes; }
+  };
+  const nNovos = r.agentes.length + r.skills.length;
+  if (r.estado === "proposta" || r.estado === "alterada") {
+    el.innerHTML = `<h3 style="margin-top:0">${r.estado === "alterada" ? "The proposal changed" : "Happy with the proposal?"}</h3>
+      <p class="muted">${r.estado === "alterada" ? "It has to be accepted again. What changed is written again, what is no longer part of the process is retired, and nothing runs in testing until everything is ready." : `Accepting it creates ${nNovos ? `the ${nNovos} new agents and skills` : "no new agents: what exists is enough"}${nNovos ? " as drafts" : ""}. Nothing runs until all the requirements are met. You can still change it in the chat.`}</p>
+      <div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap">${quem}<button class="prim" id="pp-aceitar">Accept proposal</button></div>${estado}`;
+    const b = document.getElementById("pp-aceitar");
+    b.onclick = () => agir(b, nNovos ? "Writing the drafts, this can take a minute…" : "Accepting…", "/aceitar");
+    return;
+  }
+  if (r.estado === "teste") {
+    el.innerHTML = `<h3 style="margin-top:0">In testing</h3><p class="muted" style="margin-bottom:0">Moved by ${esc(r.em_teste.por)}, ${esc(fmtHora(r.em_teste.em))}. Open each new agent or skill to chat with it and run its test questions; writing and emails are simulated. Running the whole process, step by step, is not available yet.</p>`;
+    return;
+  }
+  const total = r.requisitos.length;
+  const linha = q => {
+    const passo = r.passos.find(x => x.numero === q.passos[0]);
+    const marca = { aberto: ["Missing", "b-teste"], confirmado: ["Done", "b-producao"], recusado: ["Refused", "b-erro"] }[q.estado];
+    const accoes = q.estado !== "aberto" ? `<button data-acao="reabrir">Undo</button>${q.estado === "recusado" ? ` <button class="prim" data-alternativa>Another solution</button>` : ""}`
+      : q.tipo === "definicao" ? `<button class="prim" data-abrir="definir">Define</button>`
+      : q.tipo === "casos" || q.tipo === "agente" ? ""
+      : `${q.tipo === "outro" ? `<button class="ok" data-abrir="confirmar">Done</button> ` : ""}<button class="nok" data-abrir="recusar">Refuse</button>`;
+    return `<tr data-req="${q.id}"><td><b>${esc(q.detalhe)}</b>${passo && q.tipo === "definicao" ? ` <span class="muted">(${esc(passo.titulo)})</span>` : ""}${q.como && q.estado === "aberto" ? `<div class="muted">${esc(q.como)}</div>` : ""}
+        ${q.por ? `<div class="muted">${esc(q.por)}, ${esc(fmtHora(q.em))}${q.nota ? ": " + esc(q.nota) : ""}</div>` : ""}<div data-form></div></td>
+      <td>${esc(q.passos.join(", ") || "all")}</td><td>${esc(q.responsavel)}</td><td><span class="badge ${marca[1]}">${marca[0]}</span></td><td style="white-space:nowrap">${accoes}</td></tr>`;
+  };
+  el.innerHTML = `<div style="display:flex;align-items:end;gap:12px;flex-wrap:wrap"><h3 style="margin:0">Requirements${total ? ` <span class="muted" style="font-weight:400">${r.em_falta ? `${r.em_falta} still missing` : "all ready"}</span>` : ""}</h3><span style="flex:1"></span>
+      ${quem}<button id="pp-verificar">Check now</button><button class="prim" id="pp-teste" ${r.em_falta ? "disabled" : ""}>Move to testing</button></div>
+    <p class="muted">The whole process waits until nothing is missing. Areas, tools, permissions and data sources close on their own when the platform sees they are ready; the person responsible confirms the others here. Never write passwords here.</p>${estado}
+    ${total ? `<div class="rolar"><table><thead><tr><th>Requirement</th><th>Steps</th><th>Responsible</th><th>Status</th><th></th></tr></thead><tbody>${r.requisitos.map(linha).join("")}</tbody></table></div>` : `<p>Nothing is missing.</p>`}`;
+  const teste = document.getElementById("pp-teste"), verificar = document.getElementById("pp-verificar");
+  teste.onclick = () => agir(teste, "Moving…", "/teste");
+  verificar.onclick = () => agir(verificar, "Checking…", "/verificar");
+  el.querySelectorAll("tr[data-req]").forEach(tr => {
+    const q = r.requisitos.find(x => x.id === tr.dataset.req), zona = tr.querySelector("[data-form]");
+    tr.querySelectorAll("[data-acao]").forEach(b => b.onclick = () => agir(b, "…", "/requisitos", { id: q.id, acao: b.dataset.acao }));
+    tr.querySelectorAll("[data-alternativa]").forEach(b => b.onclick = () => {
+      const campo = document.getElementById("in-processo-" + nome);
+      campo.value = `"${q.detalhe}" was refused: ${q.nota}. What other solution is there?`;
+      campo.focus(); campo.scrollIntoView({ block: "center" });
+    });
+    tr.querySelectorAll("[data-abrir]").forEach(b => b.onclick = () => {
+      const acao = b.dataset.abrir, passo = r.passos.find(x => x.numero === q.passos[0]);
+      zona.innerHTML = `<form style="display:grid;gap:8px;margin-top:8px;max-width:460px">
+        ${acao === "definir" ? `${passo.prazo ? "" : `<label>Deadline<input name="prazo" placeholder="for example: 2 working days"></label>`}${passo.se_recusar ? "" : `<label>What happens if they refuse or don't answer<input name="se_recusar"></label>`}`
+          : `<label>${acao === "recusar" ? "Why is it refused?" : "Note (optional)"}<input name="nota" ${acao === "recusar" ? "required" : ""}></label>`}
+        <div><button class="${acao === "recusar" ? "nok" : "prim"}">${{ definir: "Save", recusar: "Refuse", confirmar: "Confirm it is done" }[acao]}</button> <button type="button" data-cancelar>Cancel</button></div></form>`;
+      const form = zona.firstElementChild;
+      form.querySelector("input").focus();
+      form.querySelector("[data-cancelar]").onclick = () => zona.innerHTML = "";
+      form.onsubmit = e => { e.preventDefault(); agir(form.querySelector("button"), "…", "/requisitos", { id: q.id, acao, ...Object.fromEntries(new FormData(form)) }); };
+    });
+  });
 }
 
 // One lane per area, time from top to bottom. Links go through the gaps between rows and

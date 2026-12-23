@@ -5,6 +5,10 @@ pedido (find_agents). Só depois de um pedido concreto descobrir um caminho, e d
 outro agente ter respondido, é que a referência fica guardada; nos pedidos seguintes
 é usada logo, sem pesquisar. Nada é guardado na criação do agente.
 
+Exceção (Pedro, 2026-12-22): os agentes criados num processo já nascem com referências aos
+agentes dos passos seguintes, como se os tivessem descoberto num pedido (nascer()). Podem
+apontar para um especialista de outra área, sem autorização própria. Nada mais os distingue.
+
 A referência deixa de valer, e o agente volta a pesquisar, quando:
   - o agente referenciado já não está no registo (apagado, retirado);
   - deixou de ser visível para quem chama (mudou de área);
@@ -136,11 +140,38 @@ def guardar(agente: str, fase: str, alvo: str, tema: str, card: dict[str, Any], 
             "assinatura": assinatura(card),
             "em": (antes or {}).get("em") or ciclo.agora(),
             "processo": (antes or {}).get("processo") or processo,
+            **({"nasceu_com": antes["nasceu_com"]} if (antes or {}).get("nasceu_com") else {}),
         }
         if antes is None or {**novo, "temas": sorted(novo["temas"])} != {**antes, "temas": sorted(antes.get("temas", []))}:
             dados[alvo] = novo
             _gravar(path, dados)
     return antes is None
+
+
+def nascer(agente: str, fase: str, processo: str, referencias_: dict[str, list[str]]) -> None:
+    """Põe as referências com que um agente nasce num processo: {agente: o que faz nesse processo}.
+
+    Substitui as que o mesmo processo lhe tinha dado; não mexe nas que ele descobriu.
+    """
+    with _lock:
+        path = _ficheiro(agente, fase)
+        dados = {n: g for n, g in _ler_do_disco(path).items() if g.get("nasceu_com") != processo}
+        for alvo, temas in referencias_.items():
+            dados.setdefault(alvo, {
+                "temas": temas[:MAX_TEMAS], "descricao": "", "assinatura": "", "em": ciclo.agora(),
+                "processo": "", "nasceu_com": processo,
+            })
+        _gravar(path, dados)
+
+
+def confirmar(agente: str, fase: str, alvo: str, card: dict[str, Any]) -> None:
+    """Na primeira resposta, uma referência de nascença fica com o cartão do outro agente, como as descobertas."""
+    with _lock:
+        path = _ficheiro(agente, fase)
+        dados = _ler_do_disco(path)
+        if alvo in dados and not dados[alvo].get("assinatura"):
+            dados[alvo].update(assinatura=assinatura(card), descricao=str(card.get("description", ""))[:300])
+            _gravar(path, dados)
 
 
 def esquecer(agente: str, fase: str, alvo: str) -> bool:
@@ -161,11 +192,15 @@ def instrucao(agente: str, fase: str) -> str:
         return ""
     linhas = [
         f"- {r['agente']}{' (preferred)' if r['preferencial'] else ''}: {r.get('descricao', '')} "
-        f"[helped with: {', '.join(r.get('temas') or [])}]"
+        f"[{'does in the same process' if r.get('nasceu_com') else 'helped with'}: {', '.join(r.get('temas') or [])}]"
         for r in refs
     ]
+    do_processo = (
+        "The ones in the same process as you: ask them for help or information, but never to start their step. "
+        "The platform passes each step on.\n" if any(r.get("nasceu_com") for r in refs) else ""
+    )
     return (
-        "Agents you found by searching in earlier requests, and that answered:\n" + "\n".join(linhas) + "\n"
+        "Agents you already know:\n" + "\n".join(linhas) + "\n" + do_processo +
         "If you need help with one of these subjects, call that agent directly with call_agent, without "
         "find_agents. For any other subject, search with find_agents. If one of them fails, search again. "
         "If it answers that the subject is not its job, use forget_agent on it and search again."

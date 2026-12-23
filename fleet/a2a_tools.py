@@ -192,7 +192,9 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = ""):
             _esquecer(me, agent_name, "no longer in the registry", process_id)
             return {"status": "error", "error": f"Agent '{agent_name}' is not in the registry. {PESQUISAR}"}
         encontrado = _do_pedido(tool_context, "encontrados").get(agent_name)
-        if not visivel(card_json, area):
+        ref = None if encontrado else caminhos.referencia(me, stage, agent_name)
+        # Uma referência de nascença, entre agentes do mesmo processo, vale também entre áreas.
+        if not visivel(card_json, area) and not (ref and ref.get("nasceu_com")):
             _esquecer(me, agent_name, "no longer visible from this area", process_id)
             dono = area_do_cartao(card_json)
             return {"status": "error", "error": (
@@ -200,8 +202,7 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = ""):
                 f"Talk to that area's main agent (look for it with find_agents \"{dono}\")."
             )}
 
-        ref = None if encontrado else caminhos.referencia(me, stage, agent_name)
-        if ref and not ref["preferencial"] and ref.get("assinatura") != caminhos.assinatura(card_json):
+        if ref and not ref["preferencial"] and ref.get("assinatura") and ref["assinatura"] != caminhos.assinatura(card_json):
             _esquecer(me, agent_name, "what it does has changed", process_id)
             return {"status": "error", "error": (
                 f"What '{agent_name}' does has changed since you last used it. "
@@ -239,6 +240,8 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = ""):
             # Próximas chamadas ao mesmo agente continuam a mesma conversa.
             tool_context.state[context_key] = context_id
         events.log("resposta_agente", f"{agent_name}: {answer}", process_id=process_id)
+        if ref and ref.get("nasceu_com") and answer.strip():
+            caminhos.confirmar(me, stage, agent_name, card_json)
         # Só se guarda um caminho que este pedido descobriu por pesquisa e que respondeu.
         if encontrado and answer.strip() and caminhos.guardar(
             me, stage, agent_name, encontrado["tema"], card_json, process_id or ""

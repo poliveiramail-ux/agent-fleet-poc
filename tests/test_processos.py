@@ -59,6 +59,11 @@ ADMISSAO = {
     ],
     "skills": [{"nome": "saldo-inicial-ferias", "agente": "saldos_ferias", "descricao": "Abre o saldo do primeiro ano."}],
     "requisitos": [{"detalhe": "Minuta do contrato", "responsavel": "Jurídico laboral", "passos": [2]}],
+    "casos_de_teste": [
+        {"situacao": "Candidato entrega tudo", "esperado": "Chega ao fim", "tipo": "normal"},
+        {"situacao": "O Diretor recusa", "esperado": "Volta ao contrato", "tipo": "recusa"},
+        {"situacao": "O Diretor não responde", "esperado": "Aviso ao dono", "tipo": "sem_resposta"},
+    ],
     "suposicoes": ["O Diretor de RH autoriza todas as admissões."],
 }
 

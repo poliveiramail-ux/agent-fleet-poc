@@ -22,9 +22,10 @@ from google.adk.sessions import InMemorySessionService
 from pydantic import BaseModel
 
 from . import (
-    aprovadores, cache_ficheiros, caminhos, catalogo, ciclo, definicoes, monitor, pendentes, permissoes, processos,
+    aprovadores, cache_ficheiros, caminhos, catalogo, ciclo, construcao, definicoes, monitor, pendentes, permissoes,
+    processos,
 )
-from .arquiteto import PROCESSO_KEY, criar_arquiteto, retomar
+from .arquiteto import PROCESSO_KEY, criar_arquiteto, retomar, situacao
 from .catalogo import STAGE_PRODUCAO, STAGE_TESTE
 from .criador import criar_criador
 from .fontes import carregar_fontes
@@ -67,6 +68,15 @@ class Correr(BaseModel):
 class Decisao(BaseModel):
     por: str
     motivo: str = ""
+
+
+class RespostaRequisito(BaseModel):
+    id: str
+    acao: str  # confirmar | recusar | reabrir | definir
+    por: str
+    nota: str = ""
+    prazo: str = ""
+    se_recusar: str = ""
 
 
 class SheetAprovadores(BaseModel):
@@ -216,7 +226,7 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
     async def falar_criador(msg: Mensagem) -> dict[str, Any]:
         return await conversar(criador_runner, msg.texto, msg.sessao, "portal")
 
-    # --- processos: descrever, propor e guardar (não cria agentes) -----------------
+    # --- processos: descrever, propor, aceitar, reunir requisitos e passar a teste ------
     sessoes_processo: dict[str, str] = {}  # processo -> sessão do assistente que o tem em contexto
     por_guardar: dict[str, list[dict[str, str]]] = {}  # sessão -> conversa antes da primeira proposta
     trincos: dict[str, asyncio.Lock] = {}  # uma mensagem de cada vez por sessão
@@ -233,13 +243,52 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
             raise HTTPException(404, str(e)) from e
 
     @app.delete("/api/processos/{nome}")
-    def apagar_processo(nome: str) -> dict[str, Any]:
-        try:
-            processos.apagar(nome)
-        except LookupError as e:
-            raise HTTPException(404, str(e)) from e
+    async def apagar_processo(nome: str) -> dict[str, Any]:
+        criou = await mudar_processo(nome, lambda: bool(processos.ler(nome).get("criados")))
+        await mudar_processo(nome, lambda: construcao.apagar(nome))
         sessoes_processo.pop(nome, None)
+        if criou:
+            await plataforma.sincronizar()
         return {"status": "ok"}
+
+    async def mudar_processo(nome: str, fazer: Any) -> Any:
+        """Uma alteração de cada vez por processo, também com a conversa. Os motivos chegam a quem pediu."""
+        async with trincos.setdefault(nome, asyncio.Lock()):
+            try:
+                r = await asyncio.to_thread(fazer)
+                return await r if asyncio.iscoroutine(r) else r
+            except LookupError as e:
+                raise HTTPException(404, str(e)) from e
+            except construcao.NaoPode as e:
+                raise HTTPException(409, str(e)) from e
+            except ValueError as e:
+                raise HTTPException(400, str(e)) from e
+
+    @app.post("/api/processos/{nome}/aceitar")
+    async def aceitar_processo(nome: str, d: Decisao) -> dict[str, Any]:
+        modelo = criador_model or getattr(plataforma, "criador_model", None)
+        await mudar_processo(nome, lambda: construcao.aceitar(nome, d.por, modelo))
+        await plataforma.sincronizar()  # se já estava em teste, pára até ter tudo outra vez
+        return await asyncio.to_thread(processos.para_portal, nome)
+
+    @app.post("/api/processos/{nome}/requisitos")
+    async def responder_requisito(nome: str, r: RespostaRequisito) -> dict[str, Any]:
+        await mudar_processo(nome, lambda: construcao.definir(nome, r.id, r.por, r.prazo, r.se_recusar)
+                             if r.acao == "definir" else construcao.responder(nome, r.id, r.acao, r.por, r.nota))
+        return await asyncio.to_thread(processos.para_portal, nome)
+
+    @app.post("/api/processos/{nome}/verificar")
+    async def verificar_processo(nome: str) -> dict[str, Any]:
+        aprovadores.limpar_cache()
+        permissoes.limpar_cache()
+        await mudar_processo(nome, lambda: construcao.verificar_fontes(nome))
+        return await asyncio.to_thread(processos.para_portal, nome)
+
+    @app.post("/api/processos/{nome}/teste")
+    async def processo_para_teste(nome: str, d: Decisao) -> dict[str, Any]:
+        await mudar_processo(nome, lambda: construcao.passar_a_teste(nome, d.por))
+        await plataforma.sincronizar()
+        return await asyncio.to_thread(processos.para_portal, nome)
 
     @app.post("/api/processos/conversa")
     async def falar_arquiteto(msg: MensagemProcesso) -> dict[str, Any]:
@@ -254,6 +303,8 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
                 texto = retomar(msg.processo) + texto
                 await servico.create_session(app_name="arquiteto", user_id="portal", session_id=sessao,
                                              state={PROCESSO_KEY: msg.processo})
+            if msg.processo:
+                texto = situacao(msg.processo) + texto
             try:
                 r = await conversar(arquiteto_runner, texto, sessao, "portal")
             except Exception:
@@ -284,6 +335,9 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
         """Volta a ler as listas: o que já está resolvido sai, e o que ficou completo entra em teste."""
         aprovadores.limpar_cache()
         permissoes.limpar_cache()
+        for p in processos.listar():
+            if p["estado"] == processos.REQUISITOS:
+                await mudar_processo(p["nome"], lambda nome=p["nome"]: construcao.verificar_fontes(nome))
         await plataforma.sincronizar()
         cache_ficheiros.limpar()
         return await asyncio.to_thread(ver_pendentes)
