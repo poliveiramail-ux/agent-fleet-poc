@@ -64,6 +64,12 @@ This guide summarises what is already implemented.
 
 ## Finding other agents, and the links that are kept
 
+- **Fixed rule: an agent finds another over A2A.** It reads the A2A cards in the registry
+  (description, capabilities, skills), never the agent's name or its internal definition. This holds
+  for `find_agents`, the main agents (`especialistas_da_area`, `areas_da_organizacao`), the
+  chat and email receptions, the creator and the process assistant.
+- `call_agent` refuses an agent that was not found in this request, listed from the registry or kept from
+  an earlier one: knowing its name is not enough.
 - Agents look for each other at the moment of a request (`find_agents`). No link is set
   when an agent is created; a `depende_de` left in an older `agent.yaml` has no effect.
 - When a concrete request finds an agent by searching and that agent answers, the link is
@@ -110,7 +116,7 @@ This guide summarises what is already implemented.
 | `fleet/ciclo.py` | `rascunho` state, pending issues, joint approval |
 | `fleet/agent_card.py` | `fleet-principal` and `fleet-interno` labels |
 | `fleet/a2a_tools.py` | `visivel()`: filter for `find_agents` and `call_agent` |
-| `fleet/builder.py` | main agent tools: `especialistas_da_area`, `registar_sem_dono`, `enviar_para_triagem` |
+| `fleet/builder.py` | main agent tools: `especialistas_da_area`, `areas_da_organizacao` (from the cards, `fleet/cartoes.py`), `registar_sem_dono`, `enviar_para_triagem` |
 | `fleet/recursos.py` | owner of each source and the check at creation |
 | `fleet/caminhos.py` | links found by searching: when they are kept, used and dropped |
 | `fleet/relacoes_mapa.py` | links awaiting approval and approved links |

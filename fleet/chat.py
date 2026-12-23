@@ -9,8 +9,8 @@ Como funciona:
     login da organização). Cada pessoa só vê as suas conversas, guardadas em
     FLEET_HOME/conversas/ (um ficheiro por pessoa).
   - Cada mensagem vai à receção do chat (agente "rececao_chat", que corre aqui e
-    não está no registo). A receção não responde a nada: vê as áreas que têm
-    agente principal em produção e passa o pedido, por A2A, ao principal da área
+    não está no registo). A receção não responde a nada: vê no registo, pelos
+    cartões A2A, as áreas que têm agente principal em produção e passa o pedido, por A2A, ao principal da área
     certa, com o nome e o email de quem pede. O principal encaminha para os
     especialistas e para outras áreas, como faz com o email.
   - Cada mensagem é um processo novo (process id), que segue pelo A2A. Na
@@ -36,7 +36,7 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.adk.tools import ToolContext
 
-from . import areas, registry_client
+from . import areas, cartoes, registry_client
 from .a2a_tools import CALLER_KEY, enviar, pedido_a2a
 from .builder import LAST_ANSWER_KEY, config_raciocinio, resolve_model
 from .catalogo import STAGE_PRODUCAO
@@ -72,13 +72,13 @@ Reply in the language the employee writes in.
 
 
 # --- áreas em produção ---------------------------------------------------------------
-def areas_em_producao() -> list[dict[str, Any]]:
-    """Áreas com agente principal em produção e o que os especialistas delas tratam."""
-    return areas.resumo_areas(incluir_teste=False)
+async def areas_em_producao() -> list[dict[str, Any]]:
+    """Áreas com agente principal em produção e o que tratam, pelos cartões A2A que estão no registo."""
+    return await cartoes.areas_com_principal(STAGE_PRODUCAO)
 
 
-def _principal(area: str) -> str | None:
-    for a in areas_em_producao():
+def _principal(area: str, disponiveis: list[dict[str, Any]]) -> str | None:
+    for a in disponiveis:
         if areas.mesma_area(a["area"], area) or a["principal"] == area:
             return a["principal"]
     return None
@@ -181,13 +181,16 @@ class Chat:
     # --- ferramentas da receção ---
     @staticmethod
     def _ferramenta_areas():
-        def areas_disponiveis() -> dict[str, Any]:
+        async def areas_disponiveis() -> dict[str, Any]:
             """Lists the areas that can take requests: their name, what they handle and keywords.
 
             Returns:
                 The areas you can pass requests to with perguntar_area.
             """
-            lista = areas_em_producao()
+            try:
+                lista = await areas_em_producao()
+            except Exception as e:  # noqa: BLE001
+                return {"status": "error", "error": f"The areas can't be reached right now: {e}"}
             return {"status": "ok", "areas": [{k: a[k] for k in ("area", "trata", "palavras_chave")} for a in lista]}
 
         return areas_disponiveis
@@ -205,9 +208,13 @@ class Chat:
             Returns:
                 The area's answer.
             """
-            principal = _principal(area)
+            try:
+                disponiveis = await areas_em_producao()
+            except Exception as e:  # noqa: BLE001
+                return {"status": "error", "error": f"The areas can't be reached right now: {e}"}
+            principal = _principal(area, disponiveis)
             if principal is None:
-                nomes = ", ".join(a["area"] for a in areas_em_producao()) or "none"
+                nomes = ", ".join(a["area"] for a in disponiveis) or "none"
                 return {"status": "error", "error": f"There is no area '{area}'. Areas: {nomes}"}
             card = await registry_client.get_card(principal, STAGE_PRODUCAO)
             if card is None:

@@ -37,7 +37,7 @@ def free_port() -> int:
 
 
 class CallerModel(BaseLlm):
-    """Modelo falso do agente A: chama o agente B e devolve a resposta dele."""
+    """Modelo falso do agente A: procura quem sabe, chama-o e devolve a resposta dele."""
 
     model: str = "falso-a"
 
@@ -46,12 +46,16 @@ class CallerModel(BaseLlm):
     ) -> AsyncGenerator[LlmResponse, None]:
         last = llm_request.contents[-1]
         responses = [p.function_response for p in last.parts if p.function_response]
-        if responses:
+        if not responses:
+            call = types.FunctionCall(name="find_agents", args={"capability": "currency"})
+            yield LlmResponse(content=types.Content(role="model", parts=[types.Part(function_call=call)]))
+            return
+        if responses[0].name == "call_agent":
             text = f"O agente B disse: {responses[0].response.get('response')}"
             yield LlmResponse(content=types.Content(role="model", parts=[types.Part(text=text)]))
             return
         call = types.FunctionCall(
-            name="call_agent", args={"agent_name": "agente_b", "message": "Olá B, que horas são?"}
+            name="call_agent", args={"agent_name": responses[0].response["agents"][0]["name"], "message": "Olá B, que horas são?"}
         )
         yield LlmResponse(content=types.Content(role="model", parts=[types.Part(function_call=call)]))
 

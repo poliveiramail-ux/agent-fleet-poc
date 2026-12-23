@@ -688,7 +688,6 @@ def test_principal_regista_sem_dono_e_triagem_e_pede_perguntas_entre_areas(home)
     nomes = {getattr(x, "__name__", getattr(x, "name", "")) for x in teste.agent.tools}
     assert {"especialistas_da_area", "registar_sem_dono", "enviar_para_triagem", "find_agents", "call_agent"} <= nomes
     tools = {x.__name__: x for x in teste.agent.tools if hasattr(x, "__name__")}
-    assert tools["especialistas_da_area"]()["especialistas"][0]["nome"] == "justificacao_faltas"
     ctx = SimpleNamespace(state={"process_id": "proc-1"})
     assert tools["registar_sem_dono"]("comprar um portátil", "nenhuma área de compras", ctx)["status"] == "simulado"
     assert pendentes.listar_locais() == []

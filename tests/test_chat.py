@@ -70,13 +70,13 @@ async def test_chat_dos_colaboradores(home):
             # Agentes só em teste: o chat não os vê nem os chama.
             await portal.post("/api/criador", json={"texto": "Sim, pode criar."})
             assert ciclo.Componente(ciclo.AGENTE, "principal_faltas_e_justificacoes").em_teste
-            assert areas_em_producao() == []
+            assert await areas_em_producao() == []
             r = (await portal.post("/api/chat/mensagem", json={**ana, "texto": "Que faltas são justificadas?"})).json()
             assert r["mensagem"]["texto"] == "No area handles this yet." and r["mensagem"]["areas"] == []
 
             # Em produção: a receção passa o pedido ao principal da área, por A2A.
             await _aprovar(portal)
-            areas = areas_em_producao()
+            areas = await areas_em_producao()
             assert [a["area"] for a in areas] == ["Faltas e justificações"]
             assert areas[0]["trata"] == ["Trata justificações de faltas dos colaboradores."]
             r = (await portal.post("/api/chat/mensagem", json={**ana, "texto": "Que faltas são justificadas?"})).json()

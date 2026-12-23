@@ -15,8 +15,8 @@ from google.adk.models import BaseLlm
 from google.adk.tools import ToolContext
 from google.adk.tools.skill_toolset import SkillToolset
 
-from . import caminhos, catalogo, registry_client
-from .a2a_tools import make_a2a_tools
+from . import caminhos, cartoes, catalogo, registry_client
+from .a2a_tools import anotar_listados, make_a2a_tools
 from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
 from .events import get_event_logger
@@ -64,6 +64,11 @@ ANTHROPIC_PREFIX = "anthropic/"
 NIVEIS_RACIOCINIO = {"minimal", "low", "medium", "high"}
 LAST_ANSWER_KEY = "temp:fleet_ultima_resposta"
 CANAIS = {"portal": "portal", "sandbox": "portal (test)", "testes": "test questions", "gatilho": "email inbox"}
+
+
+def _fases_visiveis(stage: str) -> str:
+    """Fases do registo que um agente vê: em teste, os de teste primeiro e depois os de produção."""
+    return stage if stage == catalogo.STAGE_PRODUCAO else f"{stage},{catalogo.STAGE_PRODUCAO}"
 
 
 def canal_de(user_id: str) -> str:
@@ -199,7 +204,7 @@ class FleetAgent:
 
     # --- agente principal da área ---------------------------------------------
     def especialistas(self) -> list[dict[str, Any]]:
-        """Especialistas da área deste principal (em teste, também os de teste)."""
+        """Especialistas da área, para fazer o cartão deste principal (em teste, também os de teste)."""
         from . import areas
 
         teste = self.stage != catalogo.STAGE_PRODUCAO
@@ -216,13 +221,20 @@ class FleetAgent:
         self.config.capabilities = list(dict.fromkeys(c for c in caps if c))
 
     def _ferramenta_especialistas(self):
-        def especialistas_da_area() -> dict[str, Any]:
-            """Lists the specialists in your area: name, what they do and keywords.
+        stages = _fases_visiveis(self.stage)
+
+        async def especialistas_da_area(tool_context: ToolContext) -> dict[str, Any]:
+            """Lists the specialists in your area, from their A2A cards: name, what they do, keywords and skills.
 
             Returns:
                 Specialists you can pass requests to with call_agent.
             """
-            return {"status": "ok", "area": self.config.area, "especialistas": self.especialistas()}
+            try:
+                lista = await cartoes.especialistas_da_area(self.config.area, stages)
+            except Exception as e:  # noqa: BLE001
+                return {"status": "error", "error": f"Registry unavailable: {e}"}
+            anotar_listados(tool_context, [e["nome"] for e in lista])
+            return {"status": "ok", "area": self.config.area, "especialistas": lista}
 
         return especialistas_da_area
 
@@ -274,16 +286,21 @@ class FleetAgent:
     def _ferramenta_areas(self):
         from . import areas
 
-        teste = self.stage != catalogo.STAGE_PRODUCAO
+        stages = _fases_visiveis(self.stage)
         minha = self.config.area
 
-        def areas_da_organizacao() -> dict[str, Any]:
-            """Lists the organisation's other areas: name, main agent, what they handle and keywords.
+        async def areas_da_organizacao(tool_context: ToolContext) -> dict[str, Any]:
+            """Lists the organisation's other areas, from the A2A cards: name, main agent, what they handle and keywords.
 
             Returns:
                 The other areas and the name of each one's main agent (call it with call_agent).
             """
-            lista = [a for a in areas.resumo_areas(incluir_teste=teste) if not areas.mesma_area(a["area"], minha)]
+            try:
+                todas = await cartoes.areas_com_principal(stages)
+            except Exception as e:  # noqa: BLE001
+                return {"status": "error", "error": f"Registry unavailable: {e}"}
+            lista = [a for a in todas if not areas.mesma_area(a["area"], minha)]
+            anotar_listados(tool_context, [a["principal"] for a in lista])
             return {"status": "ok", "areas": lista}
 
         return areas_da_organizacao
