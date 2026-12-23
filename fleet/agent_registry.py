@@ -34,6 +34,7 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 import unicodedata
 from typing import Any
@@ -55,6 +56,8 @@ _STOP = {
 }
 
 _creds = None
+# Os primeiros pedidos saem em paralelo, cada um na sua thread: só uma obtém o token.
+_creds_lock = threading.Lock()
 # (tipo, chave...) -> (quando expira, valor)
 _cache: dict[tuple, tuple[float, Any]] = {}
 # Um cliente HTTP por event loop (reutiliza a ligação HTTPS).
@@ -180,11 +183,12 @@ def _headers_sync() -> dict[str, str]:
     import google.auth
     from google.auth.transport.requests import Request
 
-    if _creds is None:
-        _creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
-    if not _creds.valid:
-        _creds.refresh(Request())
-    return _headers(_creds)
+    with _creds_lock:
+        if _creds is None:
+            _creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
+        if not _creds.valid:
+            _creds.refresh(Request())
+        return _headers(_creds)
 
 
 def _client() -> httpx.AsyncClient:

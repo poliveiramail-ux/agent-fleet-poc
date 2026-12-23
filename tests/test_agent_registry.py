@@ -185,3 +185,44 @@ def test_a_primeira_skill_do_cartao_e_o_proprio_agente():
     c = card("ferias", "Consulta saldos", ["saldo"])
     c["skills"].append({"id": "ferias.marcar-dias", "name": "marcar-dias", "description": "Marca", "tags": ["fleet-interno"]})
     assert agent_card.apresentacao(c) == ["Consulta saldos", "Consulta saldos", "saldo", "marcar-dias", "Marca"]
+
+
+def test_primeiros_pedidos_em_paralelo_levam_todos_um_token(monkeypatch):
+    """Ao arrancar, vários cartões são lidos ao mesmo tempo: nenhum pedido pode sair sem token (401)."""
+    import threading
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    import google.auth
+
+    criadas = []
+    todas = threading.Barrier(3)
+
+    class Credenciais:
+        quota_project_id = "p"
+        token = None
+
+        @property
+        def valid(self):
+            return self.token is not None
+
+        def refresh(self, _request):
+            time.sleep(0.2)
+            self.token = "token"
+
+    def default(scopes=None):
+        ordem = len(criadas)
+        criadas.append(1)
+        time.sleep(0.03 * ordem)  # sem o cadeado, uma credencial nova substitui a que já tinha token
+        return Credenciais(), "p"
+
+    monkeypatch.setattr(google.auth, "default", default)
+    monkeypatch.setattr(agent_registry, "_creds", None)
+
+    def pedir(_):
+        todas.wait()
+        return agent_registry._headers_sync()["Authorization"]
+
+    with ThreadPoolExecutor(3) as ex:
+        assert list(ex.map(pedir, range(3))) == ["Bearer token"] * 3
+    assert len(criadas) == 1
