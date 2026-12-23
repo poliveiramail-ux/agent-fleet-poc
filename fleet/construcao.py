@@ -14,8 +14,10 @@ Os avisos ficam no portal, no menu Pending (pendentes()).
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 import os
+import re
 from typing import Any
 
 import yaml
@@ -29,6 +31,8 @@ logger = logging.getLogger(__name__)
 
 EM_PARALELO = 4  # definições escritas ao mesmo tempo
 CONFIRMAR, RECUSAR, REABRIR = "confirmar", "recusar", "reabrir"
+
+ACORDADO = "AGREED FOR THIS PROCESS:"  # título, nas instruções, do que as pessoas definiram nos requisitos
 
 
 class NaoPode(RuntimeError):
@@ -259,6 +263,7 @@ def passar_a_teste(nome: str, por: str) -> None:
     for tipo, item in _itens(p):
         comp = componentes[(tipo, item["nome"])]
         areas.usar_ferramentas(comp, _ferramentas(p, tipo, item)[0])
+        _juntar_acordado(comp, _acordado(p, tipo, item))
         if tipo == ciclo.AGENTE:
             caminhos.nascer(comp.nome, STAGE_TESTE, nome, {r: titulos[r] for r in referencias[comp.nome]})
     for comp in componentes.values():
@@ -266,6 +271,32 @@ def passar_a_teste(nome: str, por: str) -> None:
     p["em_teste"] = {"em": ciclo.agora(), "por": por}
     _anotar(p, por, "moved to testing")
     processos.gravar(p)
+
+
+def _acordado(p: dict[str, Any], tipo: str, item: dict[str, Any]) -> list[str]:
+    """O que as pessoas definiram (documentos, modelos, regras) para os passos deste agente ou skill."""
+    passos = {x["numero"] for x in redator.do_item(p, tipo, item["nome"])}
+    propostos = {r["detalhe"] for r in p["requisitos"]}
+    return [f"- {r['detalhe']}: " + (r["nota"] or "it is ready, but no details were given here. Ask for them if you need them.")
+            for r in processos.requisitos(p)
+            if r["tipo"] == processos.OUTRO and r["detalhe"] in propostos and (not r["passos"] or passos & set(r["passos"]))]
+
+
+def _juntar_acordado(comp: ciclo.Componente, linhas: list[str]) -> None:
+    """Põe as definições no fim das instruções, no lugar das que lá estavam de uma passagem anterior.
+
+    O texto do agente pode referir o título a meio de uma frase: só conta sozinho numa linha.
+    """
+    skill = comp.tipo == ciclo.SKILL
+    d, corpo = ciclo.ler_skill_md(comp.ficheiro) if skill else (copy.deepcopy(comp.definicao()), "")
+    atual = corpo if skill else d["instruction"]
+    novo = "\n\n".join(x for x in (re.split(rf"(?m)^{ACORDADO}$", atual)[0].strip(), "\n".join([ACORDADO, *linhas]) if linhas else "") if x)
+    if novo == atual.strip():
+        return
+    if skill:
+        areas.gravar_definicao(comp, d, novo)
+    else:
+        areas.gravar_definicao(comp, {**d, "instruction": novo + "\n"})
 
 
 # --- apagar --------------------------------------------------------------------------

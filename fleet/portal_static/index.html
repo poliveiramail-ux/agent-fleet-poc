@@ -617,7 +617,7 @@ function desenharPassoSeguinte(el, r, nome) {
       const acao = b.dataset.abrir, passo = r.passos.find(x => x.numero === q.passos[0]);
       zona.innerHTML = `<form style="display:grid;gap:8px;margin-top:8px;max-width:460px">
         ${acao === "definir" ? `${passo.prazo ? "" : `<label>Deadline<input name="prazo" placeholder="for example: 2 working days"></label>`}${passo.se_recusar ? "" : `<label>What happens if they refuse or don't answer<input name="se_recusar"></label>`}`
-          : `<label>${acao === "recusar" ? "Why is it refused?" : "Note (optional)"}<input name="nota" ${acao === "recusar" ? "required" : ""}></label>`}
+          : `<label>${acao === "recusar" ? "Why is it refused?" : "What was decided, or where to find it (the agents of these steps will use it)"}<input name="nota" ${acao === "recusar" ? "required" : ""}></label>`}
         <div><button class="${acao === "recusar" ? "nok" : "prim"}">${{ definir: "Save", recusar: "Refuse", confirmar: "Confirm it is done" }[acao]}</button> <button type="button" data-cancelar>Cancel</button></div></form>`;
       const form = zona.firstElementChild;
       form.querySelector("input").focus();

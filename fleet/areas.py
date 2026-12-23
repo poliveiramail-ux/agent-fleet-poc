@@ -219,8 +219,13 @@ def usar_ferramentas(c: ciclo.Componente, novas: list[dict[str, str]]) -> None:
     onde.pop(pede, None)
     if pedidas:
         onde[pede] = pedidas
+    gravar_definicao(c, d, corpo)
+
+
+def gravar_definicao(c: ciclo.Componente, d: dict[str, Any], corpo: str = "") -> None:
+    """Escreve o agent.yaml (com os comentários que tinha) ou o SKILL.md (d é o cabeçalho e corpo as instruções)."""
     texto = yaml.safe_dump(d, allow_unicode=True, sort_keys=False, width=100)
-    if skill:
+    if c.tipo == ciclo.SKILL:
         texto = f"---\n{texto}---\n\n{corpo}\n"
     else:
         texto = "".join(l + "\n" for l in c.ficheiro.read_text(encoding="utf-8").splitlines() if l.startswith("#")) + texto

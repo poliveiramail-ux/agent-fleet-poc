@@ -62,7 +62,7 @@ The page lists each requirement with who is responsible, and the same items show
 |---|---|
 | Area with approver, tool, permission, access to a data source | on its own, when the platform sees it is ready (**Check now** looks right away) |
 | Deadline of a person, and what happens if they refuse or don't answer | **Define**, on the page |
-| Access to an external system, documents, rules | the person responsible clicks **Done**; the name and time are kept |
+| Access to an external system, documents, rules | the person responsible clicks **Done** and writes what was decided; the name and time are kept |
 | Test cases for the whole process | ask for them in the chat |
 
 An access can be **refused**, with the reason. The process then waits: **Another solution** asks the
@@ -71,7 +71,8 @@ Never write passwords or keys here: the technical team configures them.
 
 ## Move to testing
 
-With nothing missing, **Move to testing** puts all the new agents and skills in testing at once. The new
+With nothing missing, **Move to testing** puts all the new agents and skills in testing at once. What was
+decided in the requirements (documents, templates, rules) is added at the end of the instructions of the agents and skills that need it. The new
 agents are born with references to the agents of the steps that follow theirs, even in another area. From
 then on these follow the same rules as the ones agents discover: they are forgotten when they stop being valid.
 An agent of a process can't be approved on its own, because a process goes to production as a whole.
