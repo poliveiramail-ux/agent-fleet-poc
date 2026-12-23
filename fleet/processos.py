@@ -184,9 +184,9 @@ def proprios(processo: dict[str, Any], tipo: str) -> set[str]:
 
 
 def _tem(comp: ciclo.Componente, sem: str = "") -> set[tuple[str, str]]:
-    """As ferramentas que um agente já tem, dele ou de uma skill (menos a skill `sem`)."""
+    """As ferramentas que um agente já tem, dele ou de uma skill que não esteja retirada (menos a skill `sem`)."""
     skills = [ciclo.Componente(ciclo.SKILL, s) for s in comp.skills_ligadas() if s != sem]
-    todas = [*comp.ferramentas, *(f for s in skills if s.existe for f in s.ferramentas)]
+    todas = [*comp.ferramentas, *(f for s in skills if s.existe and s.estado() != ciclo.RETIRADO for f in s.ferramentas)]
     return {(f.get("tipo", ""), f.get("fonte") or "") for f in todas}
 
 

@@ -307,6 +307,10 @@ def interpretar(resposta: str) -> tuple[str, str, str]:
 async def destino(p: dict[str, Any]) -> dict[str, Any]:
     """O cartão, no registo, de quem faz o passo: o agente da proposta ou, se já lá não estiver, o principal da área."""
     if card := await registry_client.get_card(p["quem"], STAGES):
+        if p["skill"] and p["skill"] not in {s.get("name") for s in card.get("skills") or []}:
+            # Sem a cópia de teste no registo, respondia a de produção, que ainda não tem o skill novo.
+            raise NaoVale(f"The card of {p['quem']} in the registry doesn't have the skill {p['skill']} yet. "
+                          "Its test copy may not have reached the registry: see the portal's log, and try again.")
         return card
     for a in await cartoes.areas_com_principal(STAGES):
         if areas.mesma_area(a["area"], p["area"]) and (card := await registry_client.get_card(a["principal"], STAGES)):

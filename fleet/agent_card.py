@@ -67,7 +67,7 @@ def build_card_dict(cfg: AgentConfig, skills: list[LoadedSkill]) -> dict[str, An
             "id": cfg.name,
             "name": cfg.name,
             "description": cfg.description,
-            "tags": list(cfg.capabilities) + etiquetas_de_papel(cfg),
+            "tags": (list(cfg.capabilities) + etiquetas_de_papel(cfg)) or [cfg.name],
         }
     ]
     for s in skills:
@@ -76,7 +76,7 @@ def build_card_dict(cfg: AgentConfig, skills: list[LoadedSkill]) -> dict[str, An
                 "id": f"{cfg.name}.{s.name}",
                 "name": s.name,
                 "description": s.description,
-                "tags": list(s.tags),
+                "tags": list(s.tags) or [s.name],  # o Agent Registry recusa um cartão com uma skill sem etiquetas
                 "examples": list(s.examples),
             }
         )
