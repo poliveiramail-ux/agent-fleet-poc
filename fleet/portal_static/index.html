@@ -83,6 +83,9 @@
   .legend span { margin-right: 14px; font-size: 12px; color: var(--muted); }
   svg text { font: 12px system-ui, sans-serif; }
   ul.motivos li { margin-bottom: 4px; }
+  .b-novo { color: var(--alt); background: var(--alt-bg); }
+  .chat.baixo { height: 230px; }
+  .rolar { overflow-x: auto; }
   .vazio { color: var(--muted); padding: 40px; text-align: center; }
 </style>
 </head>
@@ -97,6 +100,7 @@
 <div class="layout" id="layout">
   <nav aria-label="Main menu">
     <a href="#agentes" data-menu="agentes" title="Agents"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 8V4M9 13h.01M15 13h.01"/></svg><span class="rotulo">Agents</span></a>
+    <a href="#processos" data-menu="processos" title="Processes"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="6" r="2.2"/><circle cx="19" cy="12" r="2.2"/><circle cx="5" cy="18" r="2.2"/><path d="M7.2 6H10c3 0 3 6 6.8 6M7.2 18H10c3 0 3-6 6.8-6"/></svg><span class="rotulo">Processes</span></a>
     <a href="#testes" data-menu="testes" title="Tests"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg><span class="rotulo">Tests</span><span class="conta" id="conta-testes" title="Waiting to be tested"></span></a>
     <a href="#monitor" data-menu="monitor" title="Monitoring"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg><span class="rotulo">Monitoring</span></a>
     <a href="#admin" data-menu="admin" title="Administration"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/><circle cx="12" cy="12" r="6.4"/></svg><span class="rotulo">Administration</span></a>
@@ -115,8 +119,8 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const md = s => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
 const badge = e => `<span class="badge b-${e}">${ROTULO[e] || e}</span>`;
 
-async function api(path, body) {
-  const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+async function api(path, body, metodo = "GET") {
+  const r = await fetch(path, body === undefined ? { method: metodo } : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.detail || r.statusText);
   return data;
@@ -145,7 +149,7 @@ function desenharLista() {
 const porTestar = () => st.estado.componentes.filter(c => !["producao", "retirado"].includes(c.estado));
 
 function desenharMenu(h) {
-  const menu = !h || h === "criar" ? "agentes" : h.startsWith("processo/") ? "monitor" : ["testes", "monitor", "admin"].includes(h) ? h : "agentes";
+  const menu = !h || h === "criar" ? "agentes" : h.startsWith("processo/") ? "monitor" : h.startsWith("processos/") ? "processos" : ["processos", "testes", "monitor", "admin"].includes(h) ? h : "agentes";
   document.querySelectorAll("nav a").forEach(a => {
     a.classList.toggle("ativo", a.dataset.menu === menu);
     if (a.dataset.menu === menu) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
@@ -170,7 +174,7 @@ function desenharConversa(id) {
   el.scrollTop = el.scrollHeight;
 }
 
-function ligarChat(id, url, depois) {
+function ligarChat(id, url, depois, extra = {}) {
   const input = document.getElementById(`in-${id}`), btn = document.getElementById(`btn-${id}`);
   const enviar = async () => {
     const texto = input.value.trim();
@@ -180,7 +184,7 @@ function ligarChat(id, url, depois) {
     st.conversas[id].push({ quem: "aviso", texto: "thinking…" });
     desenharConversa(id);
     try {
-      const r = await api(url, { texto, sessao: st.sessoes[id] });
+      const r = await api(url, { texto, sessao: st.sessoes[id], ...extra });
       st.sessoes[id] = r.sessao;
       st.conversas[id].pop();
       st.conversas[id].push({ quem: "ele", texto: r.resposta || "(no answer)", ferramentas: r.ferramentas });
@@ -416,6 +420,155 @@ async function vistaComponente(tipo, nome) {
 }
 
 function alertar(e) { alert(e.message); }
+
+// --- processes: describe, see the proposal, keep it ------------------------------
+const TIPO_PASSO = { agente: "agent", sistema: "external system", pessoa: "person" };
+const COR_PASSO = { agente: ["#fff", "#9aa3ae"], sistema: ["#e6eff9", "#2f5bd3"], pessoa: ["#fdf4e3", "#b7791f"] };
+
+async function vistaProcessos() {
+  const p = document.getElementById("principal");
+  let r;
+  try { r = await api("/api/processos"); }
+  catch (e) { p.innerHTML = `<h2 style="margin-top:0">Processes</h2><p class="erro">${esc(e.message)}</p>`; return; }
+  if (location.hash !== "#processos") return;
+  p.innerHTML = `
+    <div style="display:flex;align-items:center;gap:12px"><h2 style="margin:0">Processes</h2><span style="flex:1"></span>
+      <button class="prim" onclick="location.hash='#processos/novo'">+ Describe a process</button></div>
+    <p class="muted">A process is a set of agents and skills that follow a sequence. Describe one and see which areas, agents and skills it needs.</p>
+    <div class="card">${r.processos.length ? `<table><thead><tr><th>Process</th><th>Status</th><th>Owner area</th><th>Steps</th><th>Areas involved</th><th>Changed</th></tr></thead><tbody>
+      ${r.processos.map(x => `<tr><td><a href="#processos/${esc(x.nome)}"><b>${esc(x.titulo)}</b></a><div class="muted">${esc(x.descricao)}</div></td>
+        <td><span class="badge b-novo">Proposal</span></td><td>${esc(x.area)}</td><td>${x.passos}</td><td>${esc(x.areas.join(", "))}</td>
+        <td class="muted" style="white-space:nowrap">${esc(fmtHora(x.alterado))}</td></tr>`).join("")}</tbody></table>`
+      : `<div class="vazio">No processes yet.</div>`}</div>`;
+}
+
+function vistaProcessoNovo() {
+  const id = "processo-novo";
+  if (!st.conversas[id]) st.conversas[id] = [{ quem: "ele", texto: "Hi! Describe the process in your own words: what starts it, what happens step by step, who decides and which systems are used. You can write in your language. I'll look at what already exists and propose the areas, agents and skills." }];
+  document.getElementById("principal").innerHTML = `
+    <p style="margin-top:0"><a href="#processos">← Processes</a></p>
+    <h2 style="margin-top:0">Describe a process</h2>
+    <p class="muted">The proposal appears here as soon as there is a first version, and is saved. No agents are created.</p>
+    <div class="card">${chatHtml(id, "Describe the process…")}</div>`;
+  ligarChat(id, "/api/processos/conversa", async r => {
+    if (!r.processo) return;
+    delete st.conversas[id]; delete st.sessoes[id];  // from now on the conversation is kept with the process
+    delete st.conversas["processo-" + r.processo];
+    if (location.hash === "#processos/novo") location.hash = "#processos/" + r.processo;
+  });
+}
+
+function quemFaz(x) {
+  const s = x.situacao;
+  if (x.tipo === "pessoa") return esc(x.quem);
+  const marca = { novo: ["New", "b-novo"], existe: ["Exists", "b-producao"], muda: ["Exists, changes", "b-teste"], desapareceu: ["No longer exists", "b-erro"] }[s.agente];
+  const nome = s.estado ? `<a href="#agente/${esc(x.quem)}">${esc(x.quem)}</a>` : esc(x.quem);
+  return `${nome} <span class="badge ${marca[1]}">${marca[0]}</span>` + (x.skill ? `<div class="muted">skill ${esc(x.skill)}${x.skill_novo ? ' <span class="badge b-novo">New</span>' : ""}</div>` : "");
+}
+
+function detalhesPasso(x) {
+  const linhas = [
+    x.sistema && `System: ${x.sistema}${x.acesso ? ` (${x.acesso})` : ""}`,
+    x.ferramentas.length && "Tools: " + x.ferramentas.map(f => f.tipo + (f.fonte ? ` on ${f.fonte}` : "") + (f.existe ? "" : " (missing)")).join(", "),
+    x.espera_por && `Waits for: ${x.espera_por}`, x.prazo && `Deadline: ${x.prazo}`,
+    x.se_recusar && `If refused or not answered: ${x.se_recusar}`, x.se_falhar && `If it fails: ${x.se_falhar}`,
+  ].filter(Boolean);
+  return `${esc(x.descricao)}${linhas.map(l => `<div class="muted">${esc(l)}</div>`).join("")}`;
+}
+
+async function vistaDesenho(nome) {
+  const p = document.getElementById("principal"), aqui = "#processos/" + nome, id = "processo-" + nome;
+  let r;
+  try { r = await api("/api/processos/" + encodeURIComponent(nome)); }
+  catch (e) { p.innerHTML = `<p style="margin-top:0"><a href="#processos">← Processes</a></p><p class="erro">${esc(e.message)}</p>`; return; }
+  if (location.hash !== aqui) return;  // the person went somewhere else meanwhile
+  st.conversas[id] ||= r.conversa.map(m => ({ ...m }));
+  const novasAreas = r.areas.filter(a => a.nova).map(a => a.area), principais = r.areas.filter(a => a.principal_novo);
+  const lista = (titulo, itens) => itens.length ? `<h4 style="margin:12px 0 4px">${titulo}</h4><ul style="margin:0;padding-left:20px">${itens.map(i => `<li>${i}</li>`).join("")}</ul>` : "";
+  p.innerHTML = `
+    <p style="margin-top:0"><a href="#processos">← Processes</a></p>
+    <div style="display:flex;align-items:center;gap:12px"><h2 style="margin:0">${esc(r.titulo)}</h2><span class="badge b-novo">Proposal</span><span style="flex:1"></span>
+      <button class="nok" id="apagar">Delete</button></div>
+    <p class="muted">${esc(r.descricao)} Owner area: ${esc(r.area)}. Saved ${esc(fmtHora(r.alterado))}. No agents have been created.</p>
+    ${r.erro_areas ? `<p class="erro">The list of areas could not be read, so new areas are not marked: ${esc(r.erro_areas)}</p>` : ""}
+    <div class="card">${chatHtml(id, "Ask for a change or answer the question…").replace('class="chat"', 'class="chat baixo"')}</div>
+    <div class="card"><div class="rolar" id="diagrama"></div>
+      <div class="legend" style="margin-top:8px">${Object.entries(TIPO_PASSO).map(([k, t]) => `<span><span style="display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;background:${COR_PASSO[k][0]};border:1px solid ${COR_PASSO[k][1]}"></span> ${t}</span>`).join("")}${r.passos.some(x => x.se_recusar_volta_a) ? "<span>⇠ if refused</span>" : ""}</div></div>
+    <div class="card rolar"><h3 style="margin-top:0">Steps</h3><table><thead><tr><th>Step</th><th>Area</th><th>Who does it</th><th>Details</th></tr></thead><tbody>
+      ${r.passos.map(x => `<tr><td><b>${x.numero}. ${esc(x.titulo)}</b><div class="muted">${TIPO_PASSO[x.tipo]}</div></td><td>${esc(x.area)}${novasAreas.includes(x.area) ? ' <span class="badge b-teste">New area</span>' : ""}</td><td>${quemFaz(x)}</td><td>${detalhesPasso(x)}</td></tr>`).join("")}
+    </tbody></table></div>
+    <div class="grid2">
+      <div class="card"><h3 style="margin-top:0">What it would create</h3>
+        ${lista("New agents", r.agentes.map(a => `<b>${esc(a.nome)}</b>: ${esc(a.descricao)}${(r.referencias[a.nome] || []).length ? `<div class="muted">Born knowing: ${esc(r.referencias[a.nome].join(", "))}</div>` : ""}`))}
+        ${lista("New skills", r.skills.map(s => `<b>${esc(s.nome)}</b>, taught to ${esc(s.agente)}: ${esc(s.descricao)}`))}
+        ${lista("Area main agents, created by the platform", principais.map(a => `${esc(a.principal_novo)} <span class="muted">(${esc(a.area)})</span>`))}
+        ${lista("New areas", novasAreas.map(esc))}
+        ${r.agentes.length || r.skills.length ? "" : `<p class="muted">No new agents or skills: what exists is enough.</p>`}</div>
+      <div class="card"><h3 style="margin-top:0">What is needed before testing</h3>
+        ${r.requisitos.length ? `<table><thead><tr><th>Requirement</th><th>Steps</th><th>Responsible</th></tr></thead><tbody>${r.requisitos.map(q => `<tr><td>${esc(q.detalhe)}</td><td>${esc(q.passos.join(", ") || "all")}</td><td>${esc(q.responsavel)}</td></tr>`).join("")}</tbody></table>` : `<p class="muted">Nothing identified yet.</p>`}
+        ${lista("Assumptions to confirm", r.suposicoes.map(esc))}</div>
+    </div>`;
+  desenharProcesso(document.getElementById("diagrama"), r);
+  const apagar = document.getElementById("apagar");
+  apagar.onclick = async () => {
+    if (!apagar.dataset.certo) { apagar.dataset.certo = "1"; apagar.textContent = "Delete for good?"; return; }
+    try { await api(aqui.replace("#processos", "/api/processos"), undefined, "DELETE"); }
+    catch (e) { apagar.textContent = e.message; return; }
+    delete st.conversas[id];
+    location.hash = "#processos";
+  };
+  ligarChat(id, "/api/processos/conversa", async x => {
+    if (x.ferramentas.some(f => f.nome === "guardar_proposta" && f.status === "ok") && location.hash === aqui) await vistaDesenho(nome);
+  }, { processo: nome });
+}
+
+// One lane per area, time from top to bottom. Links go through the gaps between rows and
+// along the lane borders, so that they never cross a box.
+function desenharProcesso(el, r) {
+  const LANE = 200, BW = 164, BH = 62, GAP = 46, TOPO = 58, areas = r.areas.map(a => a.area);
+  const ocupado = new Set(), pos = {};
+  [...r.passos].sort((a, b) => a.nivel - b.nivel || a.numero - b.numero).forEach(x => {
+    const c = areas.indexOf(x.area);
+    let l = Math.max(x.nivel, ...x.depois_de.map(n => pos[n].l + 1));
+    while (ocupado.has(c + ":" + l)) l++;
+    ocupado.add(c + ":" + l);
+    pos[x.numero] = { c, l, x: c * LANE + LANE / 2, y: TOPO + l * (BH + GAP) };
+  });
+  const W = areas.length * LANE, H = TOPO + (Math.max(...Object.values(pos).map(q => q.l)) + 1) * (BH + GAP);
+  const livre = (c, de, ate) => { for (let l = de; l <= ate; l++) if (ocupado.has(c + ":" + l)) return false; return true; };
+  let ligs = "";
+  r.passos.forEach(x => {
+    const b = pos[x.numero];
+    x.depois_de.forEach(n => {
+      const a = pos[n], y1 = a.y + BH, sai = y1 + GAP / 2, entra = b.y - GAP / 2;
+      const caminho = a.c === b.c && livre(a.c, a.l + 1, b.l - 1) ? "" : livre(a.c, a.l + 1, b.l - 1) ? `V${entra}H${b.x}` : livre(b.c, a.l + 1, b.l - 1) ? `V${sai}H${b.x}` : `V${sai}H${(b.c >= a.c ? a.c + 1 : a.c) * LANE}V${entra}H${b.x}`;
+      ligs += `<path d="M${a.x},${y1}${caminho}V${b.y - 1}" fill="none" stroke="#8a94a3" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#pseta)"/>`;
+    });
+    if (x.se_recusar_volta_a) {
+      const a = pos[x.se_recusar_volta_a], borda = (a.c > b.c ? b.c + 1 : b.c) * LANE + (a.c > b.c ? -8 : 8), lado = a.c > b.c ? 1 : -1;
+      ligs += `<path d="M${b.x + lado * BW / 2},${b.y + BH / 2}H${borda}V${a.y + BH + GAP / 2 - 8}H${a.x - 34}V${a.y + BH + 1}" fill="none" stroke="#b7791f" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#psetar)"/>`;
+    }
+  });
+  const corta = (t, n) => t.length > n ? t.slice(0, n - 1) + "…" : t;
+  const caixas = r.passos.map(x => {
+    const { x: cx, y } = pos[x.numero], [fundo, borda] = COR_PASSO[x.tipo];
+    const ls = partirTexto(`${x.numero}. ${x.titulo}`, 23), t = ls.length > 2 ? [ls[0], corta(ls.slice(1).join(" "), 23)] : ls;
+    const novo = x.situacao.agente === "novo" ? " · new" : x.skill_novo ? " · new skill" : "";
+    return `<g><title>${esc(`${x.numero}. ${x.titulo}\n${TIPO_PASSO[x.tipo]} · ${x.quem}\n${x.descricao}`)}</title>
+      <rect x="${cx - BW / 2}" y="${y}" width="${BW}" height="${BH}" rx="9" fill="${fundo}" stroke="${borda}" stroke-width="1.5"/>
+      ${t.map((l, i) => `<text x="${cx}" y="${y + (t.length > 1 ? 18 : 25) + i * 15}" text-anchor="middle" style="font-weight:600" fill="#1d2228">${esc(l)}</text>`).join("")}
+      <text x="${cx}" y="${y + 51}" text-anchor="middle" style="font-size:10.5px" fill="#67707b">${esc(corta(x.quem, 27 - novo.length))}${novo}</text></g>`;
+  }).join("");
+  const faixas = r.areas.map((a, i) => {
+    const ls = partirTexto(a.area, 26).slice(0, a.nova ? 1 : 2), cx = i * LANE + LANE / 2;
+    return `<rect x="${i * LANE}" y="0" width="${LANE}" height="${H}" fill="${i % 2 ? "#fff" : "#f3f5f7"}"/>
+      ${ls.map((l, k) => `<text x="${cx}" y="${20 + k * 15}" text-anchor="middle" style="font-weight:600" fill="#1d2228">${esc(l)}</text>`).join("")}
+      ${a.nova ? `<text x="${cx}" y="35" text-anchor="middle" style="font-size:11px" fill="#b7791f">new area</text>` : ""}`;
+  }).join("");
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" style="display:block;margin:0 auto;min-width:${Math.min(W, 640)}px;max-width:100%" role="img" aria-label="Steps of the process by area">
+    <defs>${[["pseta", "#8a94a3"], ["psetar", "#b7791f"]].map(([i, c]) => `<marker id="${i}" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="${c}"/></marker>`).join("")}</defs>
+    ${faixas}${ligs}${caixas}</svg>`;
+}
 
 // --- monitoring ----------------------------------------------------------------
 const ESTADO_PROC = { respondido: "b-producao", erro: "b-erro", "em curso": "b-teste" };
@@ -835,6 +988,9 @@ async function rota() {
   desenharMenu(h);
   if (!h || h === "criar") return vistaCriar();
   if (h === "agentes") return vistaAgentes();
+  if (h === "processos") return vistaProcessos();
+  if (h === "processos/novo") return vistaProcessoNovo();
+  if (h.startsWith("processos/")) return vistaDesenho(h.slice(10));
   if (h === "testes") return vistaTestes();
   if (h === "admin") return vistaAdmin();
   if (h === "monitor") return vistaMonitor();

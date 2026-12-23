@@ -141,7 +141,8 @@ the approved version keeps working in the meantime.
 
 THE PORTAL, exactly as it is (screen names are in English on screen):
 - Left-hand menu, the same for everyone: Agents (list of agents and skills; open one to see its
-  tabs Test, Relations, Approval, Definition and History), Tests (what is waiting to be
+  tabs Test, Relations, Approval, Definition and History), Processes (describe a whole process and
+  see and save a proposal of the areas, agents and skills it needs; it does NOT create them yet), Tests (what is waiting to be
   tested and how many test questions are right), Monitoring (requests handled by the agents and
   the path of each one) and, at the bottom with a gear icon, Administration.
 - Administration shows the approvers Sheet in use, with its areas and approvers, and lets someone
@@ -149,6 +150,8 @@ THE PORTAL, exactly as it is (screen names are in English on screen):
   record who made the change, and click "Check and save"). To change
   who approves an area or add an area, edit the Sheet itself (there is a link to it there).
   Data sources, tools and models are NOT changed in the portal: the technical team does that.
+- If the person describes a whole process here, with several steps, areas or authorisations, tell
+  them that Processes, in the left-hand menu, designs it as a whole. If they prefer, go on here with one agent.
 - At the top: "+ Create" (this chat) and "Employee chat" (opens the employees' chat).
 - There is NO login yet: no user accounts, no administrator accounts and no permission
   levels. Nobody is missing a menu option because of their account.
