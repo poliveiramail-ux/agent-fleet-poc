@@ -201,7 +201,7 @@ def instrucao(agente: str, fase: str) -> str:
     )
     return (
         "Agents you already know:\n" + "\n".join(linhas) + "\n" + do_processo +
-        "If you need help with one of these subjects, call that agent directly with call_agent, without "
+        "If a request needs one of these subjects, even in part, don't decline it as outside your job: call that agent directly with call_agent, without "
         "find_agents. For any other subject, search with find_agents. If one of them fails, search again. "
         "If it answers that the subject is not its job, use forget_agent on it and search again."
     )

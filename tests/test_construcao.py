@@ -11,7 +11,7 @@ from test_processos import (  # noqa: F401  (casa é uma fixture)
     ArquitetoFalso, _muda_passo, _resposta, admissao, casa, completa, dizer, ferramenta,
 )
 
-from fleet import aprovadores, caminhos, catalogo, ciclo, construcao, fontes, pendentes, processos
+from fleet import aprovadores, caminhos, catalogo, ciclo, construcao, fontes, pendentes, processos, redator
 from fleet.plataforma import copias_desejadas
 
 NOME = "admissao_de_um_colaborador"
@@ -280,3 +280,16 @@ def test_nascer_nao_mexe_no_que_o_agente_descobriu(casa):  # noqa: F811
     caminhos.confirmar("a", "teste", "c", cartao)
     assert caminhos.referencia("a", "teste", "c")["assinatura"] == caminhos.assinatura(cartao)
     assert construcao.pendentes() == []
+
+
+def test_o_redator_recebe_os_nomes_reais_das_ferramentas_e_o_que_falta_definir(casa):  # noqa: F811
+    p = completa(admissao())
+    texto = json.loads(redator.pedido(p, ciclo.SKILL, p["skills"][0]))
+    funcoes = [f for t in texto["its_tools"] for f in t["functions"]]
+    assert "acrescentar_linha_ferias" in funcoes and "sheet_acrescentar" not in json.dumps(texto)
+    contratos = next(a for a in p["agentes"] if a["nome"] == "contratos_trabalho")
+    texto = json.loads(redator.pedido(p, ciclo.AGENTE, contratos))
+    assert "Minuta do contrato" in texto["still_to_define"]
+    contas = next(a for a in p["agentes"] if a["nome"] == "contas_acessos")
+    [t] = json.loads(redator.pedido(p, ciclo.AGENTE, contas))["its_tools"]
+    assert t["not_available_yet"] and t["functions"] == []

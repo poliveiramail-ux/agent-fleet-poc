@@ -118,6 +118,9 @@ const st = { estado: null, sessoes: {}, conversas: {}, separador: "teste", nome:
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const md = s => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+// A main agent with no specialist to route to has nothing to test, so no copy of it runs.
+const semEspecialista = c => c.papel === "principal" && c.estado === "teste" && !(c.instancias && (c.instancias.teste || c.instancias.erro_teste));
+const badgeDe = c => semEspecialista(c) ? `<span class="badge b-rascunho">Waiting for a specialist</span>` : badge(c.estado);
 const badge = e => `<span class="badge b-${e}">${ROTULO[e] || e}</span>`;
 
 async function api(path, body, metodo = "GET") {
@@ -138,7 +141,7 @@ function desenharLista() {
     const items = comps.filter(c => c.tipo === tipo);
     return `<h2>${titulo}</h2>` + (items.length ? items.map(c => `
       <a class="item ${location.hash === `#${c.tipo}/${c.nome}` ? "ativo" : ""}" href="#${c.tipo}/${c.nome}">
-        <div class="nome"><span>${esc(c.nome)}</span>${badge(c.estado)}</div>
+        <div class="nome"><span>${esc(c.nome)}</span>${badgeDe(c)}</div>
         <div class="desc">${esc(c.descricao)}</div>
       </a>`).join("") : `<div class="muted" style="padding:4px 10px">None yet.</div>`);
   };
@@ -148,7 +151,7 @@ function desenharLista() {
 }
 
 // Has a version that is not approved yet and has everything it needs to be tested.
-const porTestar = () => st.estado.componentes.filter(c => !["producao", "retirado"].includes(c.estado) && !c.pendencias.length);
+const porTestar = () => st.estado.componentes.filter(c => !["producao", "retirado"].includes(c.estado) && !c.pendencias.length && !semEspecialista(c));
 
 function desenharMenu(h) {
   const menu = !h || h === "criar" ? "agentes" : h.startsWith("processo/") ? "monitor" : h.startsWith("processos/") ? "processos" : ["processos", "testes", "pendentes", "monitor", "admin"].includes(h) ? h : "agentes";
@@ -231,7 +234,7 @@ function vistaTestes() {
         const certas = c.testes.filter(t => t.ok === true).length, erradas = c.testes.filter(t => t.ok === false).length;
         const porCorrer = c.testes.filter(t => t.resposta == null).length;
         return `<tr><td><b>${esc(c.nome)}</b> <span class="muted">${c.tipo === "skill" ? "skill" : "agent"}</span><div class="muted">${esc(c.descricao)}</div></td>
-          <td>${badge(c.estado)}</td><td>${esc(c.area)}</td>
+          <td>${badgeDe(c)}</td><td>${esc(c.area)}</td>
           <td style="white-space:nowrap">${certas} of ${c.testes.length} right${erradas ? `<div class="erro">${erradas} wrong</div>` : ""}${porCorrer ? `<div class="muted">${porCorrer} not run yet</div>` : ""}</td>
           <td><a href="#${c.tipo}/${esc(c.nome)}"><button>Open test</button></a></td></tr>`;
       }).join("")}</tbody></table>` : `<p class="muted" style="margin:0">Nothing is waiting to be tested.</p>`}</div>`;
@@ -313,7 +316,7 @@ async function vistaComponente(tipo, nome) {
   const tabs = [["teste", "Test"], ["relacoes", "Relations"], ["aprovacao", "Approval"], ["definicao", "Definition"], ["historico", "History"]];
   const p = document.getElementById("principal");
   p.innerHTML = `
-    <div style="display:flex;align-items:center;gap:10px"><h2 style="margin:0">${esc(c.nome)}</h2>${badge(c.estado)}
+    <div style="display:flex;align-items:center;gap:10px"><h2 style="margin:0">${esc(c.nome)}</h2>${badgeDe(c)}
       <span class="muted">${tipo === "skill" ? "skill" : (c.papel === "principal" ? "area main agent" : "agent")}${c.dono ? " · owner: " + esc(c.dono) : ""}${c.area ? " · area: " + esc(c.area) : ""}${(c.aprovadores_autorizados || []).length ? " · approver: " + esc(c.aprovadores_autorizados.join(" or ")) : ""}</span></div>
     <p class="muted" style="margin:6px 0 0">${esc(c.descricao)}</p>
     ${c.erro ? `<p class="erro">${esc(c.erro)}</p>` : ""}

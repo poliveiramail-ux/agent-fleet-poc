@@ -17,7 +17,7 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from pydantic import BaseModel, Field, ValidationError
 
-from . import ciclo, processos
+from . import catalogo, ciclo, processos
 from .builder import resolve_model
 from .criador import DEFAULT_MODEL
 
@@ -27,12 +27,18 @@ You write the definition of ONE digital colleague (an agent), or of ONE ability 
 
 instrucoes: how it does ITS OWN steps, in English, in the second person, with concrete rules: what it receives,
 what it does, with which of its tools, what it returns, and what to do when information is missing.
+- its_tools lists its tools, with the exact names of the functions. Use only those names; if a tool it needs is
+  not there yet, describe the action without inventing a name. Say nothing of tools when the list is empty.
 - Reply in the language of whoever is speaking. Be polite and short.
 - Only what the process says. Never make up rules, deadlines, amounts, people, addresses, systems or legal
-  facts: when something is not defined, it says so and asks.
+  facts: when something is not defined, it says so and asks. still_to_define lists what nobody has decided or provided
+  yet: never fill it in, not even with usual examples (which documents, which fields, which template). Say that
+  it depends on that definition.
 - It never does the work of the other steps, never decides an authorisation that belongs to a person, and never
   passes the process on: the platform keeps the order and starts each step.
-- Never name other agents. For a subject that is not its own, it asks for help by subject.
+- Never name other agents. When a request also needs something that is not its own job (a balance, a rule, a record),
+  it asks for help by subject and uses the answer. Never write that it declines, refuses or can't handle what is
+  outside its scope: colleagues do that part.
 - Never ask for or repeat passwords or access keys.
 testes: 3 to 5 realistic requests, in the language of the process, as they would be written, each with what a good
 answer must contain or do. Include one with information missing. If it changes data, include one that does so.
@@ -56,12 +62,29 @@ def do_item(processo: dict[str, Any], tipo: str, nome: str) -> list[dict[str, An
     return [p for p in processo["passos"] if p["tipo"] != processos.TIPO_PESSOA and p[campo] == nome]
 
 
+def _ferramentas(passos: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """As ferramentas dos passos, com os nomes das funções que o modelo vai ver."""
+    out = []
+    for f in (f for p in passos for f in p["ferramentas"]):
+        t = catalogo.CATALOGO.get(f["tipo"])
+        nova = {"what": t.descricao, "functions": [n.format(fonte=f.get("fonte") or "") for n in t.funcoes]} if t else {
+            "what": f.get("descricao") or f["tipo"], "functions": [], "not_available_yet": True}
+        if nova not in out:
+            out.append(nova)
+    return out
+
+
 def pedido(processo: dict[str, Any], tipo: str, item: dict[str, Any]) -> str:
     passos = do_item(processo, tipo, item["nome"])
+    numeros = {p["numero"] for p in passos}
     return json.dumps({
         "write": "an agent" if tipo == ciclo.AGENTE else f"a skill taught to {item['agente']}",
         "what_it_does": {k: item[k] for k in ("nome", "descricao", "capacidades") if item.get(k)},
-        "its_steps": passos,
+        "its_steps": [{k: v for k, v in p.items() if k != "ferramentas"} for p in passos],
+        "its_tools": _ferramentas(passos),
+        "still_to_define": [r["detalhe"] for r in processos.requisitos(processo)
+                            if r["tipo"] == "outro" and r["estado"] != processos.CONFIRMADO
+                            and (not r["passos"] or numeros & set(r["passos"]))],
         "process": {"titulo": processo["titulo"], "descricao": processo["descricao"], "area": processo["area"],
                     "all_steps_in_order": [{k: p[k] for k in ("numero", "titulo", "tipo", "depois_de", "descricao")}
                                            for p in processo["passos"]]},

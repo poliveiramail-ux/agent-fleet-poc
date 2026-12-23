@@ -30,6 +30,10 @@ A2A_INSTRUCTION = """
 You can ask other agents in the organisation for help:
 - use find_agents to look for agents with the capability you need;
 - use call_agent to send them the request, with all the context they need.
+Your instructions say what your own job is. When a request also needs information or work that is not
+your job, don't refuse that part: ask the agent that handles it, and use its answer. Decline it only when
+no agent can help. This never lets you skip an authorisation or do another agent's work yourself.
+To the person, say what the colleague handles ("the vacation balances agent"), never its internal name.
 From other areas you can only find each area's main agent: that is who you ask.
 If no agent fits, say so clearly instead of making up an answer.
 The platform remembers by itself the agents that helped you, and asks your owner about them

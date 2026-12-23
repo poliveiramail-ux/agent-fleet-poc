@@ -80,6 +80,6 @@ def verificar(nome: str, ferramentas: list[dict[str, Any]], gatilho_email: bool)
             erros.append(
                 f"The source '{fonte}' belongs to agent {dono}. Don't touch it directly: remove the tools "
                 "for that source, and say in the instructions which information or action to ask other agents "
-                "for, by subject and without naming an agent: it finds the owner by searching. If only the knowledge is needed (rules, instructions), teach it a skill of {dono}."
+                f"for, by subject and without naming an agent: it finds the owner by searching. If only the knowledge is needed (rules, instructions), teach it a skill of {dono}."
             )
     return erros, proprios
