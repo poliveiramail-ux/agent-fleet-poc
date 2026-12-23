@@ -353,3 +353,21 @@ def test_o_assistente_nao_tem_como_criar_agentes(casa):
     nomes = {t.__name__ for t in arquiteto.criar_arquiteto("gemini-3.5-flash").tools}
     assert {n for n in nomes if n.startswith("guardar_")} == {"guardar_proposta"}
     assert "ver_cartoes" in nomes and "procurar_agentes_parecidos" not in nomes
+
+
+@pytest.mark.parametrize("codigo,mensagem,ajuda", [
+    (403, "There are issues with your billing account", "billing of the Google Cloud project"),
+    (429, "Resource exhausted", "Try again in a few minutes"),
+    (503, "Overloaded", "problem at Google"),
+    (400, "Invalid argument", "platform administrators"),
+])
+def test_quando_o_gemini_recusa_o_portal_diz_porque(casa, codigo, mensagem, ajuda):
+    from google.genai.errors import ClientError
+
+    class Recusa(ArquitetoFalso):
+        async def generate_content_async(self, llm_request, stream=False):
+            raise ClientError(codigo, {"error": {"code": codigo, "message": mensagem, "status": "X"}})
+            yield
+
+    r = abrir_portal(Recusa()).post("/api/processos/conversa", json={"texto": "olá"})
+    assert r.status_code == 502 and ajuda in r.json()["detail"] and mensagem in r.json()["detail"]

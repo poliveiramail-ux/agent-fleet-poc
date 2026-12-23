@@ -11,14 +11,16 @@ mesma app, mas só fala com os agentes em produção e não usa as outras rotas.
 from __future__ import annotations
 
 import asyncio
+import logging
 import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
+from google.genai.errors import APIError
 from pydantic import BaseModel
 
 from . import (
@@ -31,6 +33,8 @@ from .criador import criar_criador
 from .fontes import carregar_fontes
 from .plataforma import conversar
 from .relacoes_mapa import fluxo, mapa, workflow
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from .plataforma import Plataforma
@@ -127,8 +131,28 @@ def _ferramentas_resumo(ferramentas: list[dict[str, Any]]) -> list[str]:
     return [f"{f['nome']}" + (" (simulated)" if f.get("status") == "simulado" else "") for f in ferramentas]
 
 
+def explicar_recusa(e: APIError) -> str:
+    """O que dizer quando o Gemini recusa um pedido, com quem o pode resolver."""
+    motivo = e.message or e.status or str(e)
+    if "billing" in motivo.lower():
+        ajuda = "No agent that uses it can answer until the billing of the Google Cloud project is fixed. Tell the platform administrators."
+    elif e.code == 429:
+        ajuda = "There were too many requests, or the quota ran out. Try again in a few minutes."
+    elif e.code and e.code >= 500:
+        ajuda = "It is a problem at Google. Try again in a few minutes."
+    else:
+        ajuda = "Tell the platform administrators."
+    return f"Gemini refused the request. {ajuda} Google says: {motivo}"
+
+
 def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
     app = FastAPI(title="Agent Fleet — Portal")
+
+    @app.exception_handler(APIError)
+    async def _modelo_recusou(request, e: APIError):
+        # Quem está no portal cria e testa agentes: tem de saber porque é que o modelo não respondeu.
+        logger.error("Gemini refused a request (%s %s)", request.method, request.url.path, exc_info=e)
+        return JSONResponse({"detail": explicar_recusa(e)}, status_code=502)
 
     @app.middleware("http")
     async def _definicoes_frescas(request, call_next):
