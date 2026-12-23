@@ -1,0 +1,105 @@
+"""O cartão A2A de cada agente, para decidir em tempo de desenho quem já faz o quê.
+
+É a mesma fonte que a descoberta entre agentes usa quando chega um pedido
+(find_agents -> registo -> cartão). O que um agente sabe fazer é o que o cartão
+apresenta: a descrição, as capacidades (etiquetas) e as skills. O nome não conta.
+
+Um agente que não está no registo (rascunho, ou registo sem ligação) é visto pelo
+cartão que publicaria: é gerado aqui pela mesma função que o publica.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from typing import Any
+
+from google.adk.skills import load_skill_from_dir
+
+from . import areas, ciclo, registry_client
+from .agent_card import TAG_INTERNO, TAG_PRINCIPAL, area_do_cartao, build_card_dict
+from .config import load_config
+from .skills import LoadedSkill, find_skill_dir
+from .texto import tokens
+
+logger = logging.getLogger(__name__)
+
+PALAVRAS_EM_COMUM = 3  # a partir daqui, dois cartões podem descrever o mesmo trabalho
+PEDIDOS_EM_PARALELO = 10
+SEGUNDOS_DO_REGISTO = 15
+
+
+def _gerar(copia: dict[str, Any]) -> dict[str, Any]:
+    skills = []
+    cfg = load_config(copia["dir"] / "agent.yaml")
+    for s in dict.fromkeys([*cfg.skills, *copia["extra"]]):
+        pasta = find_skill_dir(s, copia["dir"], copia["skills_path"])
+        skills.append(LoadedSkill(skill=load_skill_from_dir(pasta), path=pasta))  # sem carregar as ferramentas
+    return build_card_dict(cfg, skills)
+
+
+def _resumo(card: dict[str, Any], stage: str, origem: str) -> dict[str, Any]:
+    """Só o que apresenta o agente. A primeira skill do cartão é o próprio agente."""
+    propria, *outras = card.get("skills") or [{}]
+    return {
+        "nome": card["name"],
+        "descricao": card.get("description", ""),
+        "capacidades": [t for t in propria.get("tags") or [] if t not in (TAG_INTERNO, TAG_PRINCIPAL)],
+        "skills": [{"nome": s.get("name", ""), "descricao": s.get("description", ""),
+                    "capacidades": list(s.get("tags") or [])} for s in outras],
+        "area": area_do_cartao(card),
+        "fase": stage,
+        "origem": origem,
+    }
+
+
+def gerados() -> list[dict[str, Any]]:
+    """O cartão que cada especialista publica (o de produção, se o tiver), sem ir ao registo.
+
+    Os agentes principais ficam de fora: só encaminham, não fazem passos.
+    """
+    from .plataforma import copias_desejadas  # as cópias que correm e se registam
+
+    copias = copias_desejadas({})
+    out = []
+    for c in ciclo.listar(ciclo.AGENTE):
+        stage = next((s for s in (ciclo.PRODUCAO, ciclo.TESTE) if (c.nome, s) in copias), None)
+        if stage is None or areas.e_principal(c):
+            continue
+        try:
+            out.append(_resumo(_gerar(copias[(c.nome, stage)]), stage, "definition"))
+        except Exception as e:  # noqa: BLE001
+            logger.warning("Could not build the card of '%s': %s", c.nome, e)
+    return out
+
+
+async def do_registo() -> list[dict[str, Any]]:
+    """Os mesmos agentes, com o cartão que está no registo; o gerado só quando lá não está."""
+    vagas = asyncio.Semaphore(PEDIDOS_EM_PARALELO)
+
+    async def ler(gerado: dict[str, Any]) -> dict[str, Any]:
+        try:
+            async with vagas:
+                card = await asyncio.wait_for(
+                    registry_client.get_card(gerado["nome"], gerado["fase"]), SEGUNDOS_DO_REGISTO)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("Could not read the card of '%s' in the registry: %s", gerado["nome"], e)
+            card = None
+        return _resumo(card, gerado["fase"], "registry") if card else gerado
+
+    return list(await asyncio.gather(*(ler(g) for g in gerados())))
+
+
+def _palavras(cartao: dict[str, Any]) -> set[str]:
+    partes = [cartao["descricao"], *cartao["capacidades"]]
+    for s in cartao["skills"]:
+        partes += [s["descricao"], *s["capacidades"]]
+    return tokens(" ".join(partes))
+
+
+def parecidos(cartao: dict[str, Any], existentes: list[dict[str, Any]]) -> list[str]:
+    """Agentes cujo cartão tem palavras em comum com este, sem contar os nomes. É só um aviso:
+    comparar o significado é trabalho do assistente."""
+    q = _palavras(cartao)
+    comuns = {e["nome"]: len(q & _palavras(e)) for e in existentes}
+    return sorted((n for n, k in comuns.items() if k >= PALAVRAS_EM_COMUM), key=lambda n: -comuns[n])

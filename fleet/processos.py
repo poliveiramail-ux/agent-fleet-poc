@@ -21,7 +21,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from . import aprovadores, areas, catalogo, ciclo, permissoes, recursos
+from . import aprovadores, areas, cartoes, catalogo, ciclo, permissoes, recursos
 from .config import AGENT_NAME_PATTERN, SKILL_NAME_PATTERN
 from .paths import home
 from .texto import normalize
@@ -186,6 +186,12 @@ def validar(proposta: dict[str, Any]) -> list[str]:
             erros.append(f"An agent '{nome}' already exists: use it (leave it out of agentes) or pick another name.")
         if not a["descricao"]:
             erros.append(f"{nome}: say in one sentence what the agent does.")
+        if not a["capacidades"]:
+            erros.append(f"{nome}: list what it is able to do (capacidades).")
+        if not a["porque_novo"]:
+            erros.append(f"{nome}: compare it with the cards of the existing agents and say why none can do this (porque_novo).")
+        if a["mais_parecido"] and not _agente(a["mais_parecido"]):
+            erros.append(f"{nome}: mais_parecido must be an agent that exists, or empty.")
         if nome not in usados:
             erros.append(f"No step uses the new agent {nome}.")
     for nome, areas_do_agente in usados.items():
@@ -271,6 +277,24 @@ def referencias(processo: dict[str, Any]) -> dict[str, list[str]]:
         proximos = [x for n, p in passos.items() if p["tipo"] != TIPO_PESSOA and p["quem"] == a["nome"]
                     for x in agentes_depois(n) if x != a["nome"]]
         out[a["nome"]] = list(dict.fromkeys(proximos))
+    return out
+
+
+def parecidos(processo: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    """Por cada agente novo, os existentes com um cartão A2A parecido: para não criar um repetido.
+
+    Junta o que o assistente considerou mais próximo aos que têm palavras em comum no cartão.
+    """
+    existentes = {c["nome"]: c for c in cartoes.gerados()}
+    out = {}
+    for a in processo["agentes"]:
+        novo = {"descricao": a["descricao"], "capacidades": a.get("capacidades") or [],
+                "skills": [{**s, "capacidades": []} for s in processo["skills"] if s["agente"] == a["nome"]]}
+        nomes = dict.fromkeys([a.get("mais_parecido", ""), *cartoes.parecidos(novo, list(existentes.values()))])
+        lista = [{"nome": n, "capacidades": existentes[n]["capacidades"]}
+                 for n in nomes if n in existentes and n != a["nome"]]
+        if lista:
+            out[a["nome"]] = lista
     return out
 
 
@@ -362,5 +386,6 @@ def para_portal(nome: str) -> dict[str, Any]:
         "areas": lista_areas,
         "erro_areas": erro,
         "referencias": referencias(p),
+        "parecidos": parecidos(p),
         "requisitos": _requisitos(p, lista_areas),
     }
