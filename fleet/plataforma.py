@@ -225,6 +225,10 @@ class Plataforma:
 
             self._servers.append(await self._serve(create_app(self), self.portal_port))
         await self.sincronizar()
+        if STAGE_TESTE in self.fases:
+            from . import execucao
+
+            execucao.retomar()
         if gatilhos and STAGE_PRODUCAO in self.fases:
             from .gatilhos import ciclo_gatilhos
 

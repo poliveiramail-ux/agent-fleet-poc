@@ -105,10 +105,11 @@ def aprovador_de(area: str) -> str:
 
 
 def requisitos_em_falta() -> list[dict[str, str]]:
-    """O que falta a cada agente, skill ou processo para poder entrar em teste, do mais antigo para o mais recente."""
-    from . import ciclo, construcao, processos
+    """O que espera por uma pessoa, do mais antigo para o mais recente: o que falta a cada agente, skill ou processo
+    para entrar em teste, e os passos parados dos processos que estão a correr."""
+    from . import ciclo, construcao, execucao, processos
 
-    out = construcao.pendentes()
+    out = construcao.pendentes() + execucao.pendentes()
     for c in ciclo.listar():
         if c.estado() == ciclo.RETIRADO:
             continue

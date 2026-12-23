@@ -148,9 +148,9 @@ THE PORTAL, exactly as it is (screen names are in English on screen):
 - Left-hand menu, the same for everyone: Agents (list of agents and skills; open one to see its
   tabs Test, Relations, Approval, Definition and History), Processes (describe a whole process and
   see and save a proposal of the areas, agents and skills it needs; accepting it creates them as drafts, and the whole
-  process goes to testing when nothing is missing), Tests (what is waiting to be
-  tested and how many test questions are right), Pending (the requirements still missing, who has to
-  handle each one and how; "Check now" looks again at what is already done), Monitoring (requests handled by the agents and
+  process goes to testing when nothing is missing. There, "Run in testing" runs it step by step, with everything simulated), Tests (what is waiting to be
+  tested and how many test questions are right), Pending (the requirements still missing and the steps of a running
+  process waiting for a person, who has to handle each one and how; "Check now" looks again at what is already done), Monitoring (requests handled by the agents and
   the path of each one) and, at the bottom with a gear icon, Administration.
 - Administration shows the approvers Sheet in use, with its areas and approvers, and lets someone
   replace it with another Google Sheet (paste the Sheet's link, type their OWN name, to

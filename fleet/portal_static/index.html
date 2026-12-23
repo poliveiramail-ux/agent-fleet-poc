@@ -135,6 +135,15 @@ async function carregar() {
   desenharLista();
 }
 
+// A run moves on by itself: what is waiting may have changed since the page was loaded.
+async function atualizarPendentes() {
+  const novo = await api("/api/pendentes").catch(() => null);
+  if (!novo || JSON.stringify(novo) === JSON.stringify(st.pendentes)) return;
+  st.pendentes = novo;
+  document.getElementById("conta-pendentes").textContent = novo.pendentes.length || "";
+  if (location.hash === "#pendentes") vistaPendentes();
+}
+
 function desenharLista() {
   const comps = st.estado.componentes;
   const sec = (tipo, titulo) => {
@@ -154,7 +163,7 @@ function desenharLista() {
 const porTestar = () => st.estado.componentes.filter(c => !["producao", "retirado"].includes(c.estado) && !c.pendencias.length && !semEspecialista(c));
 
 function desenharMenu(h) {
-  const menu = !h || h === "criar" ? "agentes" : h.startsWith("processo/") ? "monitor" : h.startsWith("processos/") ? "processos" : ["processos", "testes", "pendentes", "monitor", "admin"].includes(h) ? h : "agentes";
+  const menu = !h || h === "criar" ? "agentes" : h.startsWith("processo/") ? "monitor" : h.startsWith("processos/") || h.startsWith("execucoes/") ? "processos" : ["processos", "testes", "pendentes", "monitor", "admin"].includes(h) ? h : "agentes";
   document.querySelectorAll("nav a").forEach(a => {
     a.classList.toggle("ativo", a.dataset.menu === menu);
     if (a.dataset.menu === menu) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
@@ -248,9 +257,9 @@ function vistaPendentes(aviso = "") {
     <div style="display:flex;align-items:center;gap:12px"><h2 style="margin:0">Pending</h2><span style="flex:1"></span>
       ${quem.length > 1 ? `<select id="filtro-resp" aria-label="Responsible"><option value="">Everyone</option>${quem.map(q => `<option ${q === st.responsavel ? "selected" : ""}>${esc(q)}</option>`).join("")}</select>` : ""}
       <button id="verificar">Check now</button></div>
-    <p class="muted">What is missing before an agent, skill or process can be tested, and who has to handle it. Nothing runs, not even for testing, until it has everything it needs. Items leave this list on their own once they are resolved.</p>
+    <p class="muted">What is waiting for a person: requirements missing before an agent, skill or process can be tested, and steps of a running process to approve, do or answer. Items leave this list on their own once they are resolved.</p>
     ${aviso ? `<p class="erro">${esc(aviso)}</p>` : ""}
-    <div class="card rolar">${lista.length ? `<table><thead><tr><th>What is missing</th><th>For</th><th>Responsible</th><th>Since</th></tr></thead><tbody>
+    <div class="card rolar">${lista.length ? `<table><thead><tr><th>What is waiting</th><th>For</th><th>Responsible</th><th>Since</th></tr></thead><tbody>
       ${lista.map(x => `<tr><td><b>${esc(x.detalhe)}</b><div class="muted">${esc(x.como)}</div></td><td><a href="${esc(x.ligacao)}">${esc(x.de)}</a></td><td>${esc(x.responsavel)}</td><td class="muted" style="white-space:nowrap">${x.desde ? esc(fmtHora(x.desde)) : "–"}</td></tr>`).join("")}</tbody></table>
       ${sheet ? `<p class="muted" style="margin-bottom:0">${ligacao(sheet, "Open the approvers Sheet ↗")}</p>` : ""}` : `<p class="muted" style="margin:0">Nothing is pending.</p>`}</div>`;
   const filtro = document.getElementById("filtro-resp"), btn = document.getElementById("verificar");
@@ -583,7 +592,31 @@ function desenharPassoSeguinte(el, r, nome) {
     return;
   }
   if (r.estado === "teste") {
-    el.innerHTML = `<h3 style="margin-top:0">In testing</h3><p class="muted" style="margin-bottom:0">Moved by ${esc(r.em_teste.por)}, ${esc(fmtHora(r.em_teste.em))}. Open each new agent or skill to chat with it and run its test questions; writing and emails are simulated. Running the whole process, step by step, is not available yet.</p>`;
+    el.innerHTML = `<h3 style="margin-top:0">In testing</h3><p class="muted" style="margin-bottom:0">Moved by ${esc(r.em_teste.por)}, ${esc(fmtHora(r.em_teste.em))}. Open each new agent or skill to chat with it and run its test questions; writing and emails are simulated.</p>
+      <h3>Run the whole process</h3>
+      <p class="muted">The platform starts each step when the ones before it are done, and pauses when a person has to approve, do or answer something. Nothing is written and no email is sent. Use invented data: what you write goes to the agents and is kept with the run.</p>
+      <form id="pp-correr" style="display:grid;gap:10px;max-width:760px">
+        <div style="display:flex;gap:10px;flex-wrap:wrap">${quem}${r.casos_de_teste.length ? `<label>Test case <select name="caso" style="max-width:420px"><option value="">None</option>${r.casos_de_teste.map((c, i) => `<option value="${i}">${esc(c.situacao.length > 70 ? c.situacao.slice(0, 69) + "…" : c.situacao)}</option>`).join("")}</select></label>` : ""}</div>
+        <label>The request that starts the process<textarea name="pedido" rows="3" required style="width:100%" placeholder="Write it as the person would, with the names and data the first step needs"></textarea></label>
+        <div><button class="prim">Run in testing</button></div></form>${estado}
+      <div id="pp-execucoes"></div>`;
+    const form = document.getElementById("pp-correr");
+    if (form.caso) form.caso.onchange = () => { if (form.caso.value !== "") form.pedido.value = r.casos_de_teste[form.caso.value].situacao; };
+    form.onsubmit = async e => {
+      e.preventDefault();
+      const b = form.querySelector("button"), res = document.getElementById("pp-res");
+      st.nome = document.getElementById("pp-nome").value.trim(); localStorage.setItem("fleet_nome", st.nome);
+      b.disabled = true;
+      try {
+        const x = await api(url + "/executar", { por: st.nome, pedido: form.pedido.value, caso: form.caso && form.caso.value !== "" ? +form.caso.value : null });
+        location.hash = "#execucoes/" + x.id;
+      } catch (err) { res.className = "erro"; res.textContent = err.message; b.disabled = false; }
+    };
+    api(url + "/execucoes").then(x => {
+      const zona = document.getElementById("pp-execucoes");
+      if (zona && x.execucoes.length) zona.innerHTML = `<h3>Runs</h3><div class="rolar"><table><thead><tr><th>Request</th><th>Status</th><th>Steps done</th><th>Now</th><th>Started</th></tr></thead><tbody>
+        ${x.execucoes.map(q => `<tr><td><a href="#execucoes/${q.id}">${esc(q.pedido.length > 110 ? q.pedido.slice(0, 109) + "…" : q.pedido)}</a></td><td>${badgeExecucao(q.estado)}</td><td>${q.feitos} of ${q.passos}</td><td>${esc(q.fim ? "" : q.agora.join(", "))}</td><td class="muted" style="white-space:nowrap">${esc(q.por)}, ${esc(fmtHora(q.em))}</td></tr>`).join("")}</tbody></table></div>`;
+    }).catch(() => {});
     return;
   }
   const total = r.requisitos.length;
@@ -627,6 +660,90 @@ function desenharPassoSeguinte(el, r, nome) {
   });
 }
 
+// --- one run of a process, in testing ----------------------------------------------
+const ESTADO_EXECUCAO = { em_curso: ["Running", "b-novo"], em_pausa: ["Waiting for someone", "b-teste"], acabada: ["Finished", "b-producao"], parada: ["Stopped", "b-retirado"] };
+const badgeExecucao = e => `<span class="badge ${ESTADO_EXECUCAO[e][1]}">${ESTADO_EXECUCAO[e][0]}</span>`;
+const ESTADO_PASSO = {
+  espera: ["Not started", "b-retirado", "#f7f8fa", "#c4cad2"], a_correr: ["Running", "b-novo", "#e6eff9", "#2f5bd3"], pessoa: ["Waiting for a person", "b-teste", "#fdf4e3", "#b7791f"],
+  resposta: ["Waiting for an answer", "b-teste", "#fdf4e3", "#b7791f"], verificar: ["To check", "b-teste", "#fdf4e3", "#b7791f"], falhou: ["Failed", "b-erro", "#fdecec", "#c53030"],
+  recusado: ["Refused", "b-erro", "#fdecec", "#c53030"], feito: ["Done", "b-producao", "#e8f5ee", "#2f855a"],
+};
+const ACAO_PASSO = {
+  aprovar: ["Approve / done", "ok", "Note (optional): the next steps receive it"], recusar: ["Refuse", "nok", "Why is it refused?"],
+  responder: ["Answer", "prim", "The answer, as the person or system being waited for would give it"],
+  feito: ["Finish it by hand", "", "The result: the next steps receive it"], repetir: ["Try again", "prim", "What should be different (optional)"],
+  voltar: ["Go back to a step", "", "What has to change?"],
+};
+const NOTA_OPCIONAL = ["aprovar", "repetir"];
+
+async function vistaExecucao(id, dados) {
+  const p = document.getElementById("principal"), aqui = "#execucoes/" + id, url = "/api/execucoes/" + encodeURIComponent(id);
+  let r = dados;
+  try { r ||= await api(url); }
+  catch (e) { if (location.hash === aqui) p.innerHTML = `<p style="margin-top:0"><a href="#processos">← Processes</a></p><p class="erro">${esc(e.message)}</p>`; return; }
+  if (location.hash !== aqui) return;
+  const texto = t => `<div style="white-space:pre-wrap;overflow-wrap:anywhere">${md(t)}</div>`;
+  const passo = x => {
+    const [rotulo, classe] = ESTADO_PASSO[x.estado], falas = r.historico.filter(h => h.passo === x.numero && (h.texto || h.detalhe || h.por));
+    const outro = x.feito_por && x.feito_por !== x.quem && x.tipo !== "pessoa" ? ` <span class="muted">(done by ${esc(x.feito_por)}, found through its card: ${esc(x.quem)} is no longer in the registry)</span>` : "";
+    const prazo = x.prazo && x.estado === "pessoa" ? `<div class="muted">Deadline: ${esc(x.prazo)}</div>` : "";
+    return `<div class="card" data-passo="${x.numero}" ${x.acoes.length ? 'style="border-color:#b7791f"' : ""}>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b>${x.numero}. ${esc(x.titulo)}</b><span class="badge ${classe}">${rotulo}</span><span class="muted">${esc(x.quem)}, ${esc(x.area)}</span>${outro}<span style="flex:1"></span><span class="muted">${x.desde ? esc(fmtHora(x.desde)) : ""}</span></div>
+      ${x.responsavel ? `<p style="margin:8px 0 0"><b>${esc(x.responsavel)}:</b> ${esc(x.como)}</p>${prazo}` : ""}
+      ${x.estado === "pessoa" && x.antes.length ? `<details style="margin-top:8px" open><summary>What the steps before it produced</summary>${r.passos.filter(a => x.antes.includes(a.numero) && a.tipo !== "pessoa").map(a => `<div style="margin-top:8px"><b>${a.numero}. ${esc(a.titulo)}</b>${texto(a.resultado)}</div>`).join("") || `<p class="muted">Nothing to show.</p>`}</details>` : ""}
+      ${x.resultado ? `<div style="margin-top:8px">${texto(x.resultado)}</div>` : ""}
+      ${x.acoes.length ? `<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">${x.acoes.map(a => `<button class="${ACAO_PASSO[a][1]}" data-acao="${a}">${ACAO_PASSO[a][0]}</button>`).join("")}</div><div data-form></div>` : ""}
+      ${falas.length ? `<details style="margin-top:8px"><summary class="muted">History</summary>${falas.map(h => `<div class="muted" style="margin-top:6px">${esc(fmtHora(h.em))} · ${ESTADO_PASSO[h.estado][0]}${h.por ? " · " + esc(h.por) : ""}${h.detalhe ? ": " + esc(h.detalhe) : ""}</div>${h.texto ? texto(h.texto) : ""}`).join("")}</details>` : ""}</div>`;
+  };
+  p.innerHTML = `
+    <p style="margin-top:0"><a href="#processos/${esc(r.processo)}">← ${esc(r.titulo)}</a></p>
+    <div style="display:flex;align-items:center;gap:12px"><h2 style="margin:0">Test run</h2>${badgeExecucao(r.estado)}<span style="flex:1"></span>
+      <a href="#processo/${esc(r.id)}">Every call, in Monitoring</a>${r.fim ? "" : `<button class="nok" id="ex-parar">Stop this run</button>`}</div>
+    <p class="muted">Started by ${esc(r.por)}, ${esc(fmtHora(r.em))}. Nothing is written and no email is sent.${r.fim ? ` ${r.fim.parada ? `Stopped by ${esc(r.fim.por)}, ${esc(fmtHora(r.fim.em))}: ${esc(r.fim.nota)}` : `Finished ${esc(fmtHora(r.fim.em))}.`}` : ""}</p>
+    <div class="card"><b>Request</b>${texto(r.pedido)}${r.caso ? `<div class="muted" style="margin-top:8px">Test case: ${esc(r.caso.situacao)}<br>Expected: ${esc(r.caso.esperado)}</div>` : ""}
+      ${r.fim ? "" : `<div style="margin-top:10px"><label>Your name <input id="ex-nome" value="${esc(st.nome)}" style="width:200px"></label></div>`}<div id="ex-res" role="status"></div></div>
+    <div class="card"><div class="rolar" id="diagrama"></div></div>
+    ${r.passos.map(passo).join("")}`;
+  desenharProcesso(document.getElementById("diagrama"), r);
+  const enviar = async (caminho, corpo) => {
+    const res = document.getElementById("ex-res");
+    st.nome = document.getElementById("ex-nome").value.trim(); localStorage.setItem("fleet_nome", st.nome);
+    try {
+      const novo = await api(url + caminho, { por: st.nome, ...corpo });
+      atualizarPendentes();
+      await vistaExecucao(id, novo);
+    } catch (e) { res.className = "erro"; res.textContent = e.message; res.scrollIntoView({ block: "center" }); }
+  };
+  const abrir = (zona, [botao, classe, rotulo], opcional, extra, fazer) => {
+    zona.innerHTML = `<form style="display:grid;gap:8px;margin-top:10px;max-width:640px">${extra}<label>${rotulo}<textarea name="nota" rows="3" style="width:100%" ${opcional ? "" : "required"}></textarea></label>
+      <div><button class="${classe || "prim"}">${botao}</button> <button type="button" data-cancelar>Cancel</button></div></form>`;
+    const form = zona.firstElementChild;
+    form.nota.focus();
+    form.querySelector("[data-cancelar]").onclick = () => zona.innerHTML = "";
+    form.onsubmit = async e => { e.preventDefault(); const b = form.querySelector("button"); b.disabled = true; await fazer(form); b.disabled = false; };
+  };
+  p.querySelectorAll("[data-passo]").forEach(el => {
+    const x = r.passos.find(q => q.numero === +el.dataset.passo);
+    el.querySelectorAll("[data-acao]").forEach(b => b.onclick = () => {
+      const a = b.dataset.acao;
+      const extra = a === "voltar" ? `<label>Step <select name="para">${r.passos.filter(q => x.antes.includes(q.numero)).map(q => `<option value="${q.numero}">${q.numero}. ${esc(q.titulo)}</option>`).join("")}</select></label>` : "";
+      abrir(el.querySelector("[data-form]"), ACAO_PASSO[a], NOTA_OPCIONAL.includes(a), extra,
+        f => enviar("/passos/" + x.numero, { acao: a, nota: f.nota.value, versao: x.versao, para: f.para ? +f.para.value : 0 }));
+    });
+  });
+  const parar = document.getElementById("ex-parar");
+  if (parar) parar.onclick = () => abrir(document.getElementById("ex-res"), ["Stop this run", "nok", "Why does it stop here?"], false, "", f => enviar("/parar", { motivo: f.nota.value }));
+  // Follow it while it runs, without closing what the person is reading or writing.
+  clearTimeout(st.relogio);
+  const seguir = async () => {
+    if (location.hash !== aqui) return;
+    const novo = await api(url).catch(() => null);
+    if (novo && JSON.stringify(novo) !== JSON.stringify(r) && !p.querySelector("form")) { atualizarPendentes(); return vistaExecucao(id, novo); }
+    st.relogio = setTimeout(seguir, r.estado === "em_curso" ? 2000 : 10000);
+  };
+  if (!r.fim) st.relogio = setTimeout(seguir, r.estado === "em_curso" ? 2000 : 10000);
+}
+
 // One lane per area, time from top to bottom. Links go through the gaps between rows and
 // along the lane borders, so that they never cross a box.
 function desenharProcesso(el, r) {
@@ -656,7 +773,7 @@ function desenharProcesso(el, r) {
   });
   const corta = (t, n) => t.length > n ? t.slice(0, n - 1) + "…" : t;
   const caixas = r.passos.map(x => {
-    const { x: cx, y } = pos[x.numero], [fundo, borda] = COR_PASSO[x.tipo];
+    const { x: cx, y } = pos[x.numero], [fundo, borda] = x.estado ? ESTADO_PASSO[x.estado].slice(2) : COR_PASSO[x.tipo];
     const ls = partirTexto(`${x.numero}. ${x.titulo}`, 23), t = ls.length > 2 ? [ls[0], corta(ls.slice(1).join(" "), 23)] : ls;
     const novo = x.situacao.agente === "novo" ? " · new" : x.skill_novo ? " · new skill" : "";
     return `<g><title>${esc(`${x.numero}. ${x.titulo}\n${TIPO_PASSO[x.tipo]} · ${x.quem}\n${x.descricao}`)}</title>
@@ -1088,6 +1205,7 @@ function desenharGrafo(el, rel) {
 // --- navigation ------------------------------------------------------------------
 async function rota() {
   if (!st.estado) await carregar();
+  else atualizarPendentes();
   desenharLista();
   const h = location.hash.slice(1);
   desenharMenu(h);
@@ -1096,6 +1214,7 @@ async function rota() {
   if (h === "processos") return vistaProcessos();
   if (h === "processos/novo") return vistaProcessoNovo();
   if (h.startsWith("processos/")) return vistaDesenho(h.slice(10));
+  if (h.startsWith("execucoes/")) return vistaExecucao(h.slice(10));
   if (h === "testes") return vistaTestes();
   if (h === "pendentes") return vistaPendentes();
   if (h === "admin") return vistaAdmin();

@@ -3,9 +3,9 @@
 A process is a set of agents and skills that follow a defined sequence. In the portal, the
 **Processes** menu lets anyone describe one in a chat and see what it needs.
 
-Three things exist today: describing a process and getting a proposal, accepting it (which creates the
-new agents and skills as drafts and gathers what is missing), and moving the whole process to
-testing. Running the steps one after the other, and going to production, are later phases.
+You describe a process and get a proposal, accept it (which creates the new agents and skills as drafts
+and gathers what is missing), move the whole process to testing, and run it there step by step.
+Reminders for deadlines and going to production are later phases.
 
 ## Describe a process
 
@@ -76,6 +76,35 @@ decided in the requirements (documents, templates, rules) is added at the end of
 agents are born with references to the agents of the steps that follow theirs, even in another area. From
 then on these follow the same rules as the ones agents discover: they are forgotten when they stop being valid.
 An agent of a process can't be approved on its own, because a process goes to production as a whole.
+
+## Run it in testing
+
+On the page of a process in testing, choose a test case or write a request, and click **Run in testing**. Use
+invented data. Several runs can be going at the same time, and each one keeps the steps as they were when it started.
+
+- **Order.** The platform starts a step when all the steps before it are done; steps that don't depend on each other
+  run together. Only the platform starts a step. An agent of the process can ask another for help, but one that is
+  asked for help can't change data: that is only possible in its own step.
+- **Who does it.** The step goes over A2A straight to the agent in the proposal, by its card in the registry. If
+  it is no longer there, the step goes to the area's main agent, which looks for another. If there is none, it waits for the process owner.
+- **Nothing is written.** Tools that change data and emails are simulated, also in agents that are already in production.
+  This covers the tools of the catalogue; an agent with hand-written tools (`tools.py`) has to protect them itself.
+
+The run pauses when it needs someone. It shows on its page and in **Pending**:
+
+| Status of the step | What a person does |
+|---|---|
+| Waiting for a person | approves it or confirms it is done, or refuses with a reason |
+| Waiting for an answer | writes the answer the agent is waiting for, for example the candidate's reply to an email |
+| To check | the agent didn't say if it finished: finish it by hand, try again or go back |
+| Failed | try again, finish it by hand or go back to an earlier step |
+| Refused | go back to an earlier step, or stop the run |
+
+If the process says where a refusal goes back to, that step is repeated with the reason, and so is everything after it. The decision only counts for what the person saw: if
+the step changed in the meantime, the platform asks them to look again. There is no login yet, so the name typed isn't verified.
+
+A run survives a restart of the portal: a step that was running is requested again, with the warning to check first what was
+already done. Each run is a file in `execucoes/` (not in Git), and is deleted with its process. The code is in `fleet/execucao.py`.
 
 ## How it knows what already exists
 

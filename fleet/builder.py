@@ -20,7 +20,7 @@ from .a2a_tools import anotar_listados, make_a2a_tools
 from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
 from .events import get_event_logger
-from .process import caller_from_a2a_metadata, ensure_process_id
+from .process import CONSULTA_KEY, SIMULAR_KEY, caller_from_a2a_metadata, ensure_process_id, metadado
 from .skills import LoadedSkill, load_local_tools, load_skill
 from .telemetry import instrument_app, setup_tracing
 
@@ -137,6 +137,10 @@ WARNING: you are running in the TEST PHASE. Tools that change data or send
 emails do not run and return status "simulado". Answer as if they had
 worked, but say clearly what would have been done.
 """
+
+
+# Ferramentas de um principal que escrevem na lista de pendentes.
+REGISTOS_DO_PRINCIPAL = ("registar_sem_dono", "enviar_para_triagem")
 
 
 class FleetAgent:
@@ -320,7 +324,7 @@ class FleetAgent:
         tools: list[Any] = load_local_tools(cfg.tools, self.dir)
         tools += self._ferramentas_catalogo(cfg.ferramentas)
         if self.calls_agents:
-            tools += list(make_a2a_tools(self.stage, cfg.area))
+            tools += list(make_a2a_tools(self.stage, cfg.area, cfg.papel == "principal"))
         if cfg.papel == "principal":
             tools.append(self._ferramenta_especialistas())
             tools.append(self._ferramenta_areas())
@@ -354,6 +358,7 @@ class FleetAgent:
             after_agent_callback=self._after_agent,
             before_model_callback=self._before_model if self.calls_agents else None,
             after_model_callback=self._after_model,
+            before_tool_callback=self._before_tool,
             after_tool_callback=self._after_tool,
         )
 
@@ -382,6 +387,19 @@ class FleetAgent:
             text = " ".join(p.text for p in content.parts if p.text and not getattr(p, "thought", False))
             if text.strip():
                 callback_context.state[LAST_ANSWER_KEY] = text.strip()
+        return None
+
+    def _before_tool(self, tool, args, tool_context):
+        """Trava as alterações que este pedido não pode fazer (ver SIMULAR_KEY em fleet/process.py)."""
+        if tool.name not in REGISTOS_DO_PRINCIPAL and not catalogo.altera_dados(tool.name):
+            return None
+        pedido = getattr(tool_context, "run_config", None)
+        if metadado(pedido, CONSULTA_KEY) and tool.name not in REGISTOS_DO_PRINCIPAL:
+            return {"status": "error", "error": (
+                "This is a request for help from another agent of a process: you can answer it, but not change data. "
+                "The platform gives you that work when the step starts. Say so in your answer.")}
+        if self.stage == catalogo.STAGE_PRODUCAO and metadado(pedido, SIMULAR_KEY):
+            return self.ctx.simulado(tool_context, tool.name, dict(args or {}))
         return None
 
     def _after_tool(self, tool, args, tool_context, tool_response):

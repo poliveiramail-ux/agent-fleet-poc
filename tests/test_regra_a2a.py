@@ -188,11 +188,11 @@ def test_em_producao_so_conta_o_que_esta_aprovado(casa):
 
 
 def test_o_codigo_dos_pedidos_nao_le_as_definicoes_dos_agentes():
-    """a2a_tools, chat e gatilhos tratam pedidos: não podem listar os ficheiros dos agentes."""
+    """a2a_tools, chat, gatilhos e execucao tratam pedidos: não podem listar os ficheiros dos agentes."""
     proibido = {("ciclo", "listar"), ("areas", "especialistas"), ("areas", "principal_da_area"),
                 ("areas", "nome_principal"), ("cartoes", "gerados"), ("cartoes", "ler_copia")}
     pasta = Path(inspect.getfile(fleet)).parent
-    for modulo in ("a2a_tools", "chat", "gatilhos"):
+    for modulo in ("a2a_tools", "chat", "gatilhos", "execucao"):
         arvore = ast.parse((pasta / f"{modulo}.py").read_text(encoding="utf-8"))
         usos = {(n.value.id, n.attr) for n in ast.walk(arvore)
                 if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name)}
