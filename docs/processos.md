@@ -5,7 +5,7 @@ A process is a set of agents and skills that follow a defined sequence. In the p
 
 You describe a process and get a proposal, accept it (which creates the new agents and skills as drafts
 and gathers what is missing), move the whole process to testing, and run it there step by step.
-Reminders for deadlines and going to production are later phases.
+Going to production is a later phase.
 
 ## Describe a process
 
@@ -97,11 +97,46 @@ The run pauses when it needs someone. It shows on its page and in **Pending**:
 | Waiting for a person | approves it or confirms it is done, or refuses with a reason |
 | Waiting for an answer | writes the answer the agent is waiting for, for example the candidate's reply to an email |
 | To check | the agent didn't say if it finished: finish it by hand, try again or go back |
-| Failed | try again, finish it by hand or go back to an earlier step |
+| Failed, after the platform tried again by itself | try again, finish it by hand or go back to an earlier step |
 | Refused | go back to an earlier step, or stop the run |
 
 If the process says where a refusal goes back to, that step is repeated with the reason, and so is everything after it. The decision only counts for what the person saw: if
 the step changed in the meantime, the platform asks them to look again. There is no login yet, so the name typed isn't verified.
+
+### Deadlines and notices
+
+Notices are in the portal, never by email. For a step that waits for someone and has a deadline, **Pending** shows:
+
+1. a **Reminder**, at half of the deadline;
+2. **Overdue**, when the deadline passes: the area's substitute (column `suplente` of the approvers Sheet) is called too, or the process owner if there is none;
+3. half of the deadline later, the process owner is called too.
+
+Nothing is ever approved for lack of an answer. The platform understands deadlines such as "2 dias úteis", "48 horas" or
+"1 week". Any other text ("the legal deadline") is only shown, without notices. Working days are Monday to Friday; public
+holidays are not taken out. In testing, **Skip ahead to the next notice** passes the time for that step.
+
+### Failures
+
+When a call to an agent fails, the platform tries up to 3 times in all; when the agent itself says it failed, 2. Each new
+attempt tells the agent what happened and to check first what was already done. Then a person decides. An agent that is
+gone from the registry isn't tried again. To see this happen, choose **Simulate a failure in** when you start a run.
+
+### Stopping halfway
+
+When a run is stopped, each step that was done or started asks if it was undone or stays as it is, and the process owner
+has a line in Pending until all are answered. The platform records the answer: it doesn't undo anything by itself.
+
+### Test cases
+
+In a run that comes from a test case, say if it went **As expected**; you can also do it while it is paused. The page of the process
+shows the last verdict of each case. Changing the steps of the process clears the verdicts.
+
+### If an agent of the process is retired
+
+Before retiring an agent or skill, the portal lists the processes that use it. Afterwards the process owner has a
+line in Pending to choose who does those steps. Until then they go to the area's main agent.
+
+### After a restart
 
 A run survives a restart of the portal: a step that was running is requested again, with the warning to check first what was
 already done. Each run is a file in `execucoes/` (not in Git), and is deleted with its process. The code is in `fleet/execucao.py`.

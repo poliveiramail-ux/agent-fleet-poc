@@ -83,6 +83,8 @@ class NovaExecucao(BaseModel):
     por: str
     pedido: str
     caso: int | None = None
+    falhar: int = 0  # o passo em que se simula uma falha
+    vezes: str = "uma"  # ver execucao.FALHA_SIMULADA
 
 
 class DecisaoPasso(BaseModel):
@@ -91,6 +93,18 @@ class DecisaoPasso(BaseModel):
     nota: str = ""
     versao: str = ""
     para: int = 0
+
+
+class DecisaoDesfazer(BaseModel):
+    estado: str  # execucao.DESFEITO ou MANTIDO
+    por: str
+    nota: str = ""
+
+
+class Veredicto(BaseModel):
+    certo: bool
+    por: str
+    nota: str = ""
 
 
 class SheetAprovadores(BaseModel):
@@ -318,11 +332,12 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
 
     @app.post("/api/processos/{nome}/executar")
     async def executar_processo(nome: str, n: NovaExecucao) -> dict[str, Any]:
-        return {"id": executar(lambda: execucao.comecar(nome, n.pedido, n.por, n.caso))}
+        return {"id": executar(lambda: execucao.comecar(nome, n.pedido, n.por, n.caso, n.falhar, n.vezes))}
 
     @app.get("/api/processos/{nome}/execucoes")
     async def ver_execucoes(nome: str) -> dict[str, Any]:
-        return {"execucoes": [execucao.resumo(e) for e in execucao.todas(nome)]}
+        return {"execucoes": [execucao.resumo(e) for e in execucao.todas(nome)],
+                "casos": executar(lambda: execucao.casos(processos.ler(nome)))}
 
     @app.get("/api/execucoes/{id_}")
     async def ver_execucao(id_: str) -> dict[str, Any]:
@@ -336,6 +351,16 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
     @app.post("/api/execucoes/{id_}/parar")
     async def parar_execucao(id_: str, d: Decisao) -> dict[str, Any]:
         executar(lambda: execucao.parar(id_, d.por, d.motivo))
+        return execucao.para_portal(id_)
+
+    @app.post("/api/execucoes/{id_}/desfazer/{numero}")
+    async def desfazer_passo(id_: str, numero: int, d: DecisaoDesfazer) -> dict[str, Any]:
+        executar(lambda: execucao.desfazer(id_, numero, d.estado, d.por, d.nota))
+        return execucao.para_portal(id_)
+
+    @app.post("/api/execucoes/{id_}/veredicto")
+    async def avaliar_execucao(id_: str, v: Veredicto) -> dict[str, Any]:
+        executar(lambda: execucao.avaliar(id_, v.certo, v.por, v.nota))
         return execucao.para_portal(id_)
 
     @app.post("/api/processos/conversa")
@@ -460,6 +485,11 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
         return {"status": "ok", "caminhos": caminhos.para_portal(nome)}
+
+    @app.get("/api/retirar/{tipo}/{nome}")
+    async def antes_de_retirar(tipo: str, nome: str) -> dict[str, Any]:
+        componente(tipo, nome)
+        return {"processos": await asyncio.to_thread(processos.que_usam, tipo, nome)}
 
     @app.post("/api/retirar/{tipo}/{nome}")
     async def retirar(tipo: str, nome: str, d: Decisao) -> dict[str, Any]:

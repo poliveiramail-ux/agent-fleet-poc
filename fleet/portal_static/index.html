@@ -260,7 +260,7 @@ function vistaPendentes(aviso = "") {
     <p class="muted">What is waiting for a person: requirements missing before an agent, skill or process can be tested, and steps of a running process to approve, do or answer. Items leave this list on their own once they are resolved.</p>
     ${aviso ? `<p class="erro">${esc(aviso)}</p>` : ""}
     <div class="card rolar">${lista.length ? `<table><thead><tr><th>What is waiting</th><th>For</th><th>Responsible</th><th>Since</th></tr></thead><tbody>
-      ${lista.map(x => `<tr><td><b>${esc(x.detalhe)}</b><div class="muted">${esc(x.como)}</div></td><td><a href="${esc(x.ligacao)}">${esc(x.de)}</a></td><td>${esc(x.responsavel)}</td><td class="muted" style="white-space:nowrap">${x.desde ? esc(fmtHora(x.desde)) : "–"}</td></tr>`).join("")}</tbody></table>
+      ${lista.map(x => `<tr><td><b>${esc(x.detalhe)}</b>${x.aviso ? ` <span class="badge ${x.aviso === "Overdue" ? "b-erro" : "b-teste"}">${esc(x.aviso)}</span>` : ""}<div class="muted">${esc(x.como)}</div></td><td><a href="${esc(x.ligacao)}">${esc(x.de)}</a></td><td>${esc(x.responsavel)}</td><td class="muted" style="white-space:nowrap">${x.desde ? esc(fmtHora(x.desde)) : "–"}</td></tr>`).join("")}</tbody></table>
       ${sheet ? `<p class="muted" style="margin-bottom:0">${ligacao(sheet, "Open the approvers Sheet ↗")}</p>` : ""}` : `<p class="muted" style="margin:0">Nothing is pending.</p>`}</div>`;
   const filtro = document.getElementById("filtro-resp"), btn = document.getElementById("verificar");
   if (filtro) filtro.onchange = () => { st.responsavel = filtro.value; vistaPendentes(); };
@@ -437,7 +437,9 @@ async function vistaComponente(tipo, nome) {
     };
     const ret = document.getElementById("retirar");
     if (ret) ret.onclick = async () => {
-      const motivo = prompt("Why is it being retired?");
+      const { processos } = await api(`/api/retirar/${tipo}/${nome}`).catch(() => ({ processos: [] }));
+      const usam = processos.map(x => `- ${x.titulo} (step${x.passos.length > 1 ? "s" : ""} ${x.passos.join(", ")})`).join("\n");
+      const motivo = prompt((usam ? `These processes use it, and their owners will see it in Pending:\n${usam}\n\n` : "") + "Why is it being retired?");
       if (motivo === null) return;
       try { await api(`/api/retirar/${tipo}/${nome}`, { por: nomeEl.value, motivo }); } catch (e) { alertar(e); }
       await carregar(); vistaComponente(tipo, nome);
@@ -598,6 +600,8 @@ function desenharPassoSeguinte(el, r, nome) {
       <form id="pp-correr" style="display:grid;gap:10px;max-width:760px">
         <div style="display:flex;gap:10px;flex-wrap:wrap">${quem}${r.casos_de_teste.length ? `<label>Test case <select name="caso" style="max-width:420px"><option value="">None</option>${r.casos_de_teste.map((c, i) => `<option value="${i}">${esc(c.situacao.length > 70 ? c.situacao.slice(0, 69) + "…" : c.situacao)}</option>`).join("")}</select></label>` : ""}</div>
         <label>The request that starts the process<textarea name="pedido" rows="3" required style="width:100%" placeholder="Write it as the person would, with the names and data the first step needs"></textarea></label>
+        <div style="display:flex;gap:10px;flex-wrap:wrap"><label>Simulate a failure in <select name="falhar" style="max-width:360px"><option value="0">No step</option>${r.passos.filter(x => x.tipo !== "pessoa").map(x => `<option value="${x.numero}">${x.numero}. ${esc(x.titulo)}</option>`).join("")}</select></label>
+          <label><select name="vezes" aria-label="How often it fails"><option value="uma">Once</option><option value="sempre">Every time</option></select></label></div>
         <div><button class="prim">Run in testing</button></div></form>${estado}
       <div id="pp-execucoes"></div>`;
     const form = document.getElementById("pp-correr");
@@ -608,14 +612,17 @@ function desenharPassoSeguinte(el, r, nome) {
       st.nome = document.getElementById("pp-nome").value.trim(); localStorage.setItem("fleet_nome", st.nome);
       b.disabled = true;
       try {
-        const x = await api(url + "/executar", { por: st.nome, pedido: form.pedido.value, caso: form.caso && form.caso.value !== "" ? +form.caso.value : null });
+        const x = await api(url + "/executar", { por: st.nome, pedido: form.pedido.value, caso: form.caso && form.caso.value !== "" ? +form.caso.value : null, falhar: +form.falhar.value, vezes: form.vezes.value });
         location.hash = "#execucoes/" + x.id;
       } catch (err) { res.className = "erro"; res.textContent = err.message; b.disabled = false; }
     };
     api(url + "/execucoes").then(x => {
       const zona = document.getElementById("pp-execucoes");
-      if (zona && x.execucoes.length) zona.innerHTML = `<h3>Runs</h3><div class="rolar"><table><thead><tr><th>Request</th><th>Status</th><th>Steps done</th><th>Now</th><th>Started</th></tr></thead><tbody>
-        ${x.execucoes.map(q => `<tr><td><a href="#execucoes/${q.id}">${esc(q.pedido.length > 110 ? q.pedido.slice(0, 109) + "…" : q.pedido)}</a></td><td>${badgeExecucao(q.estado)}</td><td>${q.feitos} of ${q.passos}</td><td>${esc(q.fim ? "" : q.agora.join(", "))}</td><td class="muted" style="white-space:nowrap">${esc(q.por)}, ${esc(fmtHora(q.em))}</td></tr>`).join("")}</tbody></table></div>`;
+      if (!zona) return;
+      const casos = x.casos.length ? `<h3>Test cases</h3><div class="rolar"><table><thead><tr><th>Case</th><th>Expected</th><th>Last verdict</th></tr></thead><tbody>
+        ${x.casos.map(c => `<tr><td>${esc(c.situacao)}</td><td>${esc(c.esperado)}</td><td>${c.veredicto ? `<a href="#execucoes/${c.execucao}">${badgeVeredicto(c.veredicto)}</a>` : `<span class="muted">Not run yet</span>`}</td></tr>`).join("")}</tbody></table></div>` : "";
+      zona.innerHTML = casos + (x.execucoes.length ? `<h3>Runs</h3><div class="rolar"><table><thead><tr><th>Request</th><th>Status</th><th>Steps done</th><th>Now</th><th>Started</th></tr></thead><tbody>
+        ${x.execucoes.map(q => `<tr><td><a href="#execucoes/${q.id}">${esc(q.pedido.length > 110 ? q.pedido.slice(0, 109) + "…" : q.pedido)}</a></td><td>${badgeExecucao(q.estado)}</td><td>${q.feitos} of ${q.passos}</td><td>${esc(q.fim ? "" : q.agora.join(", "))}</td><td class="muted" style="white-space:nowrap">${esc(q.por)}, ${esc(fmtHora(q.em))}</td></tr>`).join("")}</tbody></table></div>` : "");
     }).catch(() => {});
     return;
   }
@@ -663,6 +670,7 @@ function desenharPassoSeguinte(el, r, nome) {
 // --- one run of a process, in testing ----------------------------------------------
 const ESTADO_EXECUCAO = { em_curso: ["Running", "b-novo"], em_pausa: ["Waiting for someone", "b-teste"], acabada: ["Finished", "b-producao"], parada: ["Stopped", "b-retirado"] };
 const badgeExecucao = e => `<span class="badge ${ESTADO_EXECUCAO[e][1]}">${ESTADO_EXECUCAO[e][0]}</span>`;
+const badgeVeredicto = v => `<span class="badge ${v.certo ? "b-producao" : "b-erro"}">${v.certo ? "As expected" : "Not as expected"}</span>`;
 const ESTADO_PASSO = {
   espera: ["Not started", "b-retirado", "#f7f8fa", "#c4cad2"], a_correr: ["Running", "b-novo", "#e6eff9", "#2f5bd3"], pessoa: ["Waiting for a person", "b-teste", "#fdf4e3", "#b7791f"],
   resposta: ["Waiting for an answer", "b-teste", "#fdf4e3", "#b7791f"], verificar: ["To check", "b-teste", "#fdf4e3", "#b7791f"], falhou: ["Failed", "b-erro", "#fdecec", "#c53030"],
@@ -673,7 +681,9 @@ const ACAO_PASSO = {
   responder: ["Answer", "prim", "The answer, as the person or system being waited for would give it"],
   feito: ["Finish it by hand", "", "The result: the next steps receive it"], repetir: ["Try again", "prim", "What should be different (optional)"],
   voltar: ["Go back to a step", "", "What has to change?"],
+  adiantar: ["Skip ahead to the next notice", "", ""],
 };
+const DESFAZER = { por_ver: ["To decide", "b-teste"], desfeito: ["Undone", "b-producao"], mantido: ["Stays as it is", "b-retirado"] };
 const NOTA_OPCIONAL = ["aprovar", "repetir"];
 
 async function vistaExecucao(id, dados) {
@@ -686,13 +696,18 @@ async function vistaExecucao(id, dados) {
   const passo = x => {
     const [rotulo, classe] = ESTADO_PASSO[x.estado], falas = r.historico.filter(h => h.passo === x.numero && (h.texto || h.detalhe || h.por));
     const outro = x.feito_por && x.feito_por !== x.quem && x.tipo !== "pessoa" ? ` <span class="muted">(done by ${esc(x.feito_por)}, found through its card: ${esc(x.quem)} is no longer in the registry)</span>` : "";
-    const prazo = x.prazo && x.estado === "pessoa" ? `<div class="muted">Deadline: ${esc(x.prazo)}</div>` : "";
+    const av = x.aviso, passou = av && av.dados.length > 1;
+    const prazo = x.prazo && ["pessoa", "resposta"].includes(x.estado) && !r.fim ? `<div class="muted">Deadline: ${esc(x.prazo)}${av ? `, until ${esc(fmtHora(av.limite))}` : ". The platform can't work out a date from this text, so it doesn't send reminders"}
+      ${av && av.dados.length ? `<span class="badge ${passou ? "b-erro" : "b-teste"}">${passou ? "Overdue" : "Reminder"}</span>` : ""}${av && av.seguinte ? `<br>Next: ${esc(av.seguinte)}.` : ""}</div>` : "";
+    const d = x.desfazer, desfazer = d ? `<div style="margin-top:10px"><b>Undo what was done?</b> <span class="badge ${DESFAZER[d.estado][1]}">${DESFAZER[d.estado][0]}</span>${d.por ? ` <span class="muted">${esc(d.por)}, ${esc(fmtHora(d.em))}</span>` : ""}
+      ${x.estado === "feito" ? "" : `<div class="muted">This step hadn't finished: check what it left behind.</div>`}
+      <div style="display:flex;gap:8px;margin-top:8px"><button data-desfazer="desfeito">It was undone</button><button data-desfazer="mantido">It stays as it is</button></div></div>` : "";
     return `<div class="card" data-passo="${x.numero}" ${x.acoes.length ? 'style="border-color:#b7791f"' : ""}>
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b>${x.numero}. ${esc(x.titulo)}</b><span class="badge ${classe}">${rotulo}</span><span class="muted">${esc(x.quem)}, ${esc(x.area)}</span>${outro}<span style="flex:1"></span><span class="muted">${x.desde ? esc(fmtHora(x.desde)) : ""}</span></div>
       ${x.responsavel ? `<p style="margin:8px 0 0"><b>${esc(x.responsavel)}:</b> ${esc(x.como)}</p>${prazo}` : ""}
       ${x.estado === "pessoa" && x.antes.length ? `<details style="margin-top:8px" open><summary>What the steps before it produced</summary>${r.passos.filter(a => x.antes.includes(a.numero) && a.tipo !== "pessoa").map(a => `<div style="margin-top:8px"><b>${a.numero}. ${esc(a.titulo)}</b>${texto(a.resultado)}</div>`).join("") || `<p class="muted">Nothing to show.</p>`}</details>` : ""}
       ${x.resultado ? `<div style="margin-top:8px">${texto(x.resultado)}</div>` : ""}
-      ${x.acoes.length ? `<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">${x.acoes.map(a => `<button class="${ACAO_PASSO[a][1]}" data-acao="${a}">${ACAO_PASSO[a][0]}</button>`).join("")}</div><div data-form></div>` : ""}
+      ${x.acoes.length ? `<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">${x.acoes.map(a => `<button class="${ACAO_PASSO[a][1]}" data-acao="${a}">${ACAO_PASSO[a][0]}</button>`).join("")}</div><div data-form></div>` : ""}${desfazer}
       ${falas.length ? `<details style="margin-top:8px"><summary class="muted">History</summary>${falas.map(h => `<div class="muted" style="margin-top:6px">${esc(fmtHora(h.em))} · ${ESTADO_PASSO[h.estado][0]}${h.por ? " · " + esc(h.por) : ""}${h.detalhe ? ": " + esc(h.detalhe) : ""}</div>${h.texto ? texto(h.texto) : ""}`).join("")}</details>` : ""}</div>`;
   };
   p.innerHTML = `
@@ -700,8 +715,12 @@ async function vistaExecucao(id, dados) {
     <div style="display:flex;align-items:center;gap:12px"><h2 style="margin:0">Test run</h2>${badgeExecucao(r.estado)}<span style="flex:1"></span>
       <a href="#processo/${esc(r.id)}">Every call, in Monitoring</a>${r.fim ? "" : `<button class="nok" id="ex-parar">Stop this run</button>`}</div>
     <p class="muted">Started by ${esc(r.por)}, ${esc(fmtHora(r.em))}. Nothing is written and no email is sent.${r.fim ? ` ${r.fim.parada ? `Stopped by ${esc(r.fim.por)}, ${esc(fmtHora(r.fim.em))}: ${esc(r.fim.nota)}` : `Finished ${esc(fmtHora(r.fim.em))}.`}` : ""}</p>
-    <div class="card"><b>Request</b>${texto(r.pedido)}${r.caso ? `<div class="muted" style="margin-top:8px">Test case: ${esc(r.caso.situacao)}<br>Expected: ${esc(r.caso.esperado)}</div>` : ""}
-      ${r.fim ? "" : `<div style="margin-top:10px"><label>Your name <input id="ex-nome" value="${esc(st.nome)}" style="width:200px"></label></div>`}<div id="ex-res" role="status"></div></div>
+    <div class="card"><b>Request</b>${texto(r.pedido)}${r.caso ? `<div class="muted" style="margin-top:8px">Test case: ${esc(r.caso.situacao)}<br>Expected: ${esc(r.caso.esperado)}</div>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">Did it go as expected? ${r.veredicto ? `${badgeVeredicto(r.veredicto)} <span class="muted">${esc(r.veredicto.por)}, ${esc(fmtHora(r.veredicto.em))}${r.veredicto.nota ? ": " + esc(r.veredicto.nota) : ""}</span>` : ""}
+          <button class="ok" id="ex-certo">As expected</button><button class="nok" id="ex-errado">Not as expected</button></div>` : ""}
+      ${r.falhar ? `<div class="muted" style="margin-top:8px">A failure is simulated in step ${r.falhar.passo}.</div>` : ""}
+      ${r.fim && r.fim.parada && r.passos.some(x => x.desfazer) ? `<p style="margin-bottom:0">Say in each step done or started if it was undone or stays as it is. In testing nothing was really written.</p>` : ""}
+      <div style="margin-top:10px"><label>Your name <input id="ex-nome" value="${esc(st.nome)}" style="width:200px"></label></div><div id="ex-res" role="status"></div></div>
     <div class="card"><div class="rolar" id="diagrama"></div></div>
     ${r.passos.map(passo).join("")}`;
   desenharProcesso(document.getElementById("diagrama"), r);
@@ -726,11 +745,18 @@ async function vistaExecucao(id, dados) {
     const x = r.passos.find(q => q.numero === +el.dataset.passo);
     el.querySelectorAll("[data-acao]").forEach(b => b.onclick = () => {
       const a = b.dataset.acao;
+      if (a === "adiantar") return enviar("/passos/" + x.numero, { acao: a, versao: x.versao });
       const extra = a === "voltar" ? `<label>Step <select name="para">${r.passos.filter(q => x.antes.includes(q.numero)).map(q => `<option value="${q.numero}">${q.numero}. ${esc(q.titulo)}</option>`).join("")}</select></label>` : "";
       abrir(el.querySelector("[data-form]"), ACAO_PASSO[a], NOTA_OPCIONAL.includes(a), extra,
         f => enviar("/passos/" + x.numero, { acao: a, nota: f.nota.value, versao: x.versao, para: f.para ? +f.para.value : 0 }));
     });
   });
+  p.querySelectorAll("[data-desfazer]").forEach(b => b.onclick = () => enviar("/desfazer/" + b.closest("[data-passo]").dataset.passo, { estado: b.dataset.desfazer }));
+  const certo = document.getElementById("ex-certo");
+  if (certo) {
+    certo.onclick = () => enviar("/veredicto", { certo: true });
+    document.getElementById("ex-errado").onclick = () => abrir(document.getElementById("ex-res"), ["Save", "nok", "What went differently?"], false, "", f => enviar("/veredicto", { certo: false, nota: f.nota.value }));
+  }
   const parar = document.getElementById("ex-parar");
   if (parar) parar.onclick = () => abrir(document.getElementById("ex-res"), ["Stop this run", "nok", "Why does it stop here?"], false, "", f => enviar("/parar", { motivo: f.nota.value }));
   // Follow it while it runs, without closing what the person is reading or writing.

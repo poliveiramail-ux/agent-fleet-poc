@@ -317,7 +317,7 @@ def pendentes() -> list[dict[str, str]]:
     """O que cada processo aceite está à espera de alguém, para o menu Pending."""
     out = []
     for resumo in processos.listar():
-        if resumo["estado"] not in (processos.ALTERADA, processos.REQUISITOS):
+        if resumo["estado"] not in (processos.ALTERADA, processos.REQUISITOS, processos.TESTE):
             continue
         p = processos.ler(resumo["nome"])
 
@@ -326,6 +326,11 @@ def pendentes() -> list[dict[str, str]]:
                         "como": como, "desde": desde or p["aceite"]["em"], "de": p["titulo"],
                         "ligacao": f"#processos/{p['nome']}"})
 
+        if resumo["estado"] == processos.TESTE:
+            for r in processos.requisitos(p):
+                if r["tipo"] == processos.AGENTE and r["responsavel"] == processos.DONO:
+                    junta(r["detalhe"], processos.DONO, "The area's main agent gets its steps for now. Choose who does them, in the chat.")
+            continue
         if resumo["estado"] == processos.ALTERADA:
             junta("The proposal changed and has to be accepted again", processos.DONO, "Open the process and accept it.",
                   p["alterado"])
