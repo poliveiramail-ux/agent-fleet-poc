@@ -282,3 +282,17 @@ async def test_ponta_a_ponta(tmp_path, monkeypatch):
             s.thread.join(timeout=10)
         registo._agents.clear()
         cache_ficheiros.limpar()
+
+
+async def test_uma_referencia_de_nascenca_vale_entre_areas_e_depois_segue_as_mesmas_regras(rede):
+    interno = {**card(tags=("férias", "fleet-interno")), "provider": {"organization": "Outra"}}
+    rede.cards["saldos_ferias"] = interno
+    _, call, _ = a2a_tools.make_a2a_tools("teste")
+    assert (await call("saldos_ferias", "saldo?", pedido(1)))["status"] == "error"  # de outra área, não se vê
+    caminhos.nascer("frota", "teste", "admissao", {"saldos_ferias": ["Abrir saldo"]})
+    assert (await call("saldos_ferias", "saldo?", pedido(2)))["status"] == "ok" and rede.pesquisas == []
+    # A partir da primeira resposta é como as descobertas: se o outro mudar, esquece e procura.
+    rede.cards["saldos_ferias"] = {**interno, "description": "Só feriados"}
+    r = await call("saldos_ferias", "saldo?", pedido(3))
+    assert r["status"] == "error" and "has changed" in r["error"]
+    assert caminhos.referencias("frota", "teste") == []

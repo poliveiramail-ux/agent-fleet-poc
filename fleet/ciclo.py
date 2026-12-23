@@ -283,6 +283,17 @@ class Componente:
                                    "detalhe": f"{texto}: {para}", "versao": self.versao()})
         self._gravar(ciclo)
 
+    # --- processo a que pertence ----------------------------------------------
+    @property
+    def processo(self) -> str:
+        """O processo com que foi criado (fleet/construcao.py), ou ""."""
+        return str(self.ler_ciclo().get("processo") or "")
+
+    def juntar_a_processo(self, processo: str) -> None:
+        ciclo = self.ler_ciclo()
+        ciclo["processo"] = processo
+        self._gravar(ciclo)
+
     # --- pendências (rascunho) ---------------------------------------------
     def pendencias(self) -> list[dict[str, str]]:
         """O que falta resolver fora do agente (ex.: a área na lista de aprovadores)."""
@@ -375,6 +386,9 @@ class Componente:
         estado = self.estado()
         if estado == PRODUCAO:
             return ["Already in production, with no changes to approve."]
+        if self.processo:
+            motivos.append(f"It was created with the process '{self.processo}': a process goes to production as a whole, "
+                           "and that is not available yet.")
         motivos += [f"Requirement missing: {p.get('detalhe') or p.get('tipo')}" for p in self.pendencias()]
         if self.tipo == AGENTE and areas.e_principal(self) and not self.em_producao and not junto_com:
             if not [e for e in areas.especialistas(self.area) if e.em_producao]:
@@ -494,6 +508,7 @@ class Componente:
             "papel": d.get("papel", "especialista") if self.tipo == AGENTE else "",
             "aprovadores_autorizados": self.aprovadores_autorizados()[0],
             "pendencias": self.pendencias(),
+            "processo": self.processo,
             "aprovar_junto_com": getattr(self.principal_a_aprovar_junto(), "nome", None) if not erro else None,
             "historico": ciclo.get("historico", [])[-20:],
             "erro": erro,

@@ -78,3 +78,22 @@ def obter_fonte(nome: str, tipo: str | None = None) -> Fonte:
     if tipo and fonte.tipo != tipo:
         raise ValueError(f"The source '{nome}' is of type {fonte.tipo}, but this tool needs {tipo}")
     return fonte
+
+
+def erro_de_acesso(nome: str) -> str:
+    """Porque é que a plataforma não consegue abrir a fonte, ou "" se consegue. Só lê."""
+    from . import google_workspace
+
+    try:
+        fonte = obter_fonte(nome)
+        if not fonte.configurada:
+            return "it has no id configured (the variable is missing from .env)"
+        if fonte.tipo == "sheet":
+            google_workspace.open_spreadsheet(fonte.id)
+        elif fonte.tipo == "pasta_drive":
+            google_workspace.drive_service().files().get(fileId=fonte.id, fields="id", supportsAllDrives=True).execute()
+        elif fonte.tipo == "gmail":
+            google_workspace.gmail_service().users().getProfile(userId="me").execute()
+    except Exception as e:  # noqa: BLE001
+        return (str(e) or type(e).__name__)[:200]
+    return ""
