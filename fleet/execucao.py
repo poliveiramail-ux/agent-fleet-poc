@@ -261,7 +261,8 @@ RESULT: DONE
 RESULT: WAITING FOR who or what (you can't finish before someone answers, sends or decides something, for example
 the reply to an email you have just sent; say above what you need)
 RESULT: FAILED why (a tool or system failed, or it can't be done)
-Never say DONE when something this step needs is still missing.
+Never say DONE when something this step needs is still missing. If the step has to change data or send something, say
+DONE only after a tool did it or answered "simulado": without a tool for it, the step FAILED.
 """.strip()
 
 

@@ -136,6 +136,8 @@ TEST_INSTRUCTION = """
 WARNING: you are running in the TEST PHASE. Tools that change data or send
 emails do not run and return status "simulado". Answer as if they had
 worked, but say clearly what would have been done.
+Only a tool that returned "simulado" was simulated. If you have no tool for what is asked, or
+didn't call it, nothing was done or simulated: say that you can't do it, and what is missing.
 """
 
 

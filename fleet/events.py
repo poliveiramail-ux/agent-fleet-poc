@@ -15,7 +15,8 @@ Configuração (variáveis de ambiente):
                          (omissão: ~/.config/agent-fleet/google-token.json)
 
 Escrever um evento nunca falha nem atrasa o agente: a escrita corre numa thread
-à parte e os erros só aparecem no log.
+à parte e os erros só aparecem no log. Na Sheet, os eventos que se juntam entretanto
+vão numa só escrita, e o que o Google recusar por excesso de pedidos volta a ser tentado.
 """
 
 from __future__ import annotations
@@ -24,6 +25,8 @@ import csv
 import logging
 import os
 import re
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -54,12 +57,62 @@ def sem_dados_pessoais(texto: str) -> str:
 HEADER = ["timestamp", "process_id", "trace_id", "agente", "evento", "detalhe"]
 
 
+class EscritaNaSheet:
+    """Uma só fila para todos os agentes do contentor: o limite do Google é por minuto e por conta, não por agente."""
+
+    INTERVALO = 2.0  # segundos, no mínimo, entre duas escritas
+    ESPERAS = (10, 20, 40, 60, 60, 60)  # segundos antes de cada nova tentativa
+
+    def __init__(self) -> None:
+        self._linhas: list[list[str]] = []
+        self._lock = threading.Lock()
+        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="events-sheet")
+        self._worksheet = None
+        self._ultima = 0.0
+
+    def juntar(self, linha: list[str]) -> None:
+        with self._lock:
+            self._linhas.append(linha)
+        self._executor.submit(self._escrever)
+
+    def _escrever(self) -> None:
+        with self._lock:
+            if not self._linhas:
+                return  # já foram com uma escrita anterior
+        time.sleep(max(0.0, self._ultima + self.INTERVALO - time.monotonic()))
+        with self._lock:
+            lote, self._linhas = self._linhas, []
+        for espera in (*self.ESPERAS, None):
+            try:
+                self._enviar(lote)
+                return
+            except Exception as e:  # noqa: BLE001 - o registo nunca pode derrubar o agente
+                codigo = getattr(e, "code", 0) or 0
+                if espera is None or not (codigo == 429 or codigo >= 500):
+                    logger.exception("Falha ao registar %s eventos", len(lote))
+                    return
+                logger.warning("Event log: Google answered %s; %s events wait %s s", codigo, len(lote), espera)
+                time.sleep(espera)
+            finally:
+                self._ultima = time.monotonic()
+
+    def _enviar(self, lote: list[list[str]]) -> None:
+        if self._worksheet is None:
+            ws = open_worksheet()
+            if not ws.row_values(1):
+                ws.append_row(HEADER)
+            self._worksheet = ws
+        self._worksheet.append_rows(lote, value_input_option="RAW")
+
+
+_sheet = EscritaNaSheet()
+
+
 class EventLogger:
     def __init__(self, agent_name: str):
         self.agent_name = agent_name
         self.backend = os.environ.get("FLEET_EVENTS_BACKEND", "local").lower()
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="events")
-        self._worksheet = None
 
     # --- API pública -----------------------------------------------------
     def log(
@@ -80,19 +133,19 @@ class EventLogger:
             event,
             sem_dados_pessoais(detail)[:2000],
         ]
-        self._executor.submit(self._write_safe, row)
+        if self.backend == "sheet":
+            _sheet.juntar(row)
+        else:
+            self._executor.submit(self._write_safe, row)
 
     def flush(self, timeout: float = 10) -> None:
-        """Espera que os eventos pendentes sejam escritos (usado nos testes e ao sair)."""
+        """Espera que os eventos pendentes sejam escritos no ficheiro local. Os da Sheet não fazem ninguém esperar."""
         self._executor.submit(lambda: None).result(timeout=timeout)
 
     # --- escrita -----------------------------------------------------------
     def _write_safe(self, row: list[str]) -> None:
         try:
-            if self.backend == "sheet":
-                self._write_sheet(row)
-            else:
-                self._write_csv(row)
+            self._write_csv(row)
         except Exception:  # noqa: BLE001 - o registo nunca pode derrubar o agente
             logger.exception("Falha ao registar evento %s", row[4])
 
@@ -105,13 +158,6 @@ class EventLogger:
             if new_file:
                 writer.writerow(HEADER)
             writer.writerow(row)
-
-    def _write_sheet(self, row: list[str]) -> None:
-        if self._worksheet is None:
-            self._worksheet = open_worksheet()
-            if not self._worksheet.row_values(1):
-                self._worksheet.append_row(HEADER)
-        self._worksheet.append_row(row, value_input_option="RAW")
 
 
 def open_worksheet():

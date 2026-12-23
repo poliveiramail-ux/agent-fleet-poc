@@ -447,3 +447,30 @@ def test_todas_as_skills_do_cartao_levam_etiquetas():
     cfg = AgentConfig.model_validate({"name": "agente_a", "description": "x", "instruction": "x"})
     cartao_ = build_card_dict(cfg, [SimpleNamespace(name="nova", description="y", tags=[], examples=[])])
     assert [s["tags"] for s in cartao_["skills"]] == [["agente_a"], ["nova"]]
+
+
+def test_a_sheet_recebe_os_eventos_juntos_e_repete_o_que_o_google_recusar(monkeypatch):
+    class Recusa(Exception):
+        code = 429
+
+    escritas, falhas = [], [Recusa(), Recusa()]
+
+    class Folha:
+        def row_values(self, n):
+            return events.HEADER
+
+        def append_rows(self, linhas, value_input_option):
+            if falhas:
+                raise falhas.pop()
+            escritas.append([x[5] for x in linhas])
+
+    monkeypatch.setenv("FLEET_EVENTS_BACKEND", "sheet")
+    monkeypatch.setattr(events, "open_worksheet", Folha)
+    fila = events.EscritaNaSheet()
+    fila.INTERVALO, fila.ESPERAS = 0.05, (0.05, 0.05)
+    monkeypatch.setattr(events, "_sheet", fila)
+    for i in range(20):
+        events.EventLogger(f"agente_{i % 3}").log("ferramenta", str(i), process_id="proc-1")
+    fila._executor.shutdown(wait=True)
+    assert [x for lote in escritas for x in lote] == [str(i) for i in range(20)]  # nada se perde, e pela ordem
+    assert len(escritas) <= 3
