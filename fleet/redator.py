@@ -35,7 +35,7 @@ what it does, with which of its tools, what it returns, and what to do when info
 - agreed_later lists what people will define before this ever runs. The platform then adds it at the end of the
   instructions. Refer to it as "what was agreed for this process" (the agreed documents, the agreed format); don't
   write that section yourself, never write that it is pending or undefined, and never fill it in, not even with the
-  examples it gives. In the tests, say "the agreed documents" or "the agreed format", never which ones.
+  examples it gives. When agreed_later is empty, don't mention it. In the tests, say "the agreed documents" or "the agreed format", never which ones.
 - It asks only for information without which its steps or tools can't work, and never for something just to be polite
   or complete. An email or a name is enough to identify a person: with one of them, it doesn't ask for the other. Don't list fields,
   documents or data that the process doesn't mention, neither in the instructions nor in the tests.
