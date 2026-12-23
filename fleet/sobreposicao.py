@@ -9,22 +9,25 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import ciclo
+from . import cartoes, ciclo
 from .texto import tokens
 
 # A partir desta semelhança, o criador tem de analisar e explicar antes de gravar.
 LIMIAR = 6
 
 
-def _texto(c: ciclo.Componente) -> tuple[str, str, str]:
-    """(nome + capacidades, descrição, instruções) de um agente ou skill."""
+def _texto(c: ciclo.Componente, cartao: dict[str, Any] | None) -> tuple[set[str], str, str]:
+    """(palavras do que faz, descrição, instruções) de um agente ou skill. O nome não conta.
+
+    O que um agente faz é o que diz o cartão A2A. As instruções não estão no cartão: vêm da
+    definição, porque é nelas que se vê uma contradição.
+    """
     d = c.definicao()
-    if c.tipo == ciclo.AGENTE:
-        caps = " ".join(d.get("capabilities") or [])
-        return f"{c.nome.replace('_', ' ')} {caps}", str(d.get("description", "")), str(d.get("instruction", ""))
-    meta = d.get("metadata") or {}
-    caps = " ".join(meta.get("tags") or [])
-    return f"{c.nome.replace('-', ' ')} {caps}", str(d.get("description", "")), str(d.get("instrucoes", ""))
+    if c.tipo == ciclo.AGENTE and cartao:
+        return cartoes.palavras(cartao), cartao["descricao"], str(d.get("instruction", ""))
+    caps = d.get("capabilities") if c.tipo == ciclo.AGENTE else (d.get("metadata") or {}).get("tags")
+    desc = str(d.get("description", ""))
+    return tokens(f"{' '.join(caps or [])} {desc}"), desc, str(d.get("instruction") or d.get("instrucoes") or "")
 
 
 def candidatos(
@@ -34,12 +37,15 @@ def candidatos(
     excluir: tuple[str, str] | None = None,
     agente_alvo: str | None = None,
     limite: int = 5,
+    existentes: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Agentes e skills parecidos com o novo, do mais para o menos parecido.
 
     agente_alvo: numa skill, o agente que a aprende; as instruções e as outras skills
     desse agente entram sempre, porque é aí que uma contradição faria estragos.
+    existentes: os cartões A2A dos agentes (omissão: os que publicariam, sem ir ao registo).
     """
+    por_nome = {k["nome"]: k for k in (cartoes.gerados() if existentes is None else existentes)}
     q_forte = tokens(f"{descricao} {' '.join(capacidades or [])}")
     q_fraco = tokens(instrucoes)
     out = []
@@ -49,10 +55,9 @@ def candidatos(
         if c.estado() == ciclo.RETIRADO:
             continue
         try:
-            nome_caps, desc, instr = _texto(c)
+            alvos, desc, instr = _texto(c, por_nome.get(c.nome))
         except Exception:  # noqa: BLE001
             continue
-        alvos = tokens(nome_caps) | tokens(desc)
         score = 2 * len(q_forte & alvos) + len(q_fraco & alvos) + len((q_forte | q_fraco) & tokens(instr)) // 2
         relacionado = bool(agente_alvo) and (
             (c.tipo == ciclo.AGENTE and c.nome == agente_alvo)

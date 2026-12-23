@@ -90,7 +90,8 @@ async def do_registo() -> list[dict[str, Any]]:
     return list(await asyncio.gather(*(ler(g) for g in gerados())))
 
 
-def _palavras(cartao: dict[str, Any]) -> set[str]:
+def palavras(cartao: dict[str, Any]) -> set[str]:
+    """O que o cartão diz que o agente faz: sem o nome."""
     partes = [cartao["descricao"], *cartao["capacidades"]]
     for s in cartao["skills"]:
         partes += [s["descricao"], *s["capacidades"]]
@@ -100,6 +101,6 @@ def _palavras(cartao: dict[str, Any]) -> set[str]:
 def parecidos(cartao: dict[str, Any], existentes: list[dict[str, Any]]) -> list[str]:
     """Agentes cujo cartão tem palavras em comum com este, sem contar os nomes. É só um aviso:
     comparar o significado é trabalho do assistente."""
-    q = _palavras(cartao)
-    comuns = {e["nome"]: len(q & _palavras(e)) for e in existentes}
+    q = palavras(cartao)
+    comuns = {e["nome"]: len(q & palavras(e)) for e in existentes}
     return sorted((n for n, k in comuns.items() if k >= PALAVRAS_EM_COMUM), key=lambda n: -comuns[n])

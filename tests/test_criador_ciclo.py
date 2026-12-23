@@ -474,6 +474,21 @@ def test_procurar_agentes_parecidos_para_decidir(home):
     r = agentes_parecidos("calcular os dias úteis de um pedido de férias")
     assert r[0]["nome"] == "ferias" and "ferias" in r[0]["palavras_em_comum"]
     assert agentes_parecidos("tratar justificações de faltas por email") == []
+    assert agentes_parecidos("juridico") == []  # só o nome não chega
+
+
+def test_a_sobreposicao_compara_o_cartao_e_nao_o_nome(home):
+    import yaml
+
+    from fleet import sobreposicao
+
+    for nome, caps in [("ferias_saldos", ["viagens de grupo"]), ("descanso", ["saldo de dias de férias"])]:
+        d = home[0] / "agents" / nome
+        d.mkdir(parents=True)
+        (d / "agent.yaml").write_text(yaml.safe_dump(
+            {"name": nome, "description": "Ajuda.", "capabilities": caps}, allow_unicode=True), encoding="utf-8")
+    cands = sobreposicao.candidatos("Diz o saldo de férias e os dias", capacidades=["férias"])
+    assert [c["nome"] for c in cands] == ["descanso"] and sobreposicao.precisa_de_analise(cands)
 
 
 def test_area_define_o_aprovador_e_sobreposicao_obrigatoria(home):
@@ -494,7 +509,7 @@ def test_area_define_o_aprovador_e_sobreposicao_obrigatoria(home):
                  analise_sobreposicao="")
     r = asyncio.run(t["guardar_agente"](**outro))
     assert r["status"] == "erro" and any("justificacao_faltas" in e for e in r["erros"])
-    v = t["verificar_sobreposicao"](outro["descricao"], outro["instrucoes"], outro["capacidades"])
+    v = asyncio.run(t["verificar_sobreposicao"](outro["descricao"], outro["instrucoes"], outro["capacidades"]))
     assert v["analise_obrigatoria"] and v["candidatos"][0]["nome"] == "justificacao_faltas"
     assert "instrucoes" in v["candidatos"][0]
 

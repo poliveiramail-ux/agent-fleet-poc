@@ -40,6 +40,8 @@ from typing import Any
 
 import httpx
 
+from .agent_card import apresentacao
+
 logger = logging.getLogger(__name__)
 
 API = "https://agentregistry.googleapis.com/v1"
@@ -135,11 +137,15 @@ def search_string(query: str) -> str:
     return " OR ".join(words[:12])
 
 
+def _palavras(query: str) -> list[str]:
+    """As mesmas palavras que vão na pesquisa: sem as curtas nem as vazias de sentido."""
+    return [_fold(w) for w in re.findall(r"\w+", query.lower()) if len(w) >= 3 and w not in _STOP]
+
+
 def _score(card: dict[str, Any], query: str) -> int:
-    text = _fold(json.dumps(
-        [card.get("name"), card.get("description"), card.get("skills")], ensure_ascii=False
-    ))
-    return sum(1 for w in re.findall(r"\w+", _fold(query)) if len(w) >= 3 and w in text)
+    """Palavras do pedido que estão no que o cartão diz que o agente faz (o nome não conta)."""
+    text = _fold(" ".join(apresentacao(card)))
+    return sum(1 for w in _palavras(query) if w in text)
 
 
 # --- cache --------------------------------------------------------------------
@@ -344,7 +350,10 @@ async def search(query: str, stages: list[str]) -> list[dict[str, Any]]:
         st = stage_of(card)
         if st not in stages:
             continue
-        entry = {"card": clean_card(card), "stage": st, "score": _score(card, query)}
+        card = clean_card(card)
+        entry = {"card": card, "stage": st, "score": _score(card, query)}
+        if _palavras(query) and not entry["score"]:
+            continue  # o Agent Registry também procura no nome: só o nome não chega
         prev = best.get(card["name"])
         if prev is None or stages.index(st) < stages.index(prev["stage"]):
             best[card["name"]] = entry

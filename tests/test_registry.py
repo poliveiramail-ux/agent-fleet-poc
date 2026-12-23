@@ -55,3 +55,10 @@ def test_unregister():
     client.post("/agents", json=card("agente_x", ["x"]))
     client.delete("/agents/agente_x")
     assert client.get("/agents/agente_x").status_code == 404
+
+
+def test_o_nome_do_agente_nao_conta_na_pesquisa():
+    client.post("/agents", json=card("ferias", ["viagens de grupo"], "reserva autocarros"))
+    client.post("/agents", json=card("agente_x", ["saldo de férias"], "consulta saldos"))
+    results = client.get("/agents/search", params={"q": "férias"}).json()
+    assert [r["card"]["name"] for r in results] == ["agente_x"]

@@ -8,7 +8,7 @@ from typing import Any
 import httpx
 import pytest
 
-from fleet import agent_registry, registry_client
+from fleet import agent_card, agent_registry, registry_client
 from fleet.catalogo import STAGE_PRODUCAO, STAGE_TESTE
 
 
@@ -169,3 +169,19 @@ async def test_cache_desligada(fake, monkeypatch):
     await registry_client.get_card("ferias")
     await registry_client.get_card("ferias")
     assert len(fake.calls) == 2
+
+
+async def test_o_nome_do_agente_nao_conta_na_pesquisa(fake):
+    """O Agent Registry também encontra pelo nome; só fica quem faz o que se pede."""
+    agent_registry.limpar_cache()
+    await registry_client.register(card("ferias_viagens", "Reserva autocarros", ["viagens de grupo"]))
+    await registry_client.register(card("agente_x", "Consulta saldos", ["saldo de férias"]))
+    achados = await registry_client.search("férias")
+    assert [e["card"]["name"] for e in achados] == ["agente_x"] and achados[0]["score"] == 1
+    assert len(await registry_client.search("")) == 2  # sem palavras, a lista toda
+
+
+def test_a_primeira_skill_do_cartao_e_o_proprio_agente():
+    c = card("ferias", "Consulta saldos", ["saldo"])
+    c["skills"].append({"id": "ferias.marcar-dias", "name": "marcar-dias", "description": "Marca", "tags": ["fleet-interno"]})
+    assert agent_card.apresentacao(c) == ["Consulta saldos", "Consulta saldos", "saldo", "marcar-dias", "Marca"]

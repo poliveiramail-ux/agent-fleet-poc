@@ -38,6 +38,21 @@ def e_interno(card: dict[str, Any]) -> bool:
     return TAG_INTERNO in _tags(card)
 
 
+def apresentacao(card: dict[str, Any]) -> list[str]:
+    """O que o cartão diz que o agente faz, para comparar com um pedido: descrição, etiquetas e skills.
+
+    O nome do agente não entra (nem como id ou nome da primeira skill, que é o próprio agente):
+    um agente é encontrado pelo que faz.
+    """
+    partes = [str(card.get("description", ""))]
+    for s in card.get("skills") or []:
+        if s.get("name") != card.get("name"):
+            partes.append(str(s.get("name", "")))
+        partes += [str(s.get("description", "")), *map(str, s.get("examples") or [])]
+        partes += [str(t) for t in s.get("tags") or [] if t not in (TAG_PRINCIPAL, TAG_INTERNO)]
+    return partes
+
+
 def etiquetas_de_papel(cfg: AgentConfig) -> list[str]:
     if cfg.papel == "principal":
         return [TAG_PRINCIPAL]
