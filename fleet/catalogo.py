@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import base64
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -690,6 +691,12 @@ def construir(cfgs: list[dict[str, Any]], ctx: Contexto) -> list[Callable[..., A
             raise ValueError("; ".join(erros))
         tools += CATALOGO[cfg["tipo"]].build(cfg, ctx)
     return tools
+
+
+def altera_dados(funcao: str) -> bool:
+    """Uma função, pelo nome que o modelo vê, altera dados ou envia emails?"""
+    return any(re.fullmatch(re.escape(n).replace(r"\{fonte\}", ".+"), funcao)
+               for t in CATALOGO.values() if t.altera for n in t.funcoes)
 
 
 def usa_agentes(cfgs: list[dict[str, Any]]) -> bool:

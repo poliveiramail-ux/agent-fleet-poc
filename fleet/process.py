@@ -18,6 +18,13 @@ from opentelemetry import trace
 PROCESS_ID_KEY = "process_id"
 # Atributo dos spans OpenTelemetry.
 PROCESS_ID_ATTRIBUTE = "fleet.process_id"
+# Metadados A2A de um pedido que vem de um teste ou de um processo. Só tiram liberdade a quem os
+# recebe, nunca a dão, e acompanham as chamadas que esse agente fizer a outros (que_segue).
+#   simular   o pedido nasceu num teste: nada se altera, nem na cópia de produção de um agente
+#   passo     a plataforma entregou a este agente um passo de um processo (fleet/execucao.py)
+#   consulta  outro agente do processo pede ajuda: pode responder, mas não alterar dados, porque
+#             isso é um passo e só a plataforma o começa
+SIMULAR_KEY, PASSO_KEY, CONSULTA_KEY = "simular", "passo", "consulta"
 
 
 def new_process_id() -> str:
@@ -47,6 +54,26 @@ def ensure_process_id(callback_context: Any) -> str:
         state[PROCESS_ID_KEY] = pid
     trace.get_current_span().set_attribute(PROCESS_ID_ATTRIBUTE, pid)
     return pid
+
+
+def metadado(run_config: Any, chave: str) -> str:
+    """Um metadado da mensagem A2A recebida ("" se não veio)."""
+    custom = getattr(run_config, "custom_metadata", None) or {}
+    return str((custom.get("a2a_metadata") or {}).get(chave) or "")
+
+
+def que_segue(run_config: Any, em_teste: bool, encaminha: bool) -> dict[str, str]:
+    """O que uma chamada a outro agente leva destes metadados.
+
+    encaminha: quem chama é o principal de uma área. Só passa o trabalho, por isso o passo segue com ele;
+    vindo de outro agente, o pedido já é uma consulta.
+    """
+    out = {SIMULAR_KEY: "1"} if em_teste or metadado(run_config, SIMULAR_KEY) else {}
+    if metadado(run_config, CONSULTA_KEY):
+        out[CONSULTA_KEY] = "1"
+    elif passo := metadado(run_config, PASSO_KEY):
+        out[PASSO_KEY if encaminha else CONSULTA_KEY] = passo if encaminha else "1"
+    return out
 
 
 def caller_from_a2a_metadata(run_config: Any) -> str | None:

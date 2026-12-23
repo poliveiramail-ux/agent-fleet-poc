@@ -22,7 +22,7 @@ from typing import Any
 
 import yaml
 
-from . import aprovadores, areas, cache_ficheiros, caminhos, catalogo, ciclo, fontes, processos, redator
+from . import aprovadores, areas, cache_ficheiros, caminhos, catalogo, ciclo, execucao, fontes, processos, redator
 from .catalogo import STAGE_TESTE
 from .config import AgentConfig
 from .criador import DEFAULT_MODEL
@@ -308,6 +308,7 @@ def apagar(nome: str) -> None:
             comp = ciclo.Componente(tipo, n)
             if comp.existe and comp.processo == nome and not comp.em_producao and comp.estado() != ciclo.RETIRADO:
                 comp.retirar("portal", f"the process {nome} was deleted")
+    execucao.apagar_de(nome)
     processos.apagar(nome)
 
 

@@ -22,7 +22,7 @@ from google.adk.sessions import InMemorySessionService
 from pydantic import BaseModel
 
 from . import (
-    aprovadores, cache_ficheiros, caminhos, catalogo, ciclo, construcao, definicoes, monitor, pendentes, permissoes,
+    aprovadores, cache_ficheiros, caminhos, catalogo, ciclo, construcao, definicoes, execucao, monitor, pendentes, permissoes,
     processos,
 )
 from .arquiteto import PROCESSO_KEY, criar_arquiteto, retomar, situacao
@@ -77,6 +77,20 @@ class RespostaRequisito(BaseModel):
     nota: str = ""
     prazo: str = ""
     se_recusar: str = ""
+
+
+class NovaExecucao(BaseModel):
+    por: str
+    pedido: str
+    caso: int | None = None
+
+
+class DecisaoPasso(BaseModel):
+    acao: str  # ver execucao.ACOES
+    por: str
+    nota: str = ""
+    versao: str = ""
+    para: int = 0
 
 
 class SheetAprovadores(BaseModel):
@@ -289,6 +303,40 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
         await mudar_processo(nome, lambda: construcao.passar_a_teste(nome, d.por))
         await plataforma.sincronizar()
         return await asyncio.to_thread(processos.para_portal, nome)
+
+    # --- execuções: correr um processo em teste --------------------------------------
+    def executar(fazer: Any) -> Any:
+        # No event loop e sem threads: o estado de uma execução só muda num sítio de cada vez.
+        try:
+            return fazer()
+        except LookupError as e:
+            raise HTTPException(404, str(e)) from e
+        except execucao.NaoPode as e:
+            raise HTTPException(409, str(e)) from e
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.post("/api/processos/{nome}/executar")
+    async def executar_processo(nome: str, n: NovaExecucao) -> dict[str, Any]:
+        return {"id": executar(lambda: execucao.comecar(nome, n.pedido, n.por, n.caso))}
+
+    @app.get("/api/processos/{nome}/execucoes")
+    async def ver_execucoes(nome: str) -> dict[str, Any]:
+        return {"execucoes": [execucao.resumo(e) for e in execucao.todas(nome)]}
+
+    @app.get("/api/execucoes/{id_}")
+    async def ver_execucao(id_: str) -> dict[str, Any]:
+        return executar(lambda: execucao.para_portal(id_))
+
+    @app.post("/api/execucoes/{id_}/passos/{numero}")
+    async def decidir_passo(id_: str, numero: int, d: DecisaoPasso) -> dict[str, Any]:
+        executar(lambda: execucao.decidir(id_, numero, d.acao, d.por, d.nota, d.versao, d.para))
+        return execucao.para_portal(id_)
+
+    @app.post("/api/execucoes/{id_}/parar")
+    async def parar_execucao(id_: str, d: Decisao) -> dict[str, Any]:
+        executar(lambda: execucao.parar(id_, d.por, d.motivo))
+        return execucao.para_portal(id_)
 
     @app.post("/api/processos/conversa")
     async def falar_arquiteto(msg: MensagemProcesso) -> dict[str, Any]:

@@ -23,7 +23,7 @@ from google.protobuf.struct_pb2 import Struct
 from . import caminhos, registry_client, relacoes
 from .agent_card import area_do_cartao, e_interno, e_principal
 from .events import get_event_logger
-from .process import PROCESS_ID_KEY, cadeia_de_chamadas, current_process_id
+from .process import PROCESS_ID_KEY, cadeia_de_chamadas, current_process_id, que_segue
 from .texto import normalize
 
 CALL_TIMEOUT = float(os.environ.get("FLEET_A2A_TIMEOUT", "120"))
@@ -105,12 +105,13 @@ def anotar_listados(tool_context: ToolContext, nomes: list[str]) -> None:
     tool_context.state[chave] = {**dict(tool_context.state.get(chave) or {}), **dict.fromkeys(nomes, True)}
 
 
-def make_a2a_tools(stage: str = PRODUCAO, area: str = ""):
+def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = False):
     """find_agents, call_agent e forget_agent para um agente numa fase.
 
     Em produção só se veem agentes de produção. Numa cópia de teste veem-se
     também os agentes em teste (preferidos aos de produção com o mesmo nome).
     area: a área de quem chama. Fora da área só se veem os agentes principais.
+    encaminha: quem chama é o principal da área, que passa o trabalho em vez de o fazer.
     """
     stages = PRODUCAO if stage == PRODUCAO else f"{stage},{PRODUCAO}"
 
@@ -217,7 +218,8 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = ""):
                 f"You have not found '{agent_name}' yet: a name is not enough. "
                 "Search with find_agents for what you need done, and call the agent whose card fits."
             )}
-        meta: dict[str, Any] = {CALLER_KEY: me, CADEIA_KEY: ",".join(cadeia)}
+        meta: dict[str, Any] = {CALLER_KEY: me, CADEIA_KEY: ",".join(cadeia),
+                                **que_segue(getattr(tool_context, "run_config", None), stage != PRODUCAO, encaminha)}
         if process_id:
             meta[PROCESS_ID_KEY] = process_id
         relacoes.registar(me, agent_name, stage, message)
