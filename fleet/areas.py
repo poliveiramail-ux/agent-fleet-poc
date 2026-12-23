@@ -107,21 +107,6 @@ def especialistas(area: str, incluir_teste: bool = False) -> list[ciclo.Componen
     return out
 
 
-def resumo_especialista(c: ciclo.Componente, publicado: bool) -> dict[str, Any]:
-    """Nome, descrição e capacidades (da versão publicada, em produção).
-
-    Só para fazer o cartão do principal. Para encontrar um agente, usar o registo (fleet/cartoes.py).
-    """
-    from .config import load_config
-
-    try:
-        path = (c.dir_publicado if publicado and c.dir_publicado.is_dir() else c.dir) / "agent.yaml"
-        cfg = load_config(path)
-        return {"nome": c.nome, "descricao": cfg.description, "capacidades": list(cfg.capabilities)}
-    except Exception:  # noqa: BLE001
-        return {"nome": c.nome, "descricao": c.descricao, "capacidades": []}
-
-
 def definicao_principal(area: str, aprovador: str = "", testes: list[dict[str, str]] | None = None) -> dict[str, Any]:
     from .criador import DEFAULT_MODEL
     import os
