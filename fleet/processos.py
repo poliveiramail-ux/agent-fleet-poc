@@ -133,6 +133,19 @@ def _agente(nome: str) -> ciclo.Componente | None:
     return c if AGENT_NAME_PATTERN.match(nome or "") and c.existe else None
 
 
+def que_usam(tipo: str, nome: str) -> list[dict[str, Any]]:
+    """Os processos aceites que contam com este agente ou skill, e em que passos. Para avisar antes de o retirar."""
+    campo = "quem" if tipo == ciclo.AGENTE else "skill"
+    out = []
+    for r in listar():
+        if r["estado"] == PROPOSTA:
+            continue
+        passos = [p["numero"] for p in ler(r["nome"])["passos"] if p["tipo"] != TIPO_PESSOA and p[campo] == nome]
+        if passos:
+            out.append({"nome": r["nome"], "titulo": r["titulo"], "passos": passos})
+    return out
+
+
 def _niveis(passos: list[dict[str, Any]]) -> dict[int, int] | None:
     """Profundidade de cada passo (0 = início), ou None se a sequência tiver um ciclo."""
     niveis: dict[int, int] = {}

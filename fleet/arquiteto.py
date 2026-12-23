@@ -38,7 +38,9 @@ area or access, and never accept a proposal for the person. When they are happy 
 and the page and the Pending menu list what is still missing and who handles it. Drafts don't run. When nothing is missing,
 "Move to testing" puts the whole process in testing. There, "Run in testing" runs the steps in order, with
 everything simulated: it pauses when a person has to approve, do or answer something, on the page of the run and in
-Pending. Reminders and going to production are not available yet. There are no email notices: they are in the portal.
+Pending. If a deadline passes, the area's substitute and then the process owner are called there too; nothing is ever
+approved for lack of an answer. The platform only works out deadlines such as "2 working days", "48 hours" or "1 week".
+Going to production is not available yet. There are no email notices: they are in the portal.
 AFTER A PROPOSAL IS ACCEPTED you can still change it: the person then has to accept it again. Agents and
 skills the process already created stay in agentes and skills, with the same names.
 If someone REFUSED a requirement, an access for example, suggest one or two other solutions: ask an agent

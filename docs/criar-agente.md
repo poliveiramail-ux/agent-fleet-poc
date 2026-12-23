@@ -126,6 +126,9 @@ When the agent runs outside the local machine, set `server.public_url` (or
 
 ## Monitoring
 
+Tax numbers (NIF), social security numbers (NISS) and IBANs are masked before an event is written. Other personal data
+in the messages is not, and the traces in Cloud Trace are not masked.
+
 **Event log** (`FLEET_EVENTS_BACKEND`):
 
 - `local` (default): CSV file `process-events.csv`.

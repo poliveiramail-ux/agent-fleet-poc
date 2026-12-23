@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import datetime
 from types import SimpleNamespace
 
 import httpx
@@ -12,7 +13,7 @@ from google.genai import types
 from test_construcao import Modelo
 from test_processos import _muda_passo, _resposta, admissao, casa, completa  # noqa: F401  (casa é uma fixture)
 
-from fleet import a2a_tools, caminhos, ciclo, execucao, pendentes, processos, registry_client
+from fleet import a2a_tools, aprovadores, caminhos, ciclo, events, execucao, pendentes, prazos, processos, registry_client
 from fleet.agent_card import TAG_PRINCIPAL
 from fleet.builder import FleetAgent
 from fleet.catalogo import altera_dados
@@ -29,6 +30,7 @@ def cartao(nome, area="", tags=()):
 def mundo(casa, monkeypatch):  # noqa: F811
     """O processo do exemplo, em teste, com um registo e uns agentes falsos; a execução é a real."""
     monkeypatch.setenv("FLEET_EVENTS_FILE", str(casa / "events.csv"))
+    monkeypatch.setattr(execucao, "ESPERA_ENTRE_TENTATIVAS", (0, 0))
     m = SimpleNamespace(pedidos=[], respostas={}, porta=None, casa=casa)
     m.cards = {n: cartao(n) for n in ("admissao_colaboradores", "contratos_trabalho", "registo_salarial", "contas_acessos", "saldos_ferias")}
 
@@ -64,7 +66,7 @@ def mundo(casa, monkeypatch):  # noqa: F811
 
 async def assentar(id_):
     """Espera que não haja nenhum agente a trabalhar."""
-    for _ in range(200):
+    for _ in range(2000):
         await asyncio.sleep(0)
         if execucao.estado(execucao.ler(id_)) != execucao.EM_CURSO:
             return execucao.para_portal(id_)
@@ -134,7 +136,7 @@ async def test_uma_recusa_sem_caminho_fica_para_o_dono(mundo):
     assert mundo.pedidos[-2].passo == 1 and "propor meio tempo" in mundo.pedidos[-2].texto and estados(r)[3] == "pessoa"
     r = await decidir(id_, 3, "recusar", "não")
     execucao.parar(id_, "Pedro", "sem orçamento")
-    assert execucao.para_portal(id_)["estado"] == "parada" and not execucao.pendentes()
+    assert execucao.para_portal(id_)["estado"] == "parada"
     with pytest.raises(execucao.NaoPode, match="over"):
         await decidir(id_, 3, "voltar", "x", para=1)
 
@@ -150,13 +152,15 @@ async def test_um_agente_pode_ficar_a_espera_de_uma_resposta(mundo):
 
 
 async def test_falhas_e_respostas_sem_conclusao_vao_a_uma_pessoa(mundo):
-    mundo.respostas[1] = [RuntimeError("timeout"), "Acho que sim.", "Não consigo.\nRESULT: FAILED no template"]
+    nao = "Não consigo.\nRESULT: FAILED no template"
+    mundo.respostas[1] = [*[RuntimeError("timeout")] * 3, "Acho que sim.", nao, nao]
     id_, r = await ate_ao_diretor()
-    assert estados(r)[1] == "falhou" and "timeout" in passo(r, 1)["como"]
+    assert estados(r)[1] == "falhou" and "timeout" in passo(r, 1)["como"] and len(mundo.pedidos) == 3
+    assert "check if it was already done" in mundo.pedidos[1].texto
     r = await decidir(id_, 1, "repetir")
     assert "check if it was already done" in mundo.pedidos[-1].texto and estados(r)[1] == "verificar"
     r = await decidir(id_, 1, "repetir", "diz se acabaste")
-    assert estados(r)[1] == "falhou" and passo(r, 1)["como"] == "no template"
+    assert estados(r)[1] == "falhou" and passo(r, 1)["como"] == "no template" and len(mundo.pedidos) == 6
     r = await decidir(id_, 1, "feito", "Recebi tudo em papel")
     assert "Recebi tudo em papel" in mundo.pedidos[-1].texto and estados(r)[3] == "pessoa"
 
@@ -169,6 +173,7 @@ async def test_se_o_agente_ja_nao_estiver_no_registo_procura_se_pela_area(mundo)
     del mundo.cards["principal_juridico"]
     id_, r = await ate_ao_diretor()
     assert estados(r)[2] == "falhou" and "no longer in the registry" in passo(r, 2)["como"]
+    assert sum(h["passo"] == 2 and h["estado"] == "falhou" for h in r["historico"]) == 1  # repetir não resolvia
 
 
 async def test_o_que_corre_sobrevive_a_um_reinicio(mundo):
@@ -302,3 +307,114 @@ def test_apagar_o_processo_apaga_as_execucoes(casa):  # noqa: F811
     construcao.apagar(NOME)
     assert execucao.todas() == [] and ciclo.listar()
     assert json.dumps(_resposta(types.Part(text="x")).content.parts[0].text)
+
+
+# --- prazos, falhas simuladas, desistência e casos de teste ------------------------------------
+@pytest.mark.parametrize("texto,lido", [
+    ("2 dias úteis", (2, "util")), ("até 48 horas", (48, "hora")), ("1 week", (1, "semana")), ("Dois dias", (2, "dia")),
+    ("3 working days", (3, "util")), ("30 min", (30, "minuto")), ("", None), ("o prazo legal", None), ("dia 5", None),
+    ("2 dias úteis, ou 5 dias", None), ("1,5 dias", None), ("3 dias antes do início", None), ("0 dias", None),
+])
+def test_ler_um_prazo(texto, lido):
+    assert prazos.duracao(texto) == lido
+
+
+def test_os_dias_uteis_saltam_o_fim_de_semana():
+    sexta = datetime(2026, 12, 18, 10, 0, tzinfo=prazos.LISBOA)
+    assert [q.strftime("%a %H:%M") for _, q in prazos.avisos(sexta, "2 dias úteis")] == ["Mon 10:00", "Tue 10:00", "Wed 10:00"]
+    sabado = datetime(2026, 12, 19, 15, 0, tzinfo=prazos.LISBOA)
+    assert prazos.momento(sabado, "1 dia útil").strftime("%a %H:%M") == "Tue 00:00"
+    assert prazos.momento(sabado, "1 dia").strftime("%a %H:%M") == "Sun 15:00"
+
+
+async def test_sem_resposta_lembra_chama_o_suplente_e_depois_o_dono(mundo, monkeypatch):
+    monkeypatch.setattr(aprovadores, "da_area", lambda a: {"area": a, "aprovador": "Rita", "suplente": "Rui"})
+    id_, r = await ate_ao_diretor()
+
+    def lista():
+        return [(x["responsavel"], x["aviso"]) for x in execucao.pendentes()]
+
+    assert lista() == [("Diretor de RH", "")] and "reminder" in passo(r, 3)["aviso"]["seguinte"]
+    versao = passo(r, 3)["versao"]
+    await decidir(id_, 3, "adiantar")
+    assert lista() == [("Diretor de RH", "Reminder")]
+    await decidir(id_, 3, "adiantar")
+    assert lista() == [("Diretor de RH", "Overdue"), ("Substitute of Recrutamento (Rui)", "Overdue")]
+    monkeypatch.setattr(aprovadores, "da_area", lambda a: {"area": a, "aprovador": "Rita", "suplente": ""})
+    assert lista() == [("Diretor de RH", "Overdue"), (processos.DONO, "Overdue")]  # sem suplente
+    monkeypatch.setattr(aprovadores, "da_area", lambda a: {"area": a, "aprovador": "Rita", "suplente": "Rui"})
+    r = await decidir(id_, 3, "adiantar")
+    assert [q for q, _ in lista()][-1] == processos.DONO and "adiantar" not in passo(r, 3)["acoes"]
+    with pytest.raises(execucao.NaoPode, match="no more notices"):
+        await decidir(id_, 3, "adiantar")
+    # Nada se aprovou sozinho, e a decisão de quem já tinha a página aberta continua a valer.
+    assert estados(r)[3] == "pessoa" and passo(r, 3)["versao"] == versao
+    r = await decidir(id_, 3, "aprovar")
+    assert estados(r)[4] == "feito" and all(not p.get("adiantado") for p in r["passos"])
+
+
+async def test_simular_uma_falha(mundo):
+    with pytest.raises(ValueError, match="done by an agent"):
+        execucao.comecar(NOME, "Admitir", "Pedro", falhar=3)
+    r = await assentar(execucao.comecar(NOME, "Admitir", "Pedro", falhar=2))
+    assert estados(r)[3] == "pessoa" and "Simulated failure" in mundo.pedidos[-1].texto  # à segunda correu bem
+    id_ = execucao.comecar(NOME, "Admitir", "Pedro", falhar=2, vezes="sempre")
+    r = await assentar(id_)
+    assert estados(r)[2] == "falhou" and mundo.pedidos[-1].passo == 1
+
+
+async def test_parar_enquanto_espera_para_repetir(mundo, monkeypatch):
+    monkeypatch.setattr(execucao, "ESPERA_ENTRE_TENTATIVAS", (0.05,))
+    mundo.respostas[1] = [RuntimeError("timeout")]
+    id_ = execucao.comecar(NOME, "Admitir", "Pedro")
+    await asyncio.sleep(0.01)
+    execucao.parar(id_, "Pedro", "engano")
+    await asyncio.sleep(0.1)
+    assert len(mundo.pedidos) == 1 and not execucao._tarefas
+
+
+async def test_parar_a_meio_pergunta_o_que_se_desfez(mundo):
+    id_, _ = await ate_ao_diretor()
+    execucao.parar(id_, "Pedro", "o candidato desistiu")
+    [aviso] = execucao.pendentes()
+    assert aviso["responsavel"] == processos.DONO and "2 steps" in aviso["detalhe"]
+    with pytest.raises(execucao.NaoPode, match="nothing to undo"):
+        execucao.desfazer(id_, 3, "desfeito", "Ana")
+    execucao.desfazer(id_, 1, "mantido", "Ana")
+    execucao.desfazer(id_, 2, "desfeito", "Ana")
+    assert not execucao.pendentes() and passo(execucao.ler(id_), 2)["desfazer"]["por"] == "Ana"
+
+
+async def test_o_resultado_de_cada_caso_de_teste(mundo):
+    id_, _ = await ate_ao_diretor()
+    with pytest.raises(execucao.NaoPode, match="went differently"):
+        execucao.avaliar(id_, False, "Pedro")
+    execucao.avaliar(id_, True, "Pedro")
+    p = processos.ler(NOME)
+    assert [bool(c["veredicto"]) for c in execucao.casos(p)] == [True, False, False] and execucao.casos(p)[0]["execucao"] == id_
+    _muda_passo(1, titulo="Outro")(p)  # o processo mudou: é preciso testar outra vez
+    assert not any(c["veredicto"] for c in execucao.casos(p))
+    sem_caso = execucao.comecar(NOME, "Admitir", "Pedro")
+    with pytest.raises(execucao.NaoPode, match="test case"):
+        execucao.avaliar(sem_caso, True, "Pedro")
+    await assentar(sem_caso)
+
+
+async def test_retirar_um_agente_avisa_os_processos_que_o_usam(mundo):
+    from fleet import construcao
+
+    assert processos.que_usam("agente", "saldos_ferias") == [
+        {"nome": NOME, "titulo": "Admissão de um colaborador", "passos": [8]}]
+    assert processos.que_usam("skill", "saldo-inicial-ferias")[0]["passos"] == [8] and not processos.que_usam("agente", "outro")
+    antes = construcao.pendentes()
+    ciclo.Componente(ciclo.AGENTE, "saldos_ferias").retirar("Pedro", "teste")
+    novos = [x for x in construcao.pendentes() if x not in antes]
+    assert [(x["responsavel"], x["detalhe"]) for x in novos] == [(processos.DONO, "The agent saldos_ferias was retired")]
+
+
+def test_o_registo_nao_leva_numeros_pessoais():
+    f = events.sem_dados_pessoais
+    assert f("NIF 123456789, IBAN PT50 0002 0123 1234 5678 9015 4 e PT50000201231234567890154.") == "NIF [NIF], IBAN [IBAN] e [IBAN]."
+    assert f("NIF: 123 456 789; NISS 12345678901") == "NIF: [NIF]; NISS [NISS]"
+    for igual in ("Telefone 912345678", "proc-123456789012", "Saldo de 22 dias em 2026-12-23", "FERIAS2026 TESTE"):
+        assert f(igual) == igual

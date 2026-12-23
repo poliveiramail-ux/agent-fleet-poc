@@ -23,6 +23,7 @@ from __future__ import annotations
 import csv
 import logging
 import os
+import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -32,6 +33,23 @@ from .process import current_process_id
 from .telemetry import current_trace_id
 
 logger = logging.getLogger(__name__)
+
+IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?:[ .-]?[A-Z0-9]{4}){2,7}(?:[ .-]?[A-Z0-9]{1,3})?\b")
+NISS = re.compile(r"\b[12]\d{10}\b")
+NIF = re.compile(r"\b(?:PT)?([1235689]\d{2})[ .]?(\d{3})[ .]?(\d{3})\b")
+
+
+def sem_dados_pessoais(texto: str) -> str:
+    """Tira do que se regista os números de contribuinte, de segurança social e de conta.
+
+    O NIF tem um dígito de controlo, por isso quase nenhum outro número de 9 algarismos (um telefone, por exemplo) é tapado.
+    """
+    def nif(m: re.Match[str]) -> str:
+        n = [int(c) for c in "".join(m.groups())]
+        resto = sum(d * (9 - i) for i, d in enumerate(n[:8])) % 11
+        return "[NIF]" if n[8] == (0 if resto < 2 else 11 - resto) else m.group(0)
+
+    return NIF.sub(nif, NISS.sub("[NISS]", IBAN.sub("[IBAN]", texto)))
 
 HEADER = ["timestamp", "process_id", "trace_id", "agente", "evento", "detalhe"]
 
@@ -60,7 +78,7 @@ class EventLogger:
             current_trace_id(),
             self.agent_name,
             event,
-            detail[:2000],
+            sem_dados_pessoais(detail)[:2000],
         ]
         self._executor.submit(self._write_safe, row)
 
