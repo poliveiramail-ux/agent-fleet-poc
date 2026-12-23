@@ -11,7 +11,7 @@ from test_processos import (  # noqa: F401  (casa é uma fixture)
     ArquitetoFalso, _muda_passo, _resposta, admissao, casa, completa, dizer, ferramenta,
 )
 
-from fleet import aprovadores, caminhos, catalogo, ciclo, construcao, fontes, pendentes, processos
+from fleet import aprovadores, caminhos, catalogo, ciclo, construcao, fontes, pendentes, processos, redator
 from fleet.plataforma import copias_desejadas
 
 NOME = "admissao_de_um_colaborador"
@@ -37,7 +37,7 @@ class Modelo(ArquitetoFalso):
             yield _resposta(types.Part(text="I can't do that."))
             return
         yield _resposta(types.Part(text=json.dumps({
-            "instrucoes": f"You do the steps of {nome}.", "testes": [{"pergunta": "Faz isto", "esperado": "Feito"}]})))
+            "instrucoes": f"You do the steps of {nome}, with what is under AGREED FOR THIS PROCESS: at the end.", "testes": [{"pergunta": "Faz isto", "esperado": "Feito"}]})))
 
 
 @pytest.fixture
@@ -162,6 +162,9 @@ def test_o_processo_inteiro_entra_em_teste_so_com_tudo_pronto(portal, modelo, mo
     d = agente("contas_acessos").definicao()
     assert d["ferramentas"] == [{"tipo": "criar_conta", "fonte": ""}] or d["ferramentas"] == [{"tipo": "criar_conta"}]
     assert "ferramentas_pedidas" not in d
+    # O que as pessoas definiram chega às instruções, só a quem precisa.
+    assert "AGREED FOR THIS PROCESS:\n- Minuta do contrato: feito" in agente("contratos_trabalho").definicao()["instruction"]
+    assert "\nAGREED" not in agente("contas_acessos").definicao()["instruction"]  # um acesso não é uma definição
     # Os novos nascem com referências; o que já existia descobre-as em pedidos, como sempre.
     assert {r["agente"] for r in caminhos.referencias("contratos_trabalho", "teste")} == {"registo_salarial", "contas_acessos", "saldos_ferias"}
     assert caminhos.referencias("saldos_ferias", "teste") == [] and caminhos.referencias("contratos_trabalho", "producao") == []
@@ -280,3 +283,38 @@ def test_nascer_nao_mexe_no_que_o_agente_descobriu(casa):  # noqa: F811
     caminhos.confirmar("a", "teste", "c", cartao)
     assert caminhos.referencia("a", "teste", "c")["assinatura"] == caminhos.assinatura(cartao)
     assert construcao.pendentes() == []
+
+
+def test_o_redator_recebe_os_nomes_reais_das_ferramentas_e_o_que_falta_definir(casa):  # noqa: F811
+    p = completa(admissao())
+    texto = json.loads(redator.pedido(p, ciclo.SKILL, p["skills"][0]))
+    funcoes = [f for t in texto["its_tools"] for f in t["functions"]]
+    assert "acrescentar_linha_ferias" in funcoes and "sheet_acrescentar" not in json.dumps(texto)
+    contratos = next(a for a in p["agentes"] if a["nome"] == "contratos_trabalho")
+    texto = json.loads(redator.pedido(p, ciclo.AGENTE, contratos))
+    assert "Minuta do contrato" in texto["agreed_later"]
+    contas = next(a for a in p["agentes"] if a["nome"] == "contas_acessos")
+    [t] = json.loads(redator.pedido(p, ciclo.AGENTE, contas))["its_tools"]
+    assert t["not_available_yet"] and t["functions"] == []
+
+
+@pytest.mark.parametrize("tipo", [ciclo.AGENTE, ciclo.SKILL])
+def test_as_definicoes_acordadas_substituem_as_anteriores(portal, modelo, tipo):
+    propor(portal, modelo)
+    fazer(portal, "/aceitar")
+    c = ciclo.Componente(tipo, "contratos_trabalho" if tipo == ciclo.AGENTE else SKILL)
+    inicial = c.ficheiro.read_text(encoding="utf-8")
+
+    def texto():
+        return c.ficheiro.read_text(encoding="utf-8")
+
+    construcao._juntar_acordado(c, ["- Minuta: a de março"])
+    construcao._juntar_acordado(c, ["- Minuta: a de abril"])
+    assert texto().count(construcao.ACORDADO) == 2 and "abril" in texto() and "março" not in texto()
+    construcao._juntar_acordado(c, [])
+    assert texto() == inicial
+
+
+def test_o_redator_nao_conhece_o_titulo_da_seccao_acordada():
+    # Quando o conhecia, escrevia ele próprio a secção, e o agente ficava com duas.
+    assert construcao.ACORDADO not in redator.INSTRUCAO
