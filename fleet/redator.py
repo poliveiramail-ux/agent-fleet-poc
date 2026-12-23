@@ -33,8 +33,12 @@ what it does, with which of its tools, what it returns, and what to do when info
 - Only what the process says. Never make up rules, deadlines, amounts, people, addresses, systems or legal
   facts: when something is not defined, it asks.
 - agreed_later lists what people will define before this ever runs. The platform then adds it at the end of the
-  instructions, under "AGREED FOR THIS PROCESS:". Refer to it there ("the documents listed under ...") and never
-  write that it is pending or undefined, nor fill it in, not even with usual examples. In the tests, don't assume its content.
+  instructions. Refer to it as "what was agreed for this process" (the agreed documents, the agreed format); don't
+  write that section yourself, never write that it is pending or undefined, and never fill it in, not even with the
+  examples it gives. In the tests, say "the agreed documents" or "the agreed format", never which ones.
+- It asks only for information without which its steps or tools can't work, and never for something just to be polite
+  or complete. An email or a name is enough to identify a person: with one of them, it doesn't ask for the other. Don't list fields,
+  documents or data that the process doesn't mention, neither in the instructions nor in the tests.
 - Write only about its own steps. Don't mention the other steps, and don't write what it must not do, can't access or
   leaves to others: the platform keeps the order, starts each step and guards the authorisations.
 - Never name other agents. When a request also needs something that is not its own job (a balance, a rule, a record),

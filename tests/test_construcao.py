@@ -313,3 +313,8 @@ def test_as_definicoes_acordadas_substituem_as_anteriores(portal, modelo, tipo):
     assert texto().count(construcao.ACORDADO) == 2 and "abril" in texto() and "março" not in texto()
     construcao._juntar_acordado(c, [])
     assert texto() == inicial
+
+
+def test_o_redator_nao_conhece_o_titulo_da_seccao_acordada():
+    # Quando o conhecia, escrevia ele próprio a secção, e o agente ficava com duas.
+    assert construcao.ACORDADO not in redator.INSTRUCAO
