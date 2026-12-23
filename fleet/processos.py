@@ -21,10 +21,10 @@ import re
 from pathlib import Path
 from typing import Any
 
-from . import aprovadores, areas, catalogo, ciclo, permissoes, recursos
+from . import aprovadores, areas, catalogo, ciclo, permissoes, recursos, sobreposicao
 from .config import AGENT_NAME_PATTERN, SKILL_NAME_PATTERN
 from .paths import home
-from .texto import normalize
+from .texto import normalize, tokens
 
 TIPO_AGENTE, TIPO_SISTEMA, TIPO_PESSOA = "agente", "sistema", "pessoa"
 TIPOS = (TIPO_AGENTE, TIPO_SISTEMA, TIPO_PESSOA)
@@ -274,6 +274,23 @@ def referencias(processo: dict[str, Any]) -> dict[str, list[str]]:
     return out
 
 
+def parecidos(processo: dict[str, Any]) -> dict[str, list[str]]:
+    """Por cada agente novo, os que já existem e podem fazer o mesmo: para não criar um repetido."""
+    existentes = [c.nome for c in ciclo.listar(ciclo.AGENTE)
+                  if c.estado() != ciclo.RETIRADO and not areas.e_principal(c)]
+    out = {}
+    for a in processo["agentes"]:
+        palavras = tokens(a["nome"])
+        # O texto pode ser curto demais para contar: um nome quase igual chega.
+        pelo_nome = [n for n in existentes if len(palavras & tokens(n)) >= min(2, len(palavras), len(tokens(n))) > 0]
+        pelo_texto = [c["nome"] for c in sobreposicao.candidatos(a["descricao"], capacidades=[a["nome"].replace("_", " ")])
+                      if c["nome"] in existentes and c["semelhanca"] >= sobreposicao.LIMIAR]
+        nomes = [n for n in dict.fromkeys([*pelo_nome, *pelo_texto]) if n != a["nome"]]
+        if nomes:
+            out[a["nome"]] = nomes
+    return out
+
+
 def _areas(processo: dict[str, Any]) -> tuple[list[dict[str, Any]], str]:
     """Áreas do processo, com o que falta em cada uma; e o erro, se a lista não se conseguir ler."""
     erro = ""
@@ -362,5 +379,6 @@ def para_portal(nome: str) -> dict[str, Any]:
         "areas": lista_areas,
         "erro_areas": erro,
         "referencias": referencias(p),
+        "parecidos": parecidos(p),
         "requisitos": _requisitos(p, lista_areas),
     }

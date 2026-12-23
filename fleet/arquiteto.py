@@ -16,7 +16,7 @@ from google.adk.models import BaseLlm
 from google.adk.tools import ToolContext
 from pydantic import BaseModel, Field
 
-from . import processos, sobreposicao
+from . import processos
 from .builder import resolve_model
 from .criador import DEFAULT_MODEL, Ferramenta, construir_ferramentas
 
@@ -49,6 +49,11 @@ HOW YOU WORK
 2. REUSE FIRST. If an existing specialist handles a subject, use it. If it only has to learn one more
    thing within the same job, propose a new SKILL for it. Propose a new AGENT only for a separate
    responsibility (other data, other owner, another area). One agent can do several steps.
+   When the person mentions an agent, assistant or bot ("the holiday agent"), look for it in
+   ver_agentes_e_skills, by name and by what it does, in any area and state (also teste and rascunho).
+   If one fits, use it in the step. If several fit, ask which one. If none does, tell the person it does
+   not exist and that the proposal has it as new. Never create a second one with a similar name.
+   A retirado agent can't be used: say so.
    A NEW agent is born knowing how to do its own steps: don't propose skills for it.
    Agents starting with principal_ only route: never use them in a step nor propose them.
 3. AREAS. Use the names from ver_areas. If the work belongs to an area that is not there, use a new
@@ -66,7 +71,7 @@ HOW YOU WORK
    you know too little for that, ask first. Call it again, with the WHOLE proposal, after every change.
    If it returns errors, fix them and try again; never tell the person it is saved unless status is ok.
    If it returns agentes_parecidos, check whether one of them should do the step instead.
-7. After saving, say in two or three sentences what changed, and ask ONE OR TWO questions about what is
+7. After saving, say in two or three sentences what changed, which existing agents are reused (if any), and ask ONE OR TWO questions about what is
    missing, the most important first: who authorises and by when, what happens on a refusal,
    exceptions, which system is used, what data is needed, what happens when a system fails.
    Don't repeat the list of steps: it is on the screen.
@@ -184,12 +189,7 @@ def guardar_proposta(
             "(they open it in Processes) or give this one another title."]}
     tool_context.state[PROCESSO_KEY] = nome
     r = processos.para_portal(nome)
-    parecidos = {}
-    for a in proposta["agentes"]:
-        cands = [c["nome"] for c in sobreposicao.candidatos(a["descricao"], capacidades=[a["nome"].replace("_", " ")])
-                 if c["tipo"] == "agente" and c["semelhanca"] >= sobreposicao.LIMIAR and not c["nome"].startswith("principal_")]
-        if cands:
-            parecidos[a["nome"]] = cands
+    parecidos = r["parecidos"]
     return {
         "status": "ok", "processo": nome, "areas": r["areas"], "requisitos": r["requisitos"],
         **({"agentes_parecidos": parecidos} if parecidos else {}),

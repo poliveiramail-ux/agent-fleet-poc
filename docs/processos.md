@@ -33,6 +33,7 @@ A person step says who decides, by when, and what happens on a refusal.
   (it needs a tool it doesn't have).
 - **What it would create**: agents, skills, area main agents and areas. "Born knowing" are the
   agents of the process that a new agent will already have a reference to when it is created.
+  "Similar to" warns that an existing agent, in any area or state, may already do the same.
 - **What is needed before testing**: areas and approvers, tools, accesses, permissions and
   definitions that are missing, with who is responsible.
 

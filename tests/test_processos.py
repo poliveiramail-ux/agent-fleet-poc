@@ -181,6 +181,22 @@ def test_o_que_o_portal_mostra_do_exemplo(casa):
     assert req["Define the deadline and what happens if refused or not answered"]["passos"] == [6]
 
 
+def test_avisa_que_ja_existe_um_agente_parecido(casa):
+    p = admissao()
+    p["passos"][7].update(quem="ferias_saldos", skill="", ferramentas=[])
+    p["agentes"].append({"nome": "ferias_saldos", "descricao": "Trata dos saldos de férias."})
+    p["skills"] = []
+    r = arquiteto.guardar_proposta(**p, alteracao="", tool_context=SimpleNamespace(state={}))
+    assert r["status"] == "ok" and r["agentes_parecidos"] == {"ferias_saldos": ["saldos_ferias"]}
+    assert processos.para_portal(r["processo"])["parecidos"] == r["agentes_parecidos"]
+
+
+def test_o_assistente_ve_a_area_e_o_estado_de_cada_agente(casa):
+    ver = next(t for t in arquiteto.criar_arquiteto("gemini-3.5-flash").tools if t.__name__ == "ver_agentes_e_skills")
+    [agente] = ver()["componentes"]
+    assert agente["nome"] == "saldos_ferias" and agente["area"] == "Férias e ausências" and agente["estado"]
+
+
 def test_sem_lista_de_areas_diz_que_nao_sabe(casa, monkeypatch):
     processos.guardar(completa(admissao()))
 
