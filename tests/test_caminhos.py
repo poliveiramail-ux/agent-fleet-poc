@@ -69,9 +69,10 @@ async def descobrir(n=1, stage="producao"):
 
 async def test_so_guarda_depois_de_um_pedido_descobrir_e_responder(rede):
     assert caminhos.instrucao("frota", "producao") == ""
-    # Chamar pelo nome, sem ter descoberto por pesquisa, não guarda nada.
+    # Saber o nome não chega: sem o ter encontrado pelo cartão, não o chama.
     _, call, _ = a2a_tools.make_a2a_tools()
-    assert (await call("saldos_ferias", "saldo?", pedido(0)))["status"] == "ok"
+    r = await call("saldos_ferias", "saldo?", pedido(0))
+    assert r["status"] == "error" and "find_agents" in r["error"] and rede.enviados == []
     assert caminhos.referencias("frota", "producao") == []
 
     await descobrir()
@@ -175,6 +176,7 @@ async def test_um_pedido_nao_volta_a_quem_ja_o_tem(rede):
     assert (await find("férias", ctx))["agents"] == []
     assert "already has this request" in (await call("saldos_ferias", "x", ctx))["error"]
     rede.cards["outro"] = card("outro")
+    await find("férias", ctx)
     assert (await call("outro", "x", ctx))["status"] == "ok"
     assert rede.enviados[-1]["cadeia"] == "rececao_chat,saldos_ferias,frota"
 

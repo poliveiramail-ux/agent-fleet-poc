@@ -6,7 +6,7 @@ Correr localmente:
 Endpoints:
     POST   /agents?stage=...       regista ou atualiza um Agent Card (também serve de heartbeat)
     GET    /agents?stage=...       lista os agentes ativos (?include_stale=true para todos)
-    GET    /agents/search?q=...    procura por capacidade (tags, nomes e descrições)
+    GET    /agents/search?q=...    procura por capacidade (tags, skills e descrições)
     GET    /agents/{name}?stage=.. Agent Card de um agente
     DELETE /agents/{name}?stage=.. retira um agente
     GET    /health
@@ -97,10 +97,12 @@ def _tokens(text: str) -> set[str]:
 
 
 def _score(card: dict[str, Any], query_tokens: set[str]) -> int:
-    """Tags contam 3, nomes 2, descrições 1."""
-    weighted: list[tuple[int, str]] = [(2, card.get("name", "")), (1, card.get("description", ""))]
+    """Tags contam 3, nomes das skills 2, descrições 1. O nome do agente não conta: é encontrado pelo que faz."""
+    weighted: list[tuple[int, str]] = [(1, card.get("description", ""))]
     for skill in card.get("skills", []):
-        weighted += [(3, " ".join(skill.get("tags", []))), (2, skill.get("name", ""))]
+        weighted.append((3, " ".join(skill.get("tags", []))))
+        if skill.get("name") != card.get("name"):  # a primeira skill do cartão é o próprio agente
+            weighted.append((2, skill.get("name", "")))
         weighted.append((1, skill.get("description", "")))
     score = 0
     for weight, text in weighted:

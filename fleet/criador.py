@@ -17,7 +17,7 @@ from google.adk.agents import LlmAgent
 from google.adk.models import BaseLlm
 from pydantic import BaseModel, Field, ValidationError
 
-from . import cache_ficheiros, catalogo, ciclo
+from . import cache_ficheiros, cartoes, catalogo, ciclo
 from .builder import resolve_model
 from .config import AGENT_NAME_PATTERN, SKILL_NAME_PATTERN, AgentConfig
 from .fontes import carregar_fontes
@@ -41,7 +41,11 @@ YOU DECIDE. Never ask "do you want an agent or a skill?". Underneath, there are 
 - A new AGENT: a "digital colleague" with its own job, which other agents can call.
 - A SKILL: a new ability taught to an agent that already exists (it learns to do one more thing).
 
-How you decide (use procurar_agentes_parecidos with the request before deciding):
+How you decide (use procurar_agentes_parecidos with the request before deciding). What an agent does is
+what its presentation card says (description, capabilities, skills), NEVER its name. The search only matches
+words: also compare the MEANING with the description and capabilities of the agents that come back and of the
+ones in ver_agentes_e_skills. The card is also how other agents find it: write the description and capabilities
+of a new agent so that they say what it does without needing the name.
 - It is a SKILL when an agent already exists (not retired) that handles the same subject or
   process, and the request is something new THAT agent should be able to do in its work: a
   calculation, a rule, an extra step, a document to look up, a similar kind of request.
@@ -192,41 +196,26 @@ def _erros_ferramentas(ferramentas: list[dict[str, Any]]) -> list[str]:
     return erros
 
 
-def agentes_parecidos(pedido: str, limite: int = 5) -> list[dict[str, Any]]:
-    """Agents (not retired) whose name, description, capabilities, instructions and skills share words with the request.
+def agentes_parecidos(pedido: str, existentes: list[dict[str, Any]] | None = None, limite: int = 5) -> list[dict[str, Any]]:
+    """Agents (not retired) whose A2A card shares words with the request, from the most to the least similar.
 
-    Words from the name and capabilities count 3, from the description and skills 2, from the instructions 1.
+    Words from the capabilities and skills count 3, from the description 2. The name doesn't count.
+    existentes: the cards to compare with (default: the ones the agents would publish, without the registry).
     """
     from .texto import tokens
 
     q = tokens(pedido)
     out = []
-    for c in ciclo.listar(ciclo.AGENTE):
-        if c.estado() == ciclo.RETIRADO:
-            continue
-        try:
-            d = c.definicao()
-        except Exception:  # noqa: BLE001
-            continue
-        skills_txt = " ".join(
-            f"{s} {ciclo.Componente(ciclo.SKILL, s).descricao if ciclo.Componente(ciclo.SKILL, s).existe else ''}"
-            for s in c.skills_ligadas()
-        )
-        pesos = [
-            (3, f"{c.nome.replace('_', ' ')} {' '.join(d.get('capabilities') or [])}"),
-            (2, f"{d.get('description', '')} {skills_txt}"),
-            (1, str(d.get("instruction", ""))),
-        ]
-        comuns: set[str] = set()
-        score = 0
-        for peso, texto in pesos:
-            inter = q & tokens(texto)
-            score += peso * len(inter)
-            comuns |= inter
-        if score:
+    for c in cartoes.gerados() if existentes is None else existentes:
+        skills_txt = " ".join(f"{s['descricao']} {' '.join(s['capacidades'])}" for s in c["skills"])
+        fortes = q & tokens(f"{' '.join(c['capacidades'])} {skills_txt}")
+        fracas = q & tokens(c["descricao"])
+        if fortes or fracas:
             out.append({
-                "nome": c.nome, "descricao": d.get("description", ""), "estado": c.estado(),
-                "semelhanca": score, "palavras_em_comum": sorted(comuns), "skills": c.skills_ligadas(),
+                "nome": c["nome"], "descricao": c["descricao"], "capacidades": c["capacidades"],
+                "estado": ciclo.Componente(ciclo.AGENTE, c["nome"]).estado(),
+                "semelhanca": 3 * len(fortes) + 2 * len(fracas), "palavras_em_comum": sorted(fortes | fracas),
+                "skills": [s["nome"] for s in c["skills"]],
             })
     out.sort(key=lambda a: a["semelhanca"], reverse=True)
     return out[:limite]
@@ -258,8 +247,8 @@ def _resolver_area(area: str, erros: list[str]) -> tuple[str, str, str]:
     return r["area"], r.get("aprovador", ""), ""
 
 
-def _verificar(descricao, instrucoes, capacidades, excluir, agente_alvo, analise, erros) -> list[dict[str, Any]]:
-    cands = sobreposicao.candidatos(descricao, instrucoes, capacidades, excluir, agente_alvo)
+def _verificar(descricao, instrucoes, capacidades, excluir, agente_alvo, analise, erros, existentes) -> list[dict[str, Any]]:
+    cands = sobreposicao.candidatos(descricao, instrucoes, capacidades, excluir, agente_alvo, existentes=existentes)
     if sobreposicao.precisa_de_analise(cands) and not analise.strip():
         nomes = ", ".join(f"{c['tipo']} {c['nome']}" for c in cands)
         erros.append(
@@ -290,16 +279,19 @@ def construir_ferramentas(plataforma: Plataforma | None):
         """Lists the agents and skills that already exist, with their state (teste, producao...).
 
         Returns:
-            List with type, name, description, state, tools and skills.
+            List with type, name, description, capabilities, state, tools and skills.
         """
         out = []
         for c in ciclo.listar():
             r = c.resumo()
-            out.append({k: r[k] for k in ("tipo", "nome", "descricao", "estado", "ferramentas", "skills", "agentes_alvo")})
+            caps = (c.definicao().get("capabilities") or []) if c.tipo == ciclo.AGENTE else []
+            out.append({"capacidades": caps, **{k: r[k] for k in ("tipo", "nome", "descricao", "estado", "ferramentas", "skills", "agentes_alvo")}})
         return {"componentes": out}
 
-    def procurar_agentes_parecidos(pedido: str) -> dict[str, Any]:
+    async def procurar_agentes_parecidos(pedido: str) -> dict[str, Any]:
         """Looks for agents that already handle the subject of the request, to decide between a skill and a new agent.
+
+        It compares words with each agent's A2A card (description, capabilities, skills), not with its name.
 
         Args:
             pedido: what the person wants, in their words (e.g. "work out the working days of a holiday").
@@ -307,7 +299,7 @@ def construir_ferramentas(plataforma: Plataforma | None):
         Returns:
             Existing agents sorted by similarity, with the words in common and the skills they already have.
         """
-        return {"agentes": agentes_parecidos(pedido)}
+        return {"agentes": agentes_parecidos(pedido, await cartoes.do_registo())}
 
     def ver_donos_de_recursos() -> dict[str, Any]:
         """Shows each data source and the agent that owns it (the one that touches it).
@@ -331,7 +323,7 @@ def construir_ferramentas(plataforma: Plataforma | None):
         except Exception as e:  # noqa: BLE001
             return {"status": "erro", "erro": str(e)}
 
-    def verificar_sobreposicao(
+    async def verificar_sobreposicao(
         descricao: str, instrucoes: str, capacidades: list[str], agente_alvo: str = "", nome: str = ""
     ) -> dict[str, Any]:
         """Looks for existing agents and skills that do the same thing or may contradict the new one.
@@ -350,7 +342,8 @@ def construir_ferramentas(plataforma: Plataforma | None):
         if nome:
             tipo = ciclo.SKILL if "-" in nome else ciclo.AGENTE
             excluir = (tipo, nome)
-        cands = sobreposicao.candidatos(descricao, instrucoes, capacidades, excluir, agente_alvo or None)
+        cands = sobreposicao.candidatos(descricao, instrucoes, capacidades, excluir, agente_alvo or None,
+                                        existentes=await cartoes.do_registo())
         return {
             "candidatos": cands,
             "analise_obrigatoria": sobreposicao.precisa_de_analise(cands),
@@ -431,7 +424,7 @@ def construir_ferramentas(plataforma: Plataforma | None):
                 "At least one test question that mixes this area with another is missing "
                 f"(areas with a main agent: {', '.join(outras)}), marked with entre_areas=true."
             )
-        _verificar(descricao, instrucoes, capacidades, (ciclo.AGENTE, nome), None, analise_sobreposicao, erros)
+        _verificar(descricao, instrucoes, capacidades, (ciclo.AGENTE, nome), None, analise_sobreposicao, erros, await cartoes.do_registo())
         anterior = comp.definicao() if comp.existe else {}
         definicao: dict[str, Any] = {
             "name": nome,
@@ -574,7 +567,8 @@ def construir_ferramentas(plataforma: Plataforma | None):
         if pendencia:
             erros.append(pendencia + " Pick an area from the list (the one of the agent that learns the skill).")
         for a in agentes[:1]:
-            _verificar(descricao, instrucoes, palavras_chave, (ciclo.SKILL, nome), a, analise_sobreposicao, erros)
+            _verificar(descricao, instrucoes, palavras_chave, (ciclo.SKILL, nome), a, analise_sobreposicao, erros,
+                       await cartoes.do_registo())
         if erros:
             return {"status": "erro", "erros": erros}
         front = {

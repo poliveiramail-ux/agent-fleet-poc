@@ -109,6 +109,22 @@ async def search(query: str, stages: str = PRODUCAO) -> list[dict[str, Any]]:
         return r.json()
 
 
+async def listar(stages: str = PRODUCAO) -> list[dict[str, Any]]:
+    """Todos os agentes registados nessas fases ({"card", "stage"}), cada um uma vez: na primeira fase pedida."""
+    if backend() == AGENT_REGISTRY:
+        from . import agent_registry
+
+        return await agent_registry.search("", _stage_list(stages))
+    async with httpx.AsyncClient(timeout=5) as client:
+        r = await client.get(f"{registry_url()}/agents", params={"stage": stages})
+        r.raise_for_status()
+    fases = _stage_list(stages)
+    out: dict[str, dict[str, Any]] = {}
+    for e in sorted(r.json(), key=lambda e: fases.index(e["stage"])):
+        out.setdefault(e["card"]["name"], e)
+    return list(out.values())
+
+
 def limpar_cache() -> None:
     """Esquece cartões e pesquisas em memória (ex.: um agente que deixou de responder)."""
     if backend() == AGENT_REGISTRY:

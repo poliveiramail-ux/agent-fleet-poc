@@ -99,6 +99,12 @@ async def enviar(card_json: dict[str, Any], request: SendMessageRequest) -> tupl
     return "\n".join(texts), context_id
 
 
+def anotar_listados(tool_context: ToolContext, nomes: list[str]) -> None:
+    """Agentes que uma lista feita a partir do registo mostrou neste pedido: podem ser chamados."""
+    chave = f"temp:fleet_listados:{tool_context.invocation_id}"
+    tool_context.state[chave] = {**dict(tool_context.state.get(chave) or {}), **dict.fromkeys(nomes, True)}
+
+
 def make_a2a_tools(stage: str = PRODUCAO, area: str = ""):
     """find_agents, call_agent e forget_agent para um agente numa fase.
 
@@ -203,6 +209,13 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = ""):
             )}
 
         context_key = f"a2a_context:{agent_name}"
+        # Um agente não se chama por se saber o nome: ou foi encontrado pelo cartão neste pedido,
+        # ou há uma referência guardada, ou esta conversa já o tinha encontrado.
+        if not (encontrado or ref or agent_name in _do_pedido(tool_context, "listados") or tool_context.state.get(context_key)):
+            return {"status": "error", "error": (
+                f"You have not found '{agent_name}' yet: a name is not enough. "
+                "Search with find_agents for what you need done, and call the agent whose card fits."
+            )}
         meta: dict[str, Any] = {CALLER_KEY: me, CADEIA_KEY: ",".join(cadeia)}
         if process_id:
             meta[PROCESS_ID_KEY] = process_id

@@ -108,7 +108,10 @@ def especialistas(area: str, incluir_teste: bool = False) -> list[ciclo.Componen
 
 
 def resumo_especialista(c: ciclo.Componente, publicado: bool) -> dict[str, Any]:
-    """Nome, descrição e capacidades (da versão publicada, em produção)."""
+    """Nome, descrição e capacidades (da versão publicada, em produção).
+
+    Só para fazer o cartão do principal. Para encontrar um agente, usar o registo (fleet/cartoes.py).
+    """
     from .config import load_config
 
     try:
@@ -153,28 +156,6 @@ def testes_do_principal(especialista: ciclo.Componente) -> list[dict[str, str]]:
             esperado = f"Passes the request to {especialista.nome} and returns its answer ({t['esperado']})"
         out.append({"pergunta": t["pergunta"], "esperado": esperado, **({"entre_areas": True} if t.get("entre_areas") else {})})
     return out
-
-
-def resumo_areas(incluir_teste: bool = False) -> list[dict[str, Any]]:
-    """Áreas com agente principal (em produção; também em teste, se incluir_teste) e o que
-    os especialistas delas tratam. Serve a receção do chat e os principais."""
-    out = []
-    for c in ciclo.listar(ciclo.AGENTE):
-        if not e_principal(c) or not (c.em_producao or (incluir_teste and c.em_teste)):
-            continue
-        if c.estado() == ciclo.RETIRADO:
-            continue
-        lista = [
-            resumo_especialista(e, publicado=not (incluir_teste and e.em_teste))
-            for e in especialistas(c.area, incluir_teste=incluir_teste)
-        ]
-        out.append({
-            "area": c.area,
-            "principal": c.nome,
-            "trata": [e["descricao"] for e in lista if e["descricao"]],
-            "palavras_chave": sorted({k for e in lista for k in e["capacidades"]}),
-        })
-    return sorted(out, key=lambda a: normalize(a["area"]))
 
 
 def outras_areas_com_principal(area: str) -> list[str]:

@@ -17,10 +17,10 @@ from typing import Any
 from google.adk.skills import load_skill_from_dir
 
 from . import areas, ciclo, registry_client
-from .agent_card import TAG_INTERNO, TAG_PRINCIPAL, area_do_cartao, build_card_dict
+from .agent_card import TAG_INTERNO, TAG_PRINCIPAL, area_do_cartao, build_card_dict, e_principal
 from .config import load_config
 from .skills import LoadedSkill, find_skill_dir
-from .texto import tokens
+from .texto import normalize, tokens
 
 logger = logging.getLogger(__name__)
 
@@ -90,7 +90,36 @@ async def do_registo() -> list[dict[str, Any]]:
     return list(await asyncio.gather(*(ler(g) for g in gerados())))
 
 
-def _palavras(cartao: dict[str, Any]) -> set[str]:
+async def especialistas_da_area(area: str, stages: str) -> list[dict[str, Any]]:
+    """Os especialistas de uma área que estão no registo, pelo cartão. É como o principal os encontra."""
+    return [
+        _resumo(e["card"], e["stage"], "registry") for e in await registry_client.listar(stages)
+        if not e_principal(e["card"]) and areas.mesma_area(area_do_cartao(e["card"]), area)
+    ]
+
+
+async def areas_com_principal(stages: str) -> list[dict[str, Any]]:
+    """As áreas com agente principal no registo, e o que dizem tratar os cartões dos especialistas delas.
+    É como as receções (chat e email) e os principais encontram as áreas."""
+    registados = [e["card"] for e in await registry_client.listar(stages)]
+    out = []
+    for card in filter(e_principal, registados):
+        area = area_do_cartao(card)
+        dela = [_resumo(c, "", "registry") for c in registados
+                if not e_principal(c) and areas.mesma_area(area_do_cartao(c), area)]
+        chaves = {k for e in dela for k in e["capacidades"]}
+        chaves |= {k for e in dela for s in e["skills"] for k in (s["nome"], *s["capacidades"])}
+        out.append({
+            "area": area,
+            "principal": card["name"],
+            "trata": [t for e in dela for t in (e["descricao"], *(s["descricao"] for s in e["skills"])) if t],
+            "palavras_chave": sorted(chaves),
+        })
+    return sorted(out, key=lambda a: normalize(a["area"]))
+
+
+def palavras(cartao: dict[str, Any]) -> set[str]:
+    """O que o cartão diz que o agente faz: sem o nome."""
     partes = [cartao["descricao"], *cartao["capacidades"]]
     for s in cartao["skills"]:
         partes += [s["descricao"], *s["capacidades"]]
@@ -100,6 +129,6 @@ def _palavras(cartao: dict[str, Any]) -> set[str]:
 def parecidos(cartao: dict[str, Any], existentes: list[dict[str, Any]]) -> list[str]:
     """Agentes cujo cartão tem palavras em comum com este, sem contar os nomes. É só um aviso:
     comparar o significado é trabalho do assistente."""
-    q = _palavras(cartao)
-    comuns = {e["nome"]: len(q & _palavras(e)) for e in existentes}
+    q = palavras(cartao)
+    comuns = {e["nome"]: len(q & palavras(e)) for e in existentes}
     return sorted((n for n, k in comuns.items() if k >= PALAVRAS_EM_COMUM), key=lambda n: -comuns[n])

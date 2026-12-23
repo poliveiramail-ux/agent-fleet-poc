@@ -56,11 +56,11 @@ def pedido_email(email: dict[str, Any]) -> str:
 _rececao: dict[str, Any] = {}
 
 
-def rececao(plataforma: Plataforma | None = None):
+async def rececao(plataforma: Plataforma | None = None):
     """A receção do email (criada uma vez), ou None se não há áreas em produção."""
     from .chat import Chat, areas_em_producao
 
-    if not areas_em_producao():
+    if not await areas_em_producao():
         return None
     if "r" not in _rececao:
         fabrica = getattr(plataforma, "model_factory", None)
@@ -75,7 +75,7 @@ async def entregar(plataforma: Plataforma, dono: str, email: dict[str, Any]) -> 
 
     from .catalogo import responder_no_gmail
 
-    r = rececao(plataforma)
+    r = await rececao(plataforma)
     if r is None:
         logger.info("Email %s entregue a %s", email["assunto"], dono)
         return await plataforma.perguntar(dono, STAGE_PRODUCAO, texto_email(email), user_id="gatilho")
@@ -122,6 +122,8 @@ def novos_emails(maximo: int = 5) -> list[dict[str, Any]]:
 
 
 async def ciclo_gatilhos(plataforma: Plataforma, passo: float = 5) -> None:
+    from .chat import areas_em_producao
+
     ultimo: dict[str, float] = {}
     while True:
         await asyncio.sleep(passo)
@@ -136,6 +138,7 @@ async def ciclo_gatilhos(plataforma: Plataforma, passo: float = 5) -> None:
                     continue
                 ultimo[nome] = time.time()
                 try:
+                    await areas_em_producao()  # sem registo, os emails ficam por ler e tenta-se depois
                     emails = await asyncio.to_thread(novos_emails)
                 except Exception as e:  # noqa: BLE001
                     logger.warning("email_novo trigger of %s: %s", nome, e)
