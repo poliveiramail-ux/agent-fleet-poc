@@ -21,10 +21,10 @@ import re
 from pathlib import Path
 from typing import Any
 
-from . import aprovadores, areas, catalogo, ciclo, permissoes, recursos, sobreposicao
+from . import aprovadores, areas, cartoes, catalogo, ciclo, permissoes, recursos
 from .config import AGENT_NAME_PATTERN, SKILL_NAME_PATTERN
 from .paths import home
-from .texto import normalize, tokens
+from .texto import normalize
 
 TIPO_AGENTE, TIPO_SISTEMA, TIPO_PESSOA = "agente", "sistema", "pessoa"
 TIPOS = (TIPO_AGENTE, TIPO_SISTEMA, TIPO_PESSOA)
@@ -186,6 +186,12 @@ def validar(proposta: dict[str, Any]) -> list[str]:
             erros.append(f"An agent '{nome}' already exists: use it (leave it out of agentes) or pick another name.")
         if not a["descricao"]:
             erros.append(f"{nome}: say in one sentence what the agent does.")
+        if not a["capacidades"]:
+            erros.append(f"{nome}: list what it is able to do (capacidades).")
+        if not a["porque_novo"]:
+            erros.append(f"{nome}: compare it with the cards of the existing agents and say why none can do this (porque_novo).")
+        if a["mais_parecido"] and not _agente(a["mais_parecido"]):
+            erros.append(f"{nome}: mais_parecido must be an agent that exists, or empty.")
         if nome not in usados:
             erros.append(f"No step uses the new agent {nome}.")
     for nome, areas_do_agente in usados.items():
@@ -274,20 +280,21 @@ def referencias(processo: dict[str, Any]) -> dict[str, list[str]]:
     return out
 
 
-def parecidos(processo: dict[str, Any]) -> dict[str, list[str]]:
-    """Por cada agente novo, os que já existem e podem fazer o mesmo: para não criar um repetido."""
-    existentes = [c.nome for c in ciclo.listar(ciclo.AGENTE)
-                  if c.estado() != ciclo.RETIRADO and not areas.e_principal(c)]
+def parecidos(processo: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    """Por cada agente novo, os existentes com um cartão A2A parecido: para não criar um repetido.
+
+    Junta o que o assistente considerou mais próximo aos que têm palavras em comum no cartão.
+    """
+    existentes = {c["nome"]: c for c in cartoes.gerados()}
     out = {}
     for a in processo["agentes"]:
-        palavras = tokens(a["nome"])
-        # O texto pode ser curto demais para contar: um nome quase igual chega.
-        pelo_nome = [n for n in existentes if len(palavras & tokens(n)) >= min(2, len(palavras), len(tokens(n))) > 0]
-        pelo_texto = [c["nome"] for c in sobreposicao.candidatos(a["descricao"], capacidades=[a["nome"].replace("_", " ")])
-                      if c["nome"] in existentes and c["semelhanca"] >= sobreposicao.LIMIAR]
-        nomes = [n for n in dict.fromkeys([*pelo_nome, *pelo_texto]) if n != a["nome"]]
-        if nomes:
-            out[a["nome"]] = nomes
+        novo = {"descricao": a["descricao"], "capacidades": a.get("capacidades") or [],
+                "skills": [{**s, "capacidades": []} for s in processo["skills"] if s["agente"] == a["nome"]]}
+        nomes = dict.fromkeys([a.get("mais_parecido", ""), *cartoes.parecidos(novo, list(existentes.values()))])
+        lista = [{"nome": n, "capacidades": existentes[n]["capacidades"]}
+                 for n in nomes if n in existentes and n != a["nome"]]
+        if lista:
+            out[a["nome"]] = lista
     return out
 
 

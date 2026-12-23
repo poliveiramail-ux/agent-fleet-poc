@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 from types import SimpleNamespace
@@ -13,7 +14,7 @@ from fastapi.testclient import TestClient
 from google.adk.models import BaseLlm, LlmRequest, LlmResponse
 from google.genai import types
 
-from fleet import aprovadores, arquiteto, permissoes, processos
+from fleet import aprovadores, arquiteto, cartoes, permissoes, processos
 
 
 def passo(numero, titulo, tipo, area, quem, depois_de=(), **resto):
@@ -62,13 +63,18 @@ ADMISSAO = {
 }
 
 
+for _a in ADMISSAO["agentes"]:
+    _a.update(capacidades=[_a["descricao"]], porque_novo="Nenhum agente existente faz isto.")
+
+
 def admissao(**mudar):
     return {**copy.deepcopy(ADMISSAO), **mudar}
 
 
 def completa(proposta):
     """Como guardar_proposta a prepara: todos os campos preenchidos."""
-    return {**proposta, "passos": arquiteto._dicts(proposta["passos"], arquiteto.Passo)}
+    return {**proposta, "passos": arquiteto._dicts(proposta["passos"], arquiteto.Passo),
+            "agentes": arquiteto._dicts(proposta["agentes"], arquiteto.AgenteNovo)}
 
 
 def _resposta(*partes) -> LlmResponse:
@@ -108,7 +114,8 @@ def casa(tmp_path, monkeypatch):
     d = tmp_path / "agents" / "saldos_ferias"
     d.mkdir(parents=True)
     (d / "agent.yaml").write_text(yaml.safe_dump({
-        "name": "saldos_ferias", "description": "Saldos de férias", "area": "Férias e ausências",
+        "name": "saldos_ferias", "description": "Saldos de férias",
+        "capabilities": ["consultar dias de férias", "saldo de férias"], "area": "Férias e ausências",
         "ferramentas": [{"tipo": "sheet_ler", "fonte": "ferias"}]}, allow_unicode=True), encoding="utf-8")
     monkeypatch.setattr(aprovadores, "_ler", lambda: [
         {"area": a, "aprovador": "Pedro", "suplente": "", "ativo": "sim"}
@@ -181,20 +188,69 @@ def test_o_que_o_portal_mostra_do_exemplo(casa):
     assert req["Define the deadline and what happens if refused or not answered"]["passos"] == [6]
 
 
-def test_avisa_que_ja_existe_um_agente_parecido(casa):
-    p = admissao()
-    p["passos"][7].update(quem="ferias_saldos", skill="", ferramentas=[])
-    p["agentes"].append({"nome": "ferias_saldos", "descricao": "Trata dos saldos de férias."})
-    p["skills"] = []
-    r = arquiteto.guardar_proposta(**p, alteracao="", tool_context=SimpleNamespace(state={}))
-    assert r["status"] == "ok" and r["agentes_parecidos"] == {"ferias_saldos": ["saldos_ferias"]}
-    assert processos.para_portal(r["processo"])["parecidos"] == r["agentes_parecidos"]
+def _com_agente(**campos):
+    """O exemplo, com um agente novo no passo 8 em vez do saldos_ferias."""
+    p = admissao(skills=[])
+    novo = {"capacidades": ["abrir processos"], "porque_novo": "Nenhum o faz.", **campos}
+    p["passos"][7].update(quem=novo["nome"], skill="", ferramentas=[])
+    p["agentes"].append(novo)
+    return p
 
 
-def test_o_assistente_ve_a_area_e_o_estado_de_cada_agente(casa):
-    ver = next(t for t in arquiteto.criar_arquiteto("gemini-3.5-flash").tools if t.__name__ == "ver_agentes_e_skills")
-    [agente] = ver()["componentes"]
-    assert agente["nome"] == "saldos_ferias" and agente["area"] == "Férias e ausências" and agente["estado"]
+@pytest.mark.parametrize("novo,similares", [
+    # faz o mesmo, com um nome que não tem nada a ver
+    ({"nome": "descanso_anual", "descricao": "Trata do descanso.", "capacidades": ["consultar dias de férias disponíveis"]},
+     ["saldos_ferias"]),
+    # nome quase igual, mas faz outra coisa
+    ({"nome": "ferias_saldos", "descricao": "Reserva viagens de grupo."}, []),
+    # palavras todas diferentes: conta a comparação feita pelo assistente
+    ({"nome": "ausencias", "descricao": "Contabiliza folgas.", "mais_parecido": "saldos_ferias"}, ["saldos_ferias"]),
+])
+def test_agentes_parecidos_pelo_que_fazem_e_nao_pelo_nome(casa, novo, similares):
+    r = arquiteto.guardar_proposta(**_com_agente(**novo), alteracao="", tool_context=SimpleNamespace(state={}))
+    assert r["status"] == "ok", r
+    assert [x["nome"] for x in r.get("agentes_parecidos", {}).get(novo["nome"], [])] == similares
+
+
+def test_um_agente_novo_tem_de_ser_comparado_com_os_que_existem(casa):
+    p = _com_agente(nome="ausencias", descricao="Folgas.", capacidades=[], porque_novo="", mais_parecido="inventado")
+    erros = " ".join(processos.validar(completa(p)))
+    assert "capacidades" in erros and "porque_novo" in erros and "must be an agent that exists" in erros
+
+
+def test_um_processo_guardado_antes_desta_comparacao_continua_a_abrir(casa):
+    p = completa(admissao())
+    for a in p["agentes"]:
+        for campo in ("capacidades", "mais_parecido", "porque_novo"):
+            a.pop(campo)
+    processos.guardar(p)
+    assert processos.para_portal("admissao_de_um_colaborador")["agentes"]
+
+
+def test_le_o_cartao_do_registo_e_o_gerado_quando_la_nao_esta(casa, monkeypatch):
+    skill = casa / "skills" / "marcar-ferias"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text(
+        "---\nname: marcar-ferias\ndescription: Marca dias\nmetadata:\n  fleet_agentes: [saldos_ferias]\n---\nMarca.\n",
+        encoding="utf-8")
+    pedidos = []
+
+    async def sem_registo(nome, stages):
+        pedidos.append((nome, stages))
+        raise RuntimeError("offline")
+
+    monkeypatch.setattr(cartoes.registry_client, "get_card", sem_registo)
+    [gerado] = asyncio.run(arquiteto.ver_cartoes())["cartoes"]
+    assert pedidos == [("saldos_ferias", "teste")] and gerado["origem"] == "definition"
+    assert gerado["capacidades"] == ["consultar dias de férias", "saldo de férias"]  # sem a etiqueta interna
+    assert gerado["area"] == "Férias e ausências" and [s["nome"] for s in gerado["skills"]] == ["marcar-ferias"]
+
+    async def registo(nome, stages):
+        return {"name": nome, "description": "Do registo", "skills": [{"name": nome, "tags": ["folgas", "fleet-interno"]}]}
+
+    monkeypatch.setattr(cartoes.registry_client, "get_card", registo)
+    [lido] = asyncio.run(arquiteto.ver_cartoes())["cartoes"]
+    assert (lido["origem"], lido["descricao"], lido["capacidades"]) == ("registry", "Do registo", ["folgas"])
 
 
 def test_sem_lista_de_areas_diz_que_nao_sabe(casa, monkeypatch):
@@ -291,3 +347,4 @@ def test_depois_de_uma_falha_do_modelo_a_conversa_continua(casa, modelo):
 def test_o_assistente_nao_tem_como_criar_agentes(casa):
     nomes = {t.__name__ for t in arquiteto.criar_arquiteto("gemini-3.5-flash").tools}
     assert {n for n in nomes if n.startswith("guardar_")} == {"guardar_proposta"}
+    assert "ver_cartoes" in nomes and "procurar_agentes_parecidos" not in nomes

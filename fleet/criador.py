@@ -290,13 +290,12 @@ def construir_ferramentas(plataforma: Plataforma | None):
         """Lists the agents and skills that already exist, with their state (teste, producao...).
 
         Returns:
-            List with type, name, description, state, area, tools and skills.
+            List with type, name, description, state, tools and skills.
         """
         out = []
         for c in ciclo.listar():
             r = c.resumo()
-            out.append({**{k: r[k] for k in ("tipo", "nome", "descricao", "estado", "ferramentas", "skills", "agentes_alvo")},
-                        "area": c.area})
+            out.append({k: r[k] for k in ("tipo", "nome", "descricao", "estado", "ferramentas", "skills", "agentes_alvo")})
         return {"componentes": out}
 
     def procurar_agentes_parecidos(pedido: str) -> dict[str, Any]:

@@ -499,7 +499,7 @@ async function vistaDesenho(nome) {
     </tbody></table></div>
     <div class="grid2">
       <div class="card"><h3 style="margin-top:0">What it would create</h3>
-        ${lista("New agents", r.agentes.map(a => `<b>${esc(a.nome)}</b>: ${esc(a.descricao)}${(r.referencias[a.nome] || []).length ? `<div class="muted">Born knowing: ${esc(r.referencias[a.nome].join(", "))}</div>` : ""}${(r.parecidos[a.nome] || []).length ? `<div style="color:#b7791f">Similar to: ${r.parecidos[a.nome].map(n => `<a href="#agente/${esc(n)}">${esc(n)}</a>`).join(", ")}. Check whether it can do this instead.</div>` : ""}`))}
+        ${lista("New agents", r.agentes.map(a => `<b>${esc(a.nome)}</b>: ${esc(a.descricao)}${(r.referencias[a.nome] || []).length ? `<div class="muted">Born knowing: ${esc(r.referencias[a.nome].join(", "))}</div>` : ""}${(a.capacidades || []).length ? `<div class="muted">Card: ${esc(a.capacidades.join(", "))}</div>` : ""}${a.porque_novo ? `<div class="muted">Why new: ${esc(a.porque_novo)}</div>` : ""}${(r.parecidos[a.nome] || []).map(x => `<div style="color:#b7791f">Similar work: <a href="#agente/${esc(x.nome)}">${esc(x.nome)}</a>${x.capacidades.length ? ` (${esc(x.capacidades.join(", "))})` : ""}</div>`).join("")}`))}
         ${lista("New skills", r.skills.map(s => `<b>${esc(s.nome)}</b>, taught to ${esc(s.agente)}: ${esc(s.descricao)}`))}
         ${lista("Area main agents, created by the platform", principais.map(a => `${esc(a.principal_novo)} <span class="muted">(${esc(a.area)})</span>`))}
         ${lista("New areas", novasAreas.map(esc))}
