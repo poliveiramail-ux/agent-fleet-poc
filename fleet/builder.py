@@ -156,8 +156,9 @@ class FleetAgent:
         self.dir = Path(agent_dir).resolve()
         self.stage = stage
         self.config: AgentConfig = load_config(self.dir / "agent.yaml")
+        self.skills_da_area: list[LoadedSkill] = []  # num principal, as dos especialistas (só para o cartão)
         if self.config.papel == "principal":
-            self._capacidades_da_area()
+            self._juntar_especialistas_ao_cartao()
         setup_tracing(self.config.name)
         self.ctx = catalogo.Contexto(agent_name=self.config.name, stage=stage)
         self.skills: list[LoadedSkill] = [
@@ -166,6 +167,10 @@ class FleetAgent:
         ]
         self.events = get_event_logger(self.ctx.logger_name)
         self.agent = self._build_agent(model or self.config.model)
+
+    @property
+    def skills_do_cartao(self) -> list[LoadedSkill]:
+        return [*self.skills, *self.skills_da_area]
 
     @property
     def calls_agents(self) -> bool:
@@ -203,21 +208,21 @@ class FleetAgent:
         )]
 
     # --- agente principal da área ---------------------------------------------
-    def especialistas(self) -> list[dict[str, Any]]:
-        """Especialistas da área, para fazer o cartão deste principal (em teste, também os de teste)."""
-        from . import areas
+    def _juntar_especialistas_ao_cartao(self) -> None:
+        """O principal é encontrado pelo que fazem os especialistas da área: o cartão dele leva as
+        capacidades e as skills deles. Não as executa, só encaminha: não entram nas ferramentas."""
+        from .plataforma import copias_da_area, copias_desejadas
 
-        teste = self.stage != catalogo.STAGE_PRODUCAO
-        return [
-            areas.resumo_especialista(c, publicado=not teste or not c.em_teste)
-            for c in areas.especialistas(self.config.area, incluir_teste=teste)
-        ]
-
-    def _capacidades_da_area(self) -> None:
-        """O principal é encontrado pelas capacidades de todos os especialistas da área."""
         caps = [self.config.area, *self.config.capabilities]
-        for e in self.especialistas():
-            caps += e["capacidades"]
+        for nome, copia in copias_da_area(self.config.area, self.stage, copias_desejadas({})).items():
+            try:
+                cfg, skills = cartoes.ler_copia(copia)
+            except Exception as e:  # noqa: BLE001
+                logger.warning("The card of '%s' leaves out '%s': %s", self.config.name, nome, e)
+                continue
+            caps += cfg.capabilities
+            conhecidas = {s.name for s in self.skills_da_area}
+            self.skills_da_area += [s for s in skills if s.name not in conhecidas]
         self.config.capabilities = list(dict.fromkeys(c for c in caps if c))
 
     def _ferramenta_especialistas(self):
@@ -390,7 +395,7 @@ class FleetAgent:
     # --- Agent Card e app A2A ------------------------------------------------
     @property
     def card_dict(self) -> dict[str, Any]:
-        return build_card_dict(self.config, self.skills)
+        return build_card_dict(self.config, self.skills_do_cartao)
 
     def a2a_app(self, register: bool = True):
         """App ASGI que serve o agente por A2A e se regista no arranque."""
@@ -414,7 +419,7 @@ class FleetAgent:
 
         app = to_a2a(
             self.agent,
-            agent_card=build_card(self.config, self.skills),
+            agent_card=build_card(self.config, self.skills_do_cartao),
             lifespan=lifespan,
         )
         return instrument_app(app)

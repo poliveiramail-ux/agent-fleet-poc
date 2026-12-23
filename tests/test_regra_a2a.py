@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import inspect
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -16,10 +17,11 @@ import pytest
 import yaml
 
 import fleet
-from fleet import areas, arquiteto, cache_ficheiros, chat, gatilhos, registry_client
-from fleet.agent_card import TAG_INTERNO, TAG_PRINCIPAL
+from fleet import areas, arquiteto, cache_ficheiros, chat, ciclo, gatilhos, registry_client
+from fleet.agent_card import TAG_INTERNO, TAG_PRINCIPAL, apresentacao
 from fleet.builder import FleetAgent
 from fleet.criador import construir_ferramentas
+from fleet.plataforma import copias_desejadas
 
 
 def cartao(nome, area, descricao, tags, skills=()):
@@ -119,10 +121,76 @@ async def test_o_principal_so_chama_quem_viu_no_registo(casa):
     assert "name is not enough" not in str(await t["call_agent"]("saldos", "x", ctx))  # já chega à chamada
 
 
+def _skill(casa, nome, agente, publicada=True):
+    for base in [casa.pasta / "skills", *([casa.pasta / "publicado" / "skills"] if publicada else [])]:
+        d = base / nome
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "SKILL.md").write_text("---\n" + yaml.safe_dump({
+            "name": nome, "description": "Trata de comboios", "metadata": {"tags": ["bilhetes"], "fleet_agentes": [agente]},
+        }) + "---\nCorpo.\n", encoding="utf-8")
+    cache_ficheiros.limpar()
+
+
+def _principal_em_teste(casa):
+    copia = copias_desejadas({})[("principal_ferias", "teste")]
+    agente = FleetAgent(copia["dir"], stage="teste")
+    return copia["assinatura"], agente
+
+
+def test_o_cartao_do_principal_acompanha_as_skills_dos_especialistas(casa):
+    antes, agente = _principal_em_teste(casa)
+    assert "viajar" not in str(agente.card_dict)
+
+    # Entra uma skill nova num especialista: o cartão tem de ser publicado outra vez, com ela.
+    _skill(casa, "viajar", "saldos")
+    com_skill, agente = _principal_em_teste(casa)
+    assert com_skill != antes
+    texto = " ".join(apresentacao(agente.card_dict))
+    assert "viajar" in texto and "Trata de comboios" in texto and "bilhetes" in texto and "do ficheiro" in texto
+    assert agente.skills == []  # só encaminha: não ganha a skill como ferramenta
+    assert TAG_PRINCIPAL in agente.card_dict["skills"][0]["tags"]
+    assert "viajar" not in str(FleetAgent(casa.pasta / "agents" / "principal_juridico", stage="teste").card_dict)
+
+    # Muda a skill, e depois o especialista é retirado.
+    f = casa.pasta / "skills" / "viajar" / "SKILL.md"
+    f.write_text(f.read_text(encoding="utf-8").replace("comboios", "barcos"), encoding="utf-8")
+    cache_ficheiros.limpar()
+    mudada, agente = _principal_em_teste(casa)
+    assert mudada != com_skill and "barcos" in str(agente.card_dict)
+    ciclo.Componente(ciclo.AGENTE, "saldos").retirar("Pedro")
+    cache_ficheiros.limpar()
+    sem, agente = _principal_em_teste(casa)
+    assert sem != mudada and "barcos" not in str(agente.card_dict) and "do ficheiro" not in str(agente.card_dict)
+
+
+def test_em_producao_so_conta_o_que_esta_aprovado(casa):
+    """Uma skill ainda em teste não aparece no cartão de produção do principal."""
+    import shutil
+
+    for nome in ("saldos", "principal_ferias"):
+        c = ciclo.Componente(ciclo.AGENTE, nome)
+        shutil.copytree(c.dir, c.dir_publicado)
+        c.registar("aprovado", por="Pedro")
+        dados = c.ler_ciclo()
+        dados["versao_publicada"] = c.versao()
+        (c.dir / "ciclo.json").write_text(json.dumps(dados), encoding="utf-8")
+    cache_ficheiros.limpar()
+
+    def cartao_de_producao():
+        copia = copias_desejadas({})[("principal_ferias", "producao")]
+        return copia["assinatura"], str(FleetAgent(copia["dir"]).card_dict)
+
+    antes, _ = cartao_de_producao()
+    _skill(casa, "viajar", "saldos", publicada=False)
+    assert cartao_de_producao()[0] == antes and "viajar" not in cartao_de_producao()[1]
+    _skill(casa, "viajar", "saldos")
+    assert cartao_de_producao()[0] != antes and "viajar" in cartao_de_producao()[1]
+
+
 def test_o_codigo_dos_pedidos_nao_le_as_definicoes_dos_agentes():
     """a2a_tools, chat e gatilhos tratam pedidos: não podem listar os ficheiros dos agentes."""
     proibido = {("ciclo", "listar"), ("areas", "especialistas"), ("areas", "principal_da_area"),
-                ("areas", "nome_principal"), ("areas", "resumo_especialista"), ("cartoes", "gerados")}
+                ("areas", "nome_principal"), ("cartoes", "gerados"), ("cartoes", "ler_copia")}
     pasta = Path(inspect.getfile(fleet)).parent
     for modulo in ("a2a_tools", "chat", "gatilhos"):
         arvore = ast.parse((pasta / f"{modulo}.py").read_text(encoding="utf-8"))

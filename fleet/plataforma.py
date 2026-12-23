@@ -42,17 +42,27 @@ logger = logging.getLogger(__name__)
 ModelFactory = Callable[[str, str], "BaseLlm | str | None"]
 
 
-def _assinatura_da_area(comp: ciclo.Componente, teste: bool) -> list[str]:
-    """Num principal: os especialistas da área e as versões deles (o cartão do principal
-    leva as capacidades deles, por isso muda quando eles mudam)."""
+def _juntar_especialistas(copias: dict[tuple[str, str], dict[str, Any]]) -> None:
+    """O cartão de um principal leva as capacidades e as skills dos especialistas da área: a
+    assinatura dele muda quando um entra, sai ou muda, e quando se lhe junta ou altera uma skill."""
     from . import areas
 
-    if not areas.e_principal(comp):
-        return []
-    out = []
-    for e in areas.especialistas(comp.area, incluir_teste=teste):
-        v = e.versao() if teste and e.em_teste else e.ler_ciclo().get("versao_publicada")
-        out.append(f"{e.nome}={v}")
+    for (nome, stage), copia in copias.items():
+        comp = ciclo.Componente(ciclo.AGENTE, nome)
+        if areas.e_principal(comp):
+            deles = [f"{e}={c['assinatura']}" for e, c in copias_da_area(comp.area, stage, copias).items()]
+            copia["assinatura"] = "|".join([copia["assinatura"], *deles])
+
+
+def copias_da_area(area: str, stage: str, copias: dict[tuple[str, str], dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """A cópia de cada especialista da área que um principal dessa fase vê (em teste, a de teste primeiro)."""
+    from . import areas
+
+    out = {}
+    for e in areas.especialistas(area, incluir_teste=stage != STAGE_PRODUCAO):
+        copia = copias.get((e.nome, stage)) or copias.get((e.nome, STAGE_PRODUCAO))
+        if copia:
+            out[e.nome] = copia
     return out
 
 
@@ -72,7 +82,7 @@ def copias_desejadas(erros: dict[tuple[str, str], str]) -> dict[tuple[str, str],
                     "dir": comp.dir_publicado,
                     "skills_path": [comp.dir_publicado / "skills", published_dir("skills")],
                     "extra": extra,
-                    "assinatura": "|".join(str(v) for v in [*versoes, *extra, *_assinatura_da_area(comp, False)]),
+                    "assinatura": "|".join(str(v) for v in [*versoes, *extra]),
                 }
             ligadas = comp.skills_ligadas()
             skills_em_teste = [
@@ -89,10 +99,11 @@ def copias_desejadas(erros: dict[tuple[str, str], str]) -> dict[tuple[str, str],
                     "dir": comp.dir,
                     "skills_path": [comp.dir / "skills", skills_dir()],
                     "extra": extra,
-                    "assinatura": "|".join([*versoes, *extra, *_assinatura_da_area(comp, True)]),
+                    "assinatura": "|".join([*versoes, *extra]),
                 }
         except Exception as e:  # noqa: BLE001
             erros[(comp.nome, STAGE_TESTE)] = f"Invalid definition: {e}"
+    _juntar_especialistas(out)
     return out
 
 

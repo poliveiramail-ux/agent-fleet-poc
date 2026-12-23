@@ -125,7 +125,7 @@ class Executor:
             os.environ.pop("AGENT_PUBLIC_URL", None)
 
     async def _ativar(self, nome: str, spec: dict[str, Any], fa: FleetAgent) -> Carregado:
-        app = to_a2a(fa.agent, agent_card=build_card(fa.config, fa.skills))
+        app = to_a2a(fa.agent, agent_card=build_card(fa.config, fa.skills_do_cartao))
         stack = contextlib.AsyncExitStack()
         # A app A2A do ADK monta as rotas no arranque (lifespan): corre-o aqui.
         await stack.enter_async_context(app.router.lifespan_context(app))

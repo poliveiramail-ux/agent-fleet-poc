@@ -68,6 +68,9 @@ This guide summarises what is already implemented.
   (description, capabilities, skills), never the agent's name or its internal definition. This holds
   for `find_agents`, the main agents (`especialistas_da_area`, `areas_da_organizacao`), the
   chat and email receptions, the creator and the process assistant.
+- A main agent's card gathers the capabilities **and skills** of its area's specialists, so that other
+  areas find it for what they do. It is published again when a specialist or a skill is added,
+  changed or retired. In production it only has what is approved. Specialists stay visible only inside the area.
 - `call_agent` refuses an agent that was not found in this request, listed from the registry or kept from
   an earlier one: knowing its name is not enough.
 - Agents look for each other at the moment of a request (`find_agents`). No link is set

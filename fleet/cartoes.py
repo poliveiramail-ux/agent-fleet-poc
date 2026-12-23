@@ -18,7 +18,7 @@ from google.adk.skills import load_skill_from_dir
 
 from . import areas, ciclo, registry_client
 from .agent_card import TAG_INTERNO, TAG_PRINCIPAL, area_do_cartao, build_card_dict, e_principal
-from .config import load_config
+from .config import AgentConfig, load_config
 from .skills import LoadedSkill, find_skill_dir
 from .texto import normalize, tokens
 
@@ -29,13 +29,14 @@ PEDIDOS_EM_PARALELO = 10
 SEGUNDOS_DO_REGISTO = 15
 
 
-def _gerar(copia: dict[str, Any]) -> dict[str, Any]:
+def ler_copia(copia: dict[str, Any]) -> tuple[AgentConfig, list[LoadedSkill]]:
+    """A configuração e as skills de uma cópia (plataforma.copias_desejadas): o que faz o cartão dela."""
     skills = []
     cfg = load_config(copia["dir"] / "agent.yaml")
     for s in dict.fromkeys([*cfg.skills, *copia["extra"]]):
         pasta = find_skill_dir(s, copia["dir"], copia["skills_path"])
         skills.append(LoadedSkill(skill=load_skill_from_dir(pasta), path=pasta))  # sem carregar as ferramentas
-    return build_card_dict(cfg, skills)
+    return cfg, skills
 
 
 def _resumo(card: dict[str, Any], stage: str, origem: str) -> dict[str, Any]:
@@ -67,7 +68,7 @@ def gerados() -> list[dict[str, Any]]:
         if stage is None or areas.e_principal(c):
             continue
         try:
-            out.append(_resumo(_gerar(copias[(c.nome, stage)]), stage, "definition"))
+            out.append(_resumo(build_card_dict(*ler_copia(copias[(c.nome, stage)])), stage, "definition"))
         except Exception as e:  # noqa: BLE001
             logger.warning("Could not build the card of '%s': %s", c.nome, e)
     return out
