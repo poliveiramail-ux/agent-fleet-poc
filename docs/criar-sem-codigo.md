@@ -26,8 +26,8 @@ The ids of the holiday Sheet and the knowledge base folder come from `.env`
 (`FERIAS_SHEET_ID`, `KB_FOLDER_ID`). The data sources agents can use are in
 [`fontes.yaml`](../fontes.yaml).
 
-The portal's left-hand menu has **Agents** (agents and skills), **Tests** (what is waiting
-to be tested), **Monitoring** and **Administration** (approvers Sheet).
+The portal's left-hand menu has **Agents** (agents and skills), **Processes**
+(design a [whole process](processos.md)), **Tests** (what is waiting to be tested), **Monitoring** and **Administration** (approvers Sheet).
 
 ## 1. Create: chat with the assistant
 

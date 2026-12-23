@@ -11,6 +11,7 @@ mesma app, mas só fala com os agentes em produção e não usa as outras rotas.
 from __future__ import annotations
 
 import asyncio
+import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -20,7 +21,8 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from pydantic import BaseModel
 
-from . import aprovadores, cache_ficheiros, caminhos, catalogo, ciclo, definicoes, monitor, permissoes
+from . import aprovadores, cache_ficheiros, caminhos, catalogo, ciclo, definicoes, monitor, permissoes, processos
+from .arquiteto import PROCESSO_KEY, criar_arquiteto, retomar
 from .catalogo import STAGE_PRODUCAO, STAGE_TESTE
 from .criador import criar_criador
 from .fontes import carregar_fontes
@@ -36,6 +38,10 @@ STATIC = Path(__file__).parent / "portal_static"
 class Mensagem(BaseModel):
     texto: str
     sessao: str | None = None
+
+
+class MensagemProcesso(Mensagem):
+    processo: str = ""
 
 
 class MensagemChat(BaseModel):
@@ -98,6 +104,12 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
     criador_runner = Runner(
         app_name="criador",
         agent=criar_criador(plataforma, criador_model or getattr(plataforma, "criador_model", None)),
+        session_service=InMemorySessionService(),
+    )
+
+    arquiteto_runner = Runner(
+        app_name="arquiteto",
+        agent=criar_arquiteto(criador_model or getattr(plataforma, "criador_model", None)),
         session_service=InMemorySessionService(),
     )
 
@@ -201,6 +213,63 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
     @app.post("/api/criador")
     async def falar_criador(msg: Mensagem) -> dict[str, Any]:
         return await conversar(criador_runner, msg.texto, msg.sessao, "portal")
+
+    # --- processos: descrever, propor e guardar (não cria agentes) -----------------
+    sessoes_processo: dict[str, str] = {}  # processo -> sessão do assistente que o tem em contexto
+    por_guardar: dict[str, list[dict[str, str]]] = {}  # sessão -> conversa antes da primeira proposta
+    trincos: dict[str, asyncio.Lock] = {}  # uma mensagem de cada vez por sessão
+
+    @app.get("/api/processos")
+    def ver_processos() -> dict[str, Any]:
+        return {"processos": processos.listar()}
+
+    @app.get("/api/processos/{nome}")
+    def ver_processo(nome: str) -> dict[str, Any]:
+        try:
+            return processos.para_portal(nome)
+        except LookupError as e:
+            raise HTTPException(404, str(e)) from e
+
+    @app.delete("/api/processos/{nome}")
+    def apagar_processo(nome: str) -> dict[str, Any]:
+        try:
+            processos.apagar(nome)
+        except LookupError as e:
+            raise HTTPException(404, str(e)) from e
+        sessoes_processo.pop(nome, None)
+        return {"status": "ok"}
+
+    @app.post("/api/processos/conversa")
+    async def falar_arquiteto(msg: MensagemProcesso) -> dict[str, Any]:
+        servico, texto = arquiteto_runner.session_service, msg.texto
+        if msg.processo and not processos.existe(msg.processo):
+            raise HTTPException(404, f"There is no process '{msg.processo}'.")
+        nova = msg.sessao or uuid.uuid4().hex
+        async with trincos.setdefault(msg.processo or nova, asyncio.Lock()):
+            sessao = sessoes_processo.get(msg.processo, "") if msg.processo else nova
+            if not sessao:  # guardado antes de o portal reiniciar: o assistente recebe o que lá está
+                sessao = uuid.uuid4().hex
+                texto = retomar(msg.processo) + texto
+                await servico.create_session(app_name="arquiteto", user_id="portal", session_id=sessao,
+                                             state={PROCESSO_KEY: msg.processo})
+            try:
+                r = await conversar(arquiteto_runner, texto, sessao, "portal")
+            except Exception:
+                # A sessão pode ter ficado a meio: na próxima mensagem recomeça do que está guardado.
+                if msg.processo:
+                    sessoes_processo.pop(msg.processo, None)
+                raise
+            falas = por_guardar.pop(sessao, []) + [{"quem": "eu", "texto": msg.texto}]
+            if r["resposta"]:
+                falas.append({"quem": "ele", "texto": r["resposta"]})
+            atual = await servico.get_session(app_name="arquiteto", user_id="portal", session_id=sessao)
+            nome = (atual.state.get(PROCESSO_KEY) if atual else "") or ""
+            if nome and processos.existe(nome):
+                sessoes_processo[nome] = sessao
+                processos.juntar_conversa(nome, falas)
+            else:
+                nome, por_guardar[sessao] = "", falas
+        return {**r, "processo": nome}
 
     def agente_de_teste(comp: ciclo.Componente) -> str:
         alvo = comp.agente_de_teste

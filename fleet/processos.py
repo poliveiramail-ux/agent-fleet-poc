@@ -1,0 +1,366 @@
+"""Processos: um conjunto de agentes e skills que seguem uma sequência definida.
+
+Fase 1 (esta): descrever um processo, ver a proposta e guardá-la. Nada daqui cria
+agentes, skills, áreas ou pendentes. A proposta é escrita pelo assistente de
+processos (fleet/arquiteto.py) e validada aqui.
+
+Cada processo fica em processos/<nome>.json: o que foi proposto e a conversa. O que
+depende do estado da plataforma (se um agente já existe, se a área tem aprovador, que
+ferramentas faltam) não fica gravado: é calculado em para_portal(), para estar sempre certo.
+
+Um passo é de um de três tipos:
+  agente    um agente (ou um skill dele) faz o trabalho;
+  sistema   um agente lê ou altera um sistema externo, com uma ferramenta;
+  pessoa    alguém valida, autoriza, ou faz uma tarefa e confirma.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+from . import aprovadores, areas, catalogo, ciclo, permissoes, recursos
+from .config import AGENT_NAME_PATTERN, SKILL_NAME_PATTERN
+from .paths import home
+from .texto import normalize
+
+TIPO_AGENTE, TIPO_SISTEMA, TIPO_PESSOA = "agente", "sistema", "pessoa"
+TIPOS = (TIPO_AGENTE, TIPO_SISTEMA, TIPO_PESSOA)
+PROPOSTA = "proposta"
+NOME = re.compile(r"^[a-z0-9][a-z0-9_]{0,60}$")
+MAX_CONVERSA = 200  # mensagens guardadas por processo
+
+
+# --- ficheiros ----------------------------------------------------------------
+def pasta() -> Path:
+    return home() / "processos"
+
+
+def nome_de(titulo: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", normalize(titulo)).strip("_")[:60].strip("_")
+
+
+def _ficheiro(nome: str) -> Path:
+    if not NOME.match(nome or ""):
+        raise LookupError(f"There is no process '{nome}'.")
+    return pasta() / f"{nome}.json"
+
+
+def existe(nome: str) -> bool:
+    try:
+        return _ficheiro(nome).is_file()
+    except LookupError:
+        return False
+
+
+def ler(nome: str) -> dict[str, Any]:
+    try:
+        return json.loads(_ficheiro(nome).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise LookupError(f"There is no process '{nome}'.") from None
+
+
+def _gravar(processo: dict[str, Any]) -> None:
+    destino = _ficheiro(processo["nome"])
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    temporario = destino.with_suffix(".json.tmp")
+    temporario.write_text(json.dumps(processo, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    temporario.replace(destino)
+
+
+def listar() -> list[dict[str, Any]]:
+    """Resumo de cada processo, do alterado há menos tempo para o mais antigo."""
+    out = []
+    for f in pasta().glob("*.json") if pasta().is_dir() else []:
+        p = json.loads(f.read_text(encoding="utf-8"))
+        out.append({
+            **{k: p.get(k, "") for k in ("nome", "titulo", "descricao", "area", "estado", "alterado")},
+            "passos": len(p["passos"]),
+            "areas": list(dict.fromkeys(x["area"] for x in p["passos"])),
+        })
+    return sorted(out, key=lambda p: p["alterado"], reverse=True)
+
+
+def apagar(nome: str) -> None:
+    ler(nome)
+    _ficheiro(nome).unlink()
+
+
+def juntar_conversa(nome: str, mensagens: list[dict[str, str]]) -> None:
+    p = ler(nome)
+    p["conversa"] = [*p.get("conversa", []), *mensagens][-MAX_CONVERSA:]
+    _gravar(p)
+
+
+# --- validação ----------------------------------------------------------------
+def _agente(nome: str) -> ciclo.Componente | None:
+    c = ciclo.Componente(ciclo.AGENTE, nome)
+    return c if AGENT_NAME_PATTERN.match(nome or "") and c.existe else None
+
+
+def _niveis(passos: list[dict[str, Any]]) -> dict[int, int] | None:
+    """Profundidade de cada passo (0 = início), ou None se a sequência tiver um ciclo."""
+    niveis: dict[int, int] = {}
+    por_resolver = {p["numero"]: p["depois_de"] for p in passos}
+    while por_resolver:
+        prontos = [n for n, antes in por_resolver.items() if all(a in niveis for a in antes)]
+        if not prontos:
+            return None
+        for n in prontos:
+            niveis[n] = 1 + max((niveis[a] for a in por_resolver.pop(n)), default=-1)
+    return niveis
+
+
+def _canonica(area: str) -> str:
+    """Nome da área como está na Sheet de aprovadores; se lá não estiver, o que foi escrito."""
+    try:
+        r = aprovadores.da_area(area)
+    except Exception:  # noqa: BLE001
+        r = None
+    return r["area"] if r else area.strip()
+
+
+def _ferramentas_por_agente(passos: list[dict[str, Any]]) -> dict[str, list[dict[str, str]]]:
+    out: dict[str, list[dict[str, str]]] = {}
+    for p in passos:
+        if p["tipo"] == TIPO_PESSOA:
+            continue
+        lista = out.setdefault(p["quem"], [])
+        lista += [f for f in p["ferramentas"] if f not in lista]
+    return out
+
+
+def validar(proposta: dict[str, Any]) -> list[str]:
+    """O que o assistente tem de corrigir antes de a proposta poder ser guardada."""
+    erros: list[str] = []
+    passos = proposta["passos"]
+    if not nome_de(proposta["titulo"]):
+        erros.append("The process needs a title.")
+    if not proposta["area"]:
+        erros.append("The area that owns the process is missing.")
+    if not passos:
+        return [*erros, "The process has no steps."]
+
+    numeros = [p["numero"] for p in passos]
+    if len(set(numeros)) != len(numeros):
+        erros.append("Two steps have the same number.")
+    for p in passos:
+        onde = f"Step {p['numero']}"
+        for ref in [*p["depois_de"], *([p["se_recusar_volta_a"]] if p["se_recusar_volta_a"] else [])]:
+            if ref not in numeros:
+                erros.append(f"{onde} points to step {ref}, which does not exist.")
+        if not p["titulo"] or not p["area"]:
+            erros.append(f"{onde} needs a title and an area.")
+        if p["tipo"] not in TIPOS:
+            erros.append(f"{onde}: the type must be one of {', '.join(TIPOS)}.")
+        if not p["quem"]:
+            erros.append(f"{onde}: say who does it (the agent's name or, for a person, their role).")
+        if p["tipo"] == TIPO_SISTEMA and not (p["sistema"] and p["ferramentas"]):
+            erros.append(f"{onde}: an external system step needs the system and at least one tool.")
+        if p["tipo"] != TIPO_PESSOA and p["se_recusar_volta_a"]:
+            erros.append(f"{onde}: only a person can refuse.")
+        for f in p["ferramentas"]:
+            if f["tipo"] in catalogo.CATALOGO:
+                erros += [f"{onde}: {e}" for e in catalogo.validar(f)]
+            elif not f.get("descricao"):
+                erros.append(f"{onde}: the tool '{f['tipo']}' is not in the catalogue; describe what it should do.")
+    if len(set(numeros)) == len(numeros) and all(r in numeros for p in passos for r in p["depois_de"]):
+        if _niveis(passos) is None:
+            erros.append("The steps go round in a circle. Use se_recusar_volta_a for going back after a refusal.")
+
+    novos = {a["nome"]: a for a in proposta["agentes"]}
+    usados: dict[str, set[str]] = {}
+    for p in passos:
+        if p["tipo"] != TIPO_PESSOA and p["quem"]:
+            usados.setdefault(p["quem"], set()).add(p["area"])
+    if len(novos) != len(proposta["agentes"]):
+        erros.append("Two new agents have the same name.")
+    for nome, a in novos.items():
+        if not AGENT_NAME_PATTERN.match(nome):
+            erros.append(f"The agent name '{nome}' can only have lowercase letters, digits and _.")
+        elif nome.startswith(areas.PREFIXO):
+            erros.append(f"{nome}: the platform creates the area main agents on its own; leave them out.")
+        elif _agente(nome):
+            erros.append(f"An agent '{nome}' already exists: use it (leave it out of agentes) or pick another name.")
+        if not a["descricao"]:
+            erros.append(f"{nome}: say in one sentence what the agent does.")
+        if nome not in usados:
+            erros.append(f"No step uses the new agent {nome}.")
+    for nome, areas_do_agente in usados.items():
+        atual = _agente(nome)
+        if atual is None and nome not in novos:
+            erros.append(f"The agent '{nome}' does not exist. Add it to agentes or use an existing one.")
+        elif atual is not None and areas.e_principal(atual):
+            erros.append(f"{nome} is an area main agent: it only routes. Use a specialist for the step.")
+        elif atual is not None and atual.estado() == ciclo.RETIRADO:
+            erros.append(f"{nome} was retired from production. Use another agent or a new one with another name.")
+        elif atual is not None and atual.area and any(not areas.mesma_area(x, atual.area) for x in areas_do_agente):
+            erros.append(f"{nome} belongs to the area {atual.area}: its steps must be in that area.")
+        elif len(areas_do_agente) > 1:
+            erros.append(f"{nome} appears in several areas ({', '.join(sorted(areas_do_agente))}). An agent has one area.")
+
+    for s in proposta["skills"]:
+        if not SKILL_NAME_PATTERN.match(s["nome"]):
+            erros.append(f"The skill name '{s['nome']}' can only have lowercase letters, digits and -.")
+        elif ciclo.Componente(ciclo.SKILL, s["nome"]).existe:
+            erros.append(f"A skill '{s['nome']}' already exists. Leave it out of skills, or pick another name.")
+        if s["agente"] not in usados:
+            erros.append(f"The skill {s['nome']} is taught to '{s['agente']}', which no step uses.")
+    nomes_skills = {s["nome"] for s in proposta["skills"]}
+    for p in passos:
+        if p["skill"] and p["skill"] not in nomes_skills and not ciclo.Componente(ciclo.SKILL, p["skill"]).existe:
+            erros.append(f"Step {p['numero']} uses the skill '{p['skill']}', which does not exist. Add it to skills.")
+
+    # Cada recurso tem um só dono. Os emails do processo saem pela plataforma: não contam.
+    de_quem: dict[str, str] = {}
+    for nome, ferramentas in _ferramentas_por_agente(passos).items():
+        diretas = [f for f in ferramentas if f["tipo"] in catalogo.CATALOGO and not f["tipo"].startswith("email_")]
+        erros += recursos.verificar(nome, diretas, False)[0]
+        for fonte in sorted(catalogo.fontes_usadas(diretas)):
+            outro = de_quem.setdefault(fonte, nome)
+            if outro != nome:
+                erros.append(f"{outro} and {nome} both touch the source '{fonte}'. Only one can own it.")
+    return erros
+
+
+# --- guardar ------------------------------------------------------------------
+def guardar(proposta: dict[str, Any], nome: str = "", alteracao: str = "") -> dict[str, Any]:
+    """Guarda a proposta (já validada). Com `nome`, substitui a desse processo e mantém o histórico."""
+    agora = ciclo.agora()
+    if nome:
+        anterior = ler(nome)
+    else:
+        nome = nome_de(proposta["titulo"])
+        if existe(nome):
+            raise FileExistsError(nome)
+        anterior = {"criado": agora, "historico": [], "conversa": []}
+    novo = {
+        **proposta, "nome": nome, "estado": PROPOSTA,
+        "criado": anterior["criado"], "alterado": agora,
+        "historico": [*anterior["historico"], {"em": agora, "detalhe": alteracao.strip() or "saved"}],
+        "conversa": anterior.get("conversa", []),
+    }
+    _gravar(novo)
+    return novo
+
+
+def com_areas_canonicas(proposta: dict[str, Any]) -> dict[str, Any]:
+    return {**proposta, "area": _canonica(proposta["area"]),
+            "passos": [{**p, "area": _canonica(p["area"])} for p in proposta["passos"]]}
+
+
+# --- o que se mostra ------------------------------------------------------------
+def referencias(processo: dict[str, Any]) -> dict[str, list[str]]:
+    """As referências com que cada agente novo nasce: os agentes dos passos que se seguem aos seus.
+
+    Um passo de uma pessoa não tem agente, por isso segue-se para o passo depois dele.
+    """
+    passos = {p["numero"]: p for p in processo["passos"]}
+    seguintes = {n: [q["numero"] for q in processo["passos"] if n in q["depois_de"]] for n in passos}
+
+    def agentes_depois(n: int) -> list[str]:
+        out: list[str] = []
+        for s in seguintes[n]:
+            out += agentes_depois(s) if passos[s]["tipo"] == TIPO_PESSOA else [passos[s]["quem"]]
+        return out
+
+    out = {}
+    for a in processo["agentes"]:
+        proximos = [x for n, p in passos.items() if p["tipo"] != TIPO_PESSOA and p["quem"] == a["nome"]
+                    for x in agentes_depois(n) if x != a["nome"]]
+        out[a["nome"]] = list(dict.fromkeys(proximos))
+    return out
+
+
+def _areas(processo: dict[str, Any]) -> tuple[list[dict[str, Any]], str]:
+    """Áreas do processo, com o que falta em cada uma; e o erro, se a lista não se conseguir ler."""
+    erro = ""
+    try:
+        lista = {normalize(a["area"]).strip(): a for a in aprovadores.areas()}
+    except Exception as e:  # noqa: BLE001
+        lista, erro = None, str(e) or type(e).__name__
+    com_agentes = {p["area"] for p in processo["passos"] if p["tipo"] != TIPO_PESSOA}
+    out = []
+    for nome in dict.fromkeys(p["area"] for p in processo["passos"]):
+        linha = (lista or {}).get(normalize(nome).strip())
+        out.append({
+            "area": nome,
+            "nova": None if lista is None else linha is None,
+            "aprovador": (linha or {}).get("aprovador", ""),
+            "principal_novo": areas.nome_principal(nome)
+            if nome in com_agentes and areas.principal_da_area(nome) is None else "",
+        })
+    return out, erro
+
+
+def _requisitos(processo: dict[str, Any], lista_areas: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """O que tem de estar disponível e definido antes de o processo poder passar a teste."""
+    out: list[dict[str, Any]] = []
+
+    def junta(detalhe: str, passos: list[int], responsavel: str) -> None:
+        for r in out:
+            if (r["detalhe"], r["responsavel"]) == (detalhe, responsavel):
+                r["passos"] = sorted({*r["passos"], *passos})
+                return
+        out.append({"detalhe": detalhe, "passos": passos, "responsavel": responsavel})
+
+    for a in lista_areas:
+        nums = [p["numero"] for p in processo["passos"] if p["area"] == a["area"]]
+        if a["nova"]:
+            junta(f"Area {a['area']} in the approvers Sheet, with an approver", nums, "Platform administrators")
+        elif a["nova"] is False and not a["aprovador"]:
+            junta(f"Approver for the area {a['area']}", nums, "Platform administrators")
+    for p in processo["passos"]:
+        n = [p["numero"]]
+        for f in p["ferramentas"]:
+            if f["tipo"] not in catalogo.CATALOGO:
+                junta(f"Tool {f['tipo']}: {f['descricao']}", n, "Technical team")
+        if p["tipo"] == TIPO_SISTEMA and any(f["tipo"] not in catalogo.CATALOGO for f in p["ferramentas"]):
+            junta(f"Access to {p['sistema']}" + (f" ({p['acesso']})" if p["acesso"] else ""), n, f"Owner of {p['sistema']}")
+        conhecidas = [f for f in p["ferramentas"] if f["tipo"] in catalogo.CATALOGO]
+        for f in permissoes.em_falta(p["area"], conhecidas):
+            junta(f"Permission to use {f['tipo']}" + (f" on {f['fonte']}" if f["fonte"] else ""), n,
+                  f"Approver of {p['area']}")
+        if p["tipo"] == TIPO_PESSOA:
+            falta = [t for t, v in (("the deadline", p["prazo"]), ("what happens if refused or not answered", p["se_recusar"])) if not v]
+            if falta:
+                junta("Define " + " and ".join(falta), n, "Process owner")
+    for r in processo["requisitos"]:
+        junta(r["detalhe"], r["passos"], r["responsavel"])
+    return out
+
+
+def para_portal(nome: str) -> dict[str, Any]:
+    """O processo com o estado atual da plataforma: o que já existe, o que é novo e o que falta."""
+    p = ler(nome)
+    novos = {a["nome"] for a in p["agentes"]}
+    por_agente = _ferramentas_por_agente(p["passos"])
+    niveis = _niveis(p["passos"]) or {}
+
+    def situacao(passo: dict[str, Any]) -> dict[str, Any]:
+        if passo["tipo"] == TIPO_PESSOA:
+            return {}
+        atual = _agente(passo["quem"])
+        if atual is None:
+            # Existia quando foi proposto e entretanto foi apagado: também tem de se ver.
+            return {"agente": "novo" if passo["quem"] in novos else "desapareceu"}
+        tem = {(f.get("tipo"), f.get("fonte", "")) for f in atual.ferramentas}
+        muda = any((f["tipo"], f.get("fonte", "")) not in tem for f in por_agente[passo["quem"]]
+                   if f["tipo"] != "agentes_chamar")
+        return {"agente": "muda" if muda else "existe", "estado": atual.estado()}
+
+    lista_areas, erro = _areas(p)
+    skills_novos = {s["nome"] for s in p["skills"] if not ciclo.Componente(ciclo.SKILL, s["nome"]).existe}
+    return {
+        **p,
+        "passos": [{**x, "nivel": niveis.get(x["numero"], 0), "situacao": situacao(x),
+                    "skill_novo": x["skill"] in skills_novos,
+                    "ferramentas": [{**f, "existe": f["tipo"] in catalogo.CATALOGO} for f in x["ferramentas"]]}
+                   for x in p["passos"]],
+        "areas": lista_areas,
+        "erro_areas": erro,
+        "referencias": referencias(p),
+        "requisitos": _requisitos(p, lista_areas),
+    }

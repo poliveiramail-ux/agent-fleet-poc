@@ -26,6 +26,8 @@ Proof of concept of a platform where many people in the organisation can create 
 
 Users create both **by chatting with the creator agent** in the portal, with no code: they pick tools from a ready-made catalogue and data sources. Everything goes through a **test phase** (isolated copy, simulated actions, test questions marked as right) and only reaches production once the set approver approves it. See [create without code](docs/criar-sem-codigo.md).
 
+Users can also describe a **whole process**, and the portal proposes the areas, agents and skills it needs, with a diagram. For now it only proposes. See [processes](docs/processos.md).
+
 Employees who only want to ask something use a separate page, the **employee chat** at `/chat`: it only talks to production agents, through each area's main agent. See [employee chat](docs/chat-colaboradores.md).
 
 Each area of the organisation has a **main agent**, the area's entry point, created automatically with the area's first agent; the area's other agents are only visible inside it. See [areas and main agent](docs/areas-e-agente-principal.md).
@@ -55,7 +57,7 @@ agents/     One folder per agent (agent.yaml, ciclo.json)
 skills/     Shared skills (SKILL.md)
 publicado/  Approved versions, the ones that run in production
 fontes.yaml Data sources agents can use (ids in .env)
-docs/       criar-sem-codigo.md, areas-e-agente-principal.md, correr-em-contentores.md, criar-agente.md, criar-skill.md, testar-com-credenciais.md
+docs/       criar-sem-codigo.md, processos.md, areas-e-agente-principal.md, correr-em-contentores.md, criar-agente.md, criar-skill.md, testar-com-credenciais.md
 tests/      Tests with fake models, no GCP
 ```
 
