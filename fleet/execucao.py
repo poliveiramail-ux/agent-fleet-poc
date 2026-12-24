@@ -66,7 +66,7 @@ ID = re.compile(r"^proc-[0-9a-f]{12}$")
 MAX_TEXTO = 8000  # de cada resultado que segue para os passos seguintes
 STAGES = {STAGE_TESTE: f"{STAGE_TESTE},{STAGE_PRODUCAO}", STAGE_PRODUCAO: STAGE_PRODUCAO}  # onde se procura quem faz o passo
 PODE_ESTAR_FEITO = "It may already be done: check before you try again."
-RESULTADO = re.compile(r"^[\s*_`>#-]*RESULT:[\s*_`]*(DONE|WAITING FOR|FAILED)\b[\s:*_`]*(.*?)[\s*_`]*$", re.M | re.I)
+RESULTADO = re.compile(r"^[\s*_`>#-]*RESULT:[\s*_`]*(DONE|WAITING FOR|MISSING|FAILED)\b[\s:*_`]*(.*?)[\s*_`]*$", re.M | re.I)
 
 # O que se pode fazer num passo que espera por alguém: ação -> estados em que serve.
 ACOES = {
@@ -264,7 +264,7 @@ def _comecar(nome: str, p: dict[str, Any], stage: str, pedido: str, por: str, ex
     ex = {
         "id": new_process_id(), "processo": nome, "titulo": p["titulo"], "area": p["area"], "stage": stage,
         "pedido": pedido.strip(), "por": por.strip(), "em": ciclo.agora(), **extra,
-        "passos": [{**{k: x.get(k) for k in CAMPOS}, "altera": _altera(x), "estado": ESPERA, "versao": "", "desde": "", "falhas": 0,
+        "passos": [{**{k: x.get(k) for k in CAMPOS}, "altera": _altera(x), "estado": ESPERA, "versao": "", "desde": "", "falhas": 0, "agiu": False,
                     "resultado": "", "contexto": []} for x in p["passos"]],
         "historico": [],
     }
@@ -348,6 +348,8 @@ forms, in English:
 RESULT: DONE
 RESULT: WAITING FOR who or what (you can't finish before someone answers, sends or decides something, for example
 the reply to an email you have just sent; say above what you need)
+RESULT: MISSING what (the request doesn't say something you can't work without, for example someone's email, and you have sent nothing to get it;
+above, ask for it as a question to who made the request)
 RESULT: FAILED why (a tool or system failed, or it can't be done)
 Never say DONE when something this step needs is still missing. If the step has to change data or send something, say
 DONE only after a tool did it or answered "simulado": without a tool for it, the step FAILED.
@@ -355,7 +357,8 @@ DONE only after a tool did it or answered "simulado": without a tool for it, the
 
 
 SEM_ACAO = ("No tool that changes data or sends something worked in your last answer: nothing was changed or sent, whatever the answer says. "
-            "If this step still needs that, use the tool now. If it doesn't, don't use it, and say why without claiming it was done.")
+            "If this step still needs that, use the tool now. If it doesn't, don't use it, and say why without claiming it was done. "
+            "If you can't because the request doesn't say something, end with RESULT: MISSING.")
 
 
 def _bloco(titulo: str, texto: str) -> str:
@@ -397,6 +400,9 @@ def mensagem(ex: dict[str, Any], p: dict[str, Any]) -> str:
                          extra="\n".join(extra), pedido=ex["pedido"][:MAX_TEXTO], anteriores=anteriores, contexto=contexto, seguintes=seguintes)
 
 
+FALTA = "missing from the request:"  # quem fez o pedido tem de o dizer; não se enviou nada a ninguém
+
+
 def interpretar(resposta: str) -> tuple[str, str, str]:
     """(estado do passo, porquê ou por quem espera, texto sem a linha do resultado)."""
     linhas = list(RESULTADO.finditer(resposta))
@@ -404,28 +410,30 @@ def interpretar(resposta: str) -> tuple[str, str, str]:
         return VERIFICAR, "The agent didn't say whether the step is finished.", resposta.strip()
     ultima = linhas[-1]
     texto = (resposta[:ultima.start()] + resposta[ultima.end():]).strip()
-    novo = {"DONE": FEITO, "WAITING FOR": RESPOSTA, "FAILED": FALHOU}[ultima.group(1).upper()]
-    return novo, "" if novo == FEITO else ultima.group(2).strip(), texto
+    novo = {"DONE": FEITO, "WAITING FOR": RESPOSTA, "MISSING": RESPOSTA, "FAILED": FALHOU}[tipo := ultima.group(1).upper()]
+    detalhe = "" if novo == FEITO else ultima.group(2).strip()
+    return novo, f"{FALTA} {detalhe}" if tipo == "MISSING" else detalhe, texto
 
 
 # Depois disto, um passo pode estar feito sem o agente voltar a alterar ou a enviar nada.
 JA_PODE_ESTAR_FEITO = ("resposta", "repetido", "falha")
 
 
-def _sem_acao(p: dict[str, Any], novo: str) -> str:
+def _sem_acao(p: dict[str, Any], novo: str, detalhe: str) -> str:
     """O agente diz que acabou, ou que espera por alguém, mas neste passo altera-se ou envia-se algo e nenhuma ferramenta o fez.
 
     Devolve "perguntar" (uma vez, sem risco de repetir: nada foi feito), "verificar" (fica para uma pessoa) ou "" (aceita-se).
     """
-    if not p.get("altera") or novo not in (FEITO, RESPOSTA):
+    if not p.get("altera") or novo not in (FEITO, RESPOSTA) or detalhe.startswith(FALTA):
         return ""
     tipos = [c["tipo"] for c in p["contexto"] if c["tipo"] != "agente"]
     origem = next((t for t in reversed(tipos) if t != "sem_acao"), "")
-    if novo == FEITO and origem in JA_PODE_ESTAR_FEITO:
+    aceita = origem in JA_PODE_ESTAR_FEITO and (origem != "resposta" or p.get("agiu", True))  # respondeu-se a algo que foi mesmo enviado?
+    if novo == FEITO and aceita:
         return ""
     if tipos[-1:] != ["sem_acao"]:
         return "perguntar"
-    return "" if origem in JA_PODE_ESTAR_FEITO else "verificar"
+    return "" if aceita else "verificar"
 
 
 async def destino(p: dict[str, Any], stage: str = STAGE_TESTE) -> dict[str, Any]:
@@ -458,7 +466,7 @@ async def _tentar(id_: str, numero: int, versao: str) -> tuple[float, str] | Non
         eventos = _registo(ex)
         if ex.get("fim") or p["versao"] != versao:
             return None  # parou, ou alguém decidiu, enquanto se esperava para repetir
-        quem, limite, simulada, pedido, agiu = p["quem"], 0, False, False, True
+        quem, limite, simulada, pedido, agiu = p["quem"], 0, False, False, False
         try:
             if not a_serio(ex) and processos.estado(processos.ler(ex["processo"])) not in PODE_TESTAR:
                 raise NaoVale("The process changed and is no longer in testing. When it is again, try this step again.")
@@ -492,6 +500,7 @@ async def _tentar(id_: str, numero: int, versao: str) -> tuple[float, str] | Non
             return None  # entretanto a execução parou, ou o passo foi repetido
         if simulada:
             ex["falhar"]["vezes"] -= 1
+        p["agiu"] = agiu or p.get("agiu", True)
         if novo == FALHOU:
             p["falhas"] = p.get("falhas", 0) + 1
             if p["falhas"] < limite:
@@ -501,7 +510,7 @@ async def _tentar(id_: str, numero: int, versao: str) -> tuple[float, str] | Non
                 _mudar(ex, p, A_CORRER, f"failed ({detalhe or 'no reason given'}); attempt {p['falhas'] + 1} of {limite} in {pausa} s", quem, texto)
                 gravar(ex)
                 return pausa, p["versao"]
-        if not agiu and (que := _sem_acao(p, novo)):
+        if not agiu and (que := _sem_acao(p, novo, detalhe)):
             if que == "perguntar":
                 p["contexto"] += [*([{"tipo": "agente", "texto": texto}] if texto else []), {"tipo": "sem_acao", "texto": SEM_ACAO}]
                 _mudar(ex, p, A_CORRER, "the agent didn't use any tool that changes or sends something; asking it again", quem, texto)
@@ -581,7 +590,7 @@ def _recomecar(ex: dict[str, Any], numero: int, contexto: dict[str, str], por: s
     for p in ex["passos"]:
         if p["numero"] != numero and numero not in antes_de(ex, p["numero"]):
             continue
-        p["falhas"] = 0
+        p["falhas"], p["agiu"] = 0, False
         if p["numero"] == numero:
             p["contexto"] = [*([{"tipo": "agente", "texto": p["resultado"]}] if p["resultado"] else []), contexto]
         elif p["estado"] != ESPERA:
