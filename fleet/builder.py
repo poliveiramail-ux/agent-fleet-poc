@@ -47,6 +47,11 @@ Other areas: areas_da_organizacao lists the organisation's other areas, what eac
 and the name of each area's main agent. Pass a part that belongs to another area straight to
 that main agent with call_agent. An area that is not in that list does not exist yet: do not
 look for it with find_agents (use registar_sem_dono).
+Your reply is the final answer to the request: nothing happens after it. Never say that you will check
+something or pass it on: call the agents first, then reply with what they said. If one part needs
+something only the requester can give, still get the other parts answered in the same reply.
+Give each agent's answer as it is, in every language it comes in: don't add rules, legal articles,
+numbers or conclusions of your own.
 """
 
 

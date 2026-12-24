@@ -350,7 +350,7 @@ async function vistaComponente(tipo, nome) {
           <button class="prim" id="correr-todos" ${testeAtivo ? "" : "disabled"}>Run all</button></div>
           <table><thead><tr><th>Question and expected result</th><th>Answer</th><th></th></tr></thead><tbody>
           ${c.testes.map((t, i) => `<tr>
-            <td><b>${esc(t.pergunta)}</b>${t.entre_areas ? ' <span class="chip">cross-area</span>' : ""}<div class="muted">${esc(t.esperado)}</div></td>
+            <td><b>${esc(t.pergunta)}</b>${t.entre_areas ? ' <span class="chip">cross-area</span>' : ""}${t.email ? `<div class="muted">Asked by ${esc(t.email)}</div>` : ""}<div class="muted">${esc(t.esperado)}</div></td>
             <td><div class="resposta">${t.resposta == null ? '<span class="muted">Not run yet.</span>' : md(t.resposta)}</div>
               <div class="chips">${(t.ferramentas || []).map(f => `<span class="chip ${f.includes("simulado") || f.includes("simulated") ? "sim" : ""}">${esc(f)}</span>`).join("")}</div></td>
             <td style="white-space:nowrap">

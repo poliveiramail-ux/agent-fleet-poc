@@ -184,7 +184,7 @@ def testes_do_principal(especialista: ciclo.Componente) -> list[dict[str, str]]:
             esperado = f"Splits the request, passes this area's part to {especialista.nome} and the other part to the other area's main agent; combines the answers with each one's area ({t['esperado']})"
         else:
             esperado = f"Passes the request to {especialista.nome} and returns its answer ({t['esperado']})"
-        out.append({"pergunta": t["pergunta"], "esperado": esperado, **({"entre_areas": True} if t.get("entre_areas") else {})})
+        out.append({"pergunta": t["pergunta"], "esperado": esperado, **{k: t[k] for k in ("entre_areas", "email") if t.get(k)}})
     return out
 
 
@@ -229,10 +229,11 @@ def testes_da_rececao() -> list[dict[str, Any]]:
     """Uma pergunta de cada área em produção (até 3), uma que mistura áreas, se houver, e uma que ninguém trata.
 
     Vão escritas como a plataforma entrega um email, com o remetente. Só se usa um endereço que já esteja nas
-    perguntas dos especialistas: um inventado não teria dados."""
+    perguntas (quem pergunta, ou no texto) dos especialistas: um inventado não teria dados."""
     simples, mistas = [], []
-    remetente = next((m[0].rstrip(".,;:!?)") for e in ciclo.listar(ciclo.AGENTE) if e.em_producao for t in e.testes
-                      if (m := EMAIL.search(t["pergunta"]))), "")
+    todas = [t for e in ciclo.listar(ciclo.AGENTE) if e.em_producao for t in e.testes]
+    remetente = next((t["email"] for t in todas if t.get("email")), "") or next(
+        (m[0].rstrip(".,;:!?)") for t in todas if (m := EMAIL.search(t["pergunta"]))), "")
 
     def como_email(pergunta: str) -> str:
         return f"Email from {remetente}\nSubject: Request\n\n{pergunta}" if remetente else pergunta

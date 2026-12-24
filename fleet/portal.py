@@ -30,6 +30,7 @@ from .catalogo import STAGE_PRODUCAO, STAGE_TESTE
 from .criador import criar_criador
 from .fontes import carregar_fontes
 from .plataforma import conversar
+from .process import PESSOA_KEY
 from .relacoes_mapa import fluxo, mapa, workflow
 
 if TYPE_CHECKING:
@@ -465,8 +466,9 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
         indices = [pedido.indice] if pedido.indice is not None else range(len(comp.testes))
         detalhes = []
         for i in indices:
-            pergunta = comp.testes[i]["pergunta"]
-            r = await plataforma.perguntar(alvo, STAGE_TESTE, pergunta, None, user_id="testes")
+            t = comp.testes[i]
+            r = await plataforma.perguntar(alvo, STAGE_TESTE, t["pergunta"], None, user_id="testes",
+                                           meta={PESSOA_KEY: t["email"]} if t.get("email") else None)
             comp.guardar_resposta(i, r["resposta"], _ferramentas_resumo(r["ferramentas"]))
             detalhes.append({"indice": i, **r})
         return {"componente": resumo(comp), "execucoes": detalhes}
