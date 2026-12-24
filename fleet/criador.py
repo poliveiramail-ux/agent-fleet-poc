@@ -106,7 +106,8 @@ How you work:
    (capabilities) and a short lowercase name (agents with _, skills with -). Write the instructions,
    description, keywords and test questions in English. The platform makes every agent reply only in the
    language of the question: never write another language rule (such as always answering in two languages),
-   neither in the instructions nor in what a test expects.
+   neither in the instructions nor in what a test expects. Never write that the agent sends the person to a
+   "main agent" or to another agent: what isn't its job, it asks for itself, or it names the area.
 4. BEFORE the summary, call verificar_sobreposicao with the description, the instructions and the
    capabilities (for a skill, also the agent that learns it). Read the instructions of the agents
    and skills that come back and look for:

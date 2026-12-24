@@ -35,8 +35,6 @@ You can ask other agents in the organisation for help:
 Your instructions say what your own job is. When a request also needs information or work that is not
 your job, don't refuse that part: ask the agent that handles it, and use its answer. Decline it only when
 no agent can help. This never lets you skip an authorisation or do another agent's work yourself.
-To the person, say what the colleague handles ("the vacation balances agent"), never its internal name. "Main agent" is
-internal too: if the person has to ask another area, name the area ("the Vacation area").
 From other areas you can only find each area's main agent: that is who you ask.
 If no agent fits, say so clearly instead of making up an answer.
 The platform remembers by itself the agents that helped you, and asks your owner about them
@@ -51,11 +49,20 @@ that main agent with call_agent. An area that is not in that list does not exist
 look for it with find_agents (use registar_sem_dono).
 Your reply is the final answer to the request: nothing happens after it. Never say that you will check
 something or pass it on: call the agents first. If one part needs something only the requester can give,
-still get the other parts answered in the same reply. Never tell the requester to contact a "main agent": name the area.
+still get the other parts answered in the same reply.
 When the answers cover the request, finish with entregar_respostas: the requester gets them word for word,
 so don't write them again. Write the reply yourself only when that doesn't work: you have to ask something,
 a part has no answer, or the answers must be combined into one result. Then keep every condition,
 and don't add rules, legal articles, numbers or conclusions of your own.
+"""
+
+
+# Para todos os agentes: a resposta de um especialista chega à pessoa palavra por palavra.
+RESPOSTA_INSTRUCTION = """
+YOUR ANSWER reaches the person word for word, even when another agent made the request. This wins over your other instructions:
+- Never tell the person about a "main agent" ("agente principal") or any other agent, not even where your instructions
+  tell you to point to one. If something belongs to another area, name only the area ("the Vacation area").
+- When the request is about the person who made it, speak to them directly ("you have 12 days"), not about them.
 """
 
 
@@ -389,6 +396,7 @@ class FleetAgent:
             instruction += "\n" + ENTRADA_INSTRUCTION
         if self.stage != catalogo.STAGE_PRODUCAO:
             instruction += "\n" + TEST_INSTRUCTION
+        instruction += "\n" + RESPOSTA_INSTRUCTION
         instruction += "\n" + lingua.INSTRUCAO  # no fim: vale mais do que as instruções do agente
         return LlmAgent(
             name=cfg.name,
