@@ -128,3 +128,30 @@ def test_a_resposta_vai_a_quem_foi_reconhecido_e_nao_ao_reply_to(monkeypatch):
     monkeypatch.setattr(catalogo, "marcar_lido", lambda email_id: None)
     assert catalogo.responder_no_gmail("1", "Tem 12 dias.")["para"] == "Ana <ana@empresa.pt>"
     assert enviados == ["Ana <ana@empresa.pt>"]
+
+
+async def test_uma_pergunta_de_teste_diz_quem_a_faz(home, tmp_path):  # noqa: F811
+    """O email da pergunta segue como num pedido real, e o principal da área herda-o."""
+    import httpx
+    import yaml
+
+    from fleet import areas, ciclo
+    from fleet.portal import create_app
+
+    comp = ciclo.Componente(ciclo.AGENTE, "saldos")
+    comp.dir.mkdir(parents=True)
+    comp.ficheiro.write_text(yaml.safe_dump({
+        "name": "saldos", "description": "Saldos", "area": "Férias", "testes": [
+            {"pergunta": "Que saldo tenho?", "esperado": "4", "email": "Ana@Empresa.pt"},
+            {"pergunta": "Quem és?", "esperado": "", "email": ""}]}), encoding="utf-8")
+    assert [t.get("email") for t in areas.testes_do_principal(comp)] == ["ana@empresa.pt", None]
+    pedidos = []
+
+    async def perguntar(nome, stage, texto, sessao, user_id="", meta=None):
+        pedidos.append(meta)
+        return {"resposta": "4", "ferramentas": []}
+
+    plataforma = SimpleNamespace(registry_url="", instancias={("saldos", "teste"): SimpleNamespace(url="")}, erros={}, perguntar=perguntar)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(plataforma)), base_url="http://t") as c:
+        r = await c.post("/api/testes/agente/saldos/correr", json={})
+    assert r.status_code == 200 and pedidos == [{PESSOA_KEY: "ana@empresa.pt"}, None]

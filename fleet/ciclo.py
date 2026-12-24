@@ -44,6 +44,7 @@ from typing import Any
 import yaml
 
 from . import cache_ficheiros
+from .identidade import email_de
 from .paths import agents_dir, published_dir, skills_dir
 from .texto import normalize
 
@@ -162,7 +163,8 @@ class Componente:
         raw = m.get("testes" if self.tipo == AGENTE else "fleet_testes") or []
         return [
             {"pergunta": str(t.get("pergunta", "")), "esperado": str(t.get("esperado", "")),
-             **({"entre_areas": True} if t.get("entre_areas") else {})}
+             **({"entre_areas": True} if t.get("entre_areas") else {}),
+             **({"email": email} if (email := email_de(t.get("email"))) else {})}
             for t in raw
         ]
 

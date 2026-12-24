@@ -110,6 +110,9 @@ In the portal's **Test** tab:
 2. click **Run all** to run the test questions;
 3. mark each answer as **Right** or **Wrong** (with a note of what failed).
 
+A question about the data of whoever asks needs their work email in its `email` field. It goes with the question as
+in a real request; without it, the agent can only ask for the email.
+
 If something is wrong, ask the assistant to fix it. Each change creates a new version
 and clears the test results, which have to be run again.
 
