@@ -761,7 +761,7 @@ async function vistaExecucao(id, dados) {
     <p style="margin-top:0"><a href="#processos/${esc(r.processo)}">← ${esc(r.titulo)}</a></p>
     <div style="display:flex;align-items:center;gap:12px"><h2 style="margin:0">${real ? "Real request" : "Test run"}</h2>${badgeExecucao(r.estado)}<span style="flex:1"></span>
       <a href="#processo/${esc(r.id)}">Every call, in Monitoring</a>${r.fim ? "" : `<button class="nok" id="ex-parar">Stop this ${real ? "request" : "run"}</button>`}</div>
-    <p class="muted">Started by ${esc(r.por)}, ${esc(fmtHora(r.em))}. ${real ? `The agents write in the real systems and send real emails. Number: ${esc(r.id)}.` : "Nothing is written and no email is sent."}${r.fim ? ` ${r.fim.parada ? `Stopped by ${esc(r.fim.por)}, ${esc(fmtHora(r.fim.em))}: ${esc(r.fim.nota)}` : `Finished ${esc(fmtHora(r.fim.em))}.`}` : ""}</p>
+    <p class="muted">Started by ${esc(r.por)}${r.email ? ` (${esc(r.email)})` : ""}${r.canal && r.canal !== "portal" ? `, through ${esc(r.canal === "chat" ? "the employee chat" : r.canal === "email inbox" ? "email" : r.canal)}` : ""}, ${esc(fmtHora(r.em))}. ${real ? `The agents write in the real systems and send real emails. Number: ${esc(r.id)}.` : "Nothing is written and no email is sent."}${r.fim ? ` ${r.fim.parada ? `Stopped by ${esc(r.fim.por)}, ${esc(fmtHora(r.fim.em))}: ${esc(r.fim.nota)}` : `Finished ${esc(fmtHora(r.fim.em))}.`}` : ""}</p>
     <div class="card"><b>Request</b>${texto(r.pedido)}${r.caso ? `<div class="muted" style="margin-top:8px">Test case: ${esc(r.caso.situacao)}<br>Expected: ${esc(r.caso.esperado)}</div>
         <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">Did it go as expected? ${r.veredicto ? `${badgeVeredicto(r.veredicto)} <span class="muted">${esc(r.veredicto.por)}, ${esc(fmtHora(r.veredicto.em))}${r.veredicto.nota ? ": " + esc(r.veredicto.nota) : ""}</span>` : ""}
           <button class="ok" id="ex-certo">As expected</button><button class="nok" id="ex-errado">Not as expected</button></div>` : ""}
@@ -769,6 +769,8 @@ async function vistaExecucao(id, dados) {
       ${r.fim && r.fim.parada && r.passos.some(x => x.desfazer) ? `<p style="margin-bottom:0">Say in each step done or started if it was undone or stays as it is.${real ? " The platform doesn't undo anything by itself." : " In testing nothing was really written."}</p>` : ""}
       <div style="margin-top:10px"><label>Your name <input id="ex-nome" value="${esc(st.nome)}" style="width:200px"></label></div><div id="ex-res" role="status"></div></div>
     <div class="card"><div class="rolar" id="diagrama"></div></div>
+    ${(r.recebidos || []).length ? `<div class="card"><h3 style="margin-top:0">Emails received</h3>${r.recebidos.map((e, i) => `<div style="margin-top:10px"><b>${esc(e.de)}</b> <span class="muted">${esc(fmtHora(e.em))}${e.automatico ? ", automatic reply" : ""}.
+        ${e.passo ? `Used as the answer in step ${e.passo}.` : e.visto ? `No step was waiting for it. Seen by ${esc(e.visto)}.` : "No step was waiting for it."}</span>${e.passo || e.visto ? "" : ` <button data-visto="${i}">Mark as seen</button>`}${texto(e.texto)}</div>`).join("")}</div>` : ""}
     ${r.passos.map(passo).join("")}`;
   desenharProcesso(document.getElementById("diagrama"), r);
   const enviar = async (caminho, corpo) => {
@@ -799,6 +801,7 @@ async function vistaExecucao(id, dados) {
     });
   });
   p.querySelectorAll("[data-desfazer]").forEach(b => b.onclick = () => enviar("/desfazer/" + b.closest("[data-passo]").dataset.passo, { estado: b.dataset.desfazer }));
+  p.querySelectorAll("[data-visto]").forEach(b => b.onclick = () => enviar(`/emails/${b.dataset.visto}/visto`, {}));
   const certo = document.getElementById("ex-certo");
   if (certo) {
     certo.onclick = () => enviar("/veredicto", { certo: true });

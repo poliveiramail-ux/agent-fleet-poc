@@ -44,14 +44,17 @@ ModelFactory = Callable[[str, str], "BaseLlm | str | None"]
 
 def _juntar_especialistas(copias: dict[tuple[str, str], dict[str, Any]]) -> None:
     """O cartão de um principal leva as capacidades e as skills dos especialistas da área: a
-    assinatura dele muda quando um entra, sai ou muda, e quando se lhe junta ou altera uma skill."""
-    from . import areas
+    assinatura dele muda quando um entra, sai ou muda, e quando se lhe junta ou altera uma skill. O de produção
+    leva também os processos da área."""
+    from . import areas, processos
 
+    publicados = processos.publicados()
     for (nome, stage), copia in copias.items():
         comp = ciclo.Componente(ciclo.AGENTE, nome)
         if areas.e_principal(comp):
             deles = [f"{e}={c['assinatura']}" for e, c in copias_da_area(comp.area, stage, copias).items()]
-            copia["assinatura"] = "|".join([copia["assinatura"], *deles])
+            seus = [str(p) for p in publicados if stage == STAGE_PRODUCAO and areas.mesma_area(p["area"], comp.area)]
+            copia["assinatura"] = "|".join([copia["assinatura"], *deles, *seus])
 
 
 def copias_da_area(area: str, stage: str, copias: dict[tuple[str, str], dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -190,6 +193,7 @@ class Plataforma:
         self._registo_limpo = False
         self._servers: list[tuple[_Server, asyncio.Task]] = []
         self._gatilhos: asyncio.Task | None = None
+        self._entradas: asyncio.Task | None = None
 
     # --- arranque ----------------------------------------------------------
     @property
@@ -229,17 +233,19 @@ class Plataforma:
             self._servers.append(await self._serve(create_app(self), self.portal_port))
         await self.sincronizar()
         if STAGE_TESTE in self.fases:
-            from . import execucao
+            from . import entradas, execucao
 
             execucao.retomar()
+            self._entradas = asyncio.create_task(entradas.ciclo_entradas())
         if gatilhos and STAGE_PRODUCAO in self.fases:
             from .gatilhos import ciclo_gatilhos
 
             self._gatilhos = asyncio.create_task(ciclo_gatilhos(self))
 
     async def parar(self) -> None:
-        if self._gatilhos:
-            self._gatilhos.cancel()
+        for tarefa in (self._gatilhos, self._entradas):
+            if tarefa:
+                tarefa.cancel()
         for key in list(self.instancias):
             await self._parar_instancia(key)
         for server, task in reversed(self._servers):

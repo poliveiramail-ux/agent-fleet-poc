@@ -17,6 +17,8 @@ EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
 # especialistas, que só se encontram dentro da sua área (fleet/areas.py).
 TAG_PRINCIPAL = "fleet-principal"
 TAG_INTERNO = "fleet-interno"
+# Numa skill do cartão de um principal: é um processo em produção da área.
+TAG_PROCESSO = "fleet-processo"
 
 
 def area_do_cartao(card: dict[str, Any]) -> str:
@@ -49,7 +51,7 @@ def apresentacao(card: dict[str, Any]) -> list[str]:
         if s.get("name") != card.get("name"):
             partes.append(str(s.get("name", "")))
         partes += [str(s.get("description", "")), *map(str, s.get("examples") or [])]
-        partes += [str(t) for t in s.get("tags") or [] if t not in (TAG_PRINCIPAL, TAG_INTERNO)]
+        partes += [str(t) for t in s.get("tags") or [] if t not in (TAG_PRINCIPAL, TAG_INTERNO, TAG_PROCESSO)]
     return partes
 
 
@@ -80,6 +82,9 @@ def build_card_dict(cfg: AgentConfig, skills: list[LoadedSkill]) -> dict[str, An
                 "examples": list(s.examples),
             }
         )
+    for p in cfg.processos:
+        card_skills.append({"id": f"{cfg.name}.{p['nome']}", "name": p["titulo"], "tags": [TAG_PROCESSO],
+                            "description": f"Process that can be started here: {p['descricao'] or p['titulo']}"})
 
     card: dict[str, Any] = {
         "name": cfg.name,

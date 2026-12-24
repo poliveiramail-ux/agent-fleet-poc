@@ -15,12 +15,12 @@ from google.adk.models import BaseLlm
 from google.adk.tools import ToolContext
 from google.adk.tools.skill_toolset import SkillToolset
 
-from . import caminhos, cartoes, catalogo, registry_client
+from . import caminhos, cartoes, catalogo, entradas, registry_client
 from .a2a_tools import anotar_listados, make_a2a_tools
 from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
 from .events import get_event_logger
-from .process import CONSULTA_KEY, SIMULAR_KEY, caller_from_a2a_metadata, ensure_process_id, metadado
+from .process import CONSULTA_KEY, PASSO_KEY, SIMULAR_KEY, caller_from_a2a_metadata, ensure_process_id, metadado
 from .skills import LoadedSkill, load_local_tools, load_skill
 from .telemetry import instrument_app, setup_tracing
 
@@ -169,6 +169,7 @@ class FleetAgent:
         self.skills_da_area: list[LoadedSkill] = []  # num principal, as dos especialistas (só para o cartão)
         if self.config.papel == "principal":
             self._juntar_especialistas_ao_cartao()
+            self._juntar_processos()
         setup_tracing(self.config.name)
         self.ctx = catalogo.Contexto(agent_name=self.config.name, stage=stage)
         self.skills: list[LoadedSkill] = [
@@ -214,7 +215,8 @@ class FleetAgent:
         return [McpToolset(
             connection_params=StreamableHTTPConnectionParams(url=url, headers=cabecalhos, timeout=30),
             tool_filter=mw.nomes_para(uteis),
-            header_provider=lambda ctx: {"X-Fleet-Processo": str(ctx.state.get(PROCESS_ID_KEY) or "")},
+            header_provider=lambda ctx: {"X-Fleet-Processo": str(ctx.state.get(PROCESS_ID_KEY) or ""),
+                                         "X-Fleet-Passo": str(ctx.state.get(PASSO_KEY) or "")},
         )]
 
     # --- agente principal da área ---------------------------------------------
@@ -234,6 +236,12 @@ class FleetAgent:
             conhecidas = {s.name for s in self.skills_da_area}
             self.skills_da_area += [s for s in skills if s.name not in conhecidas]
         self.config.capabilities = list(dict.fromkeys(c for c in caps if c))
+
+    def _juntar_processos(self) -> None:
+        """Em produção, o principal começa os processos da sua área, e o cartão dele apresenta-os."""
+        from . import processos
+
+        self.config.processos = processos.publicados(self.config.area) if self.stage == catalogo.STAGE_PRODUCAO else []
 
     def _ferramenta_especialistas(self):
         stages = _fases_visiveis(self.stage)
@@ -331,6 +339,8 @@ class FleetAgent:
             tools.append(self._ferramenta_especialistas())
             tools.append(self._ferramenta_areas())
             tools += self._ferramentas_pendentes()
+            if cfg.processos:
+                tools += entradas.ferramentas(cfg.name, cfg.area, cfg.processos, self.events)
         if self.skills:
             tools.append(
                 SkillToolset(
@@ -343,6 +353,8 @@ class FleetAgent:
             instruction += "\n" + A2A_INSTRUCTION
         if cfg.papel == "principal":
             instruction += "\n" + PRINCIPAL_INSTRUCTION
+            if cfg.processos:
+                instruction += "\n" + entradas.instrucao(cfg.processos)
         if any(c.get("tipo") == "email_ler" for c in cfg.ferramentas):
             instruction += "\n" + EMAIL_INSTRUCTION
         if cfg.gatilhos:
@@ -367,6 +379,8 @@ class FleetAgent:
     def _before_agent(self, callback_context):
         ensure_process_id(callback_context)
         callback_context.state[LAST_ANSWER_KEY] = ""
+        # Em cada pedido: a mesma conversa pode ter servido para outra coisa.
+        callback_context.state[PASSO_KEY] = metadado(callback_context.run_config, PASSO_KEY)
         text = ""
         content = callback_context.user_content
         if content and content.parts:

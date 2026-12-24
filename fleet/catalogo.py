@@ -31,6 +31,7 @@ from typing import Any, Callable
 
 from google.adk.tools import ToolContext
 
+from . import entradas
 from .events import get_event_logger
 from .fontes import Fonte, obter_fonte
 from .texto import normalize, tokens
@@ -379,6 +380,10 @@ def _body_text(payload: dict[str, Any]) -> str:
     return ""
 
 
+def _anexos(payload: dict[str, Any]) -> list[str]:
+    return [n for p in payload.get("parts") or [] for n in ([p["filename"]] if p.get("filename") else _anexos(p))]
+
+
 def resumo_email(msg: dict[str, Any]) -> dict[str, Any]:
     return {
         "email_id": msg["id"],
@@ -386,6 +391,8 @@ def resumo_email(msg: dict[str, Any]) -> dict[str, Any]:
         "assunto": _header(msg, "Subject"),
         "data": _header(msg, "Date"),
         "texto": _body_text(msg.get("payload", {}))[:5000] or msg.get("snippet", ""),
+        "anexos": _anexos(msg.get("payload", {})),
+        "automatico": _header(msg, "Auto-Submitted").lower() not in ("", "no"),  # ex.: "estou de férias"
     }
 
 
@@ -476,10 +483,13 @@ def _build_email_responder(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[
         Returns:
             status ok, or status simulado in the test phase.
         """
+        if numero := entradas.numero_do_passo(tool_context):
+            texto = f"{texto}\n\n[{numero}]"  # uma resposta a este email volta ao pedido
         r = responder_no_gmail(email_id, texto, simular=ctx.simular)
         if r["status"] == "simulado":
             return ctx.simulado(tool_context, "responder_email", {k: r[k] for k in ("para", "assunto", "texto")})
         if r["status"] == "ok":
+            entradas.anotar_enviado(tool_context, r["para"])
             ctx.log(tool_context, "email_respondido", f"{parseaddr(r['para'])[1]}: {r['assunto']}")
         return r
 
@@ -498,6 +508,8 @@ def _build_email_enviar(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[...
         Returns:
             status ok, or status simulado in the test phase.
         """
+        if numero := entradas.numero_do_passo(tool_context):
+            assunto = f"{assunto} [{numero}]"  # uma resposta a este email volta ao pedido
         dados = {"para": para, "assunto": assunto, "texto": texto}
         if ctx.simular:
             return ctx.simulado(tool_context, "enviar_email", dados)
@@ -509,6 +521,7 @@ def _build_email_enviar(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[...
             _send(msg)
         except Exception as e:  # noqa: BLE001
             return {"status": "erro", "erro": str(e)}
+        entradas.anotar_enviado(tool_context, para)
         ctx.log(tool_context, "email_enviado", f"{parseaddr(para)[1]}: {assunto}")
         return {"status": "ok", **dados}
 
