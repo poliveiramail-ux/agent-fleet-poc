@@ -141,7 +141,7 @@ async def test_a_resposta_pode_chegar_antes_de_o_passo_dizer_que_espera(a_serio,
 
     a_serio.porta = asyncio.Event()
     a_serio.respostas[1] = ["Pedi.\nRESULT: WAITING FOR the candidate"]
-    id_ = execucao.comecar_a_serio(NOME, "Admitir a Maria", "Ana")
+    id_ = execucao.comecar_a_serio(NOME, "Admitir a Maria", "Ana", email="Ana@empresa.pt")
     await asyncio.sleep(0)
     enviar_num_passo(id_, 1)
     assert entradas.e_resposta_de_um_processo(email(assunto=f"Re: [{id_}]"))
@@ -191,8 +191,19 @@ def test_o_que_se_le_de_um_email():
 
 async def test_um_ficheiro_estragado_nao_trava_os_outros(a_serio):  # noqa: F811
     entradas._deixar("pedido", id="proc-000000000001")  # sem o resto
-    entradas._deixar("pedido", id="proc-000000000002", processo=NOME, pedido="x", por="Ana", email="", canal="chat", area="", agente="")
+    entradas._deixar("pedido", id="proc-000000000002", processo=NOME, pedido="x", por="Ana", email="ana@empresa.pt", canal="chat", area="", agente="")
     await entradas.tratar()
     assert [e["id"] for e in execucao.todas()] == ["proc-000000000002"]
     assert [f.suffix for f in entradas.pasta().iterdir()] == [".erro"]
     await assentar("proc-000000000002")
+
+
+async def test_quem_pede_e_reconhecido_pelo_email(principal, a_serio):  # noqa: F811
+    r = ferramentas(agente(principal))["comecar_processo"](NOME, "Admitir a Maria", contexto(pessoa="Ana Silva"))
+    assert r["status"] == "error" and "recognised by their email" in r["error"] and not entradas.pasta().is_dir()
+    with pytest.raises(execucao.NaoPode, match="Enter your email"):
+        execucao.comecar_a_serio(NOME, "Admitir a Maria", "Ana Silva")
+    ex = await assentar(id_ := execucao.comecar_a_serio(NOME, "Admitir a Maria", "Ana Silva", email=ANA))
+    assert ex["email"] == "ana@empresa.pt" and a_serio.pedidos[-1].meta["pessoa"] == "Ana Silva <ana@empresa.pt>"
+    texto = execucao.mensagem(e := execucao.ler(id_), e["passos"][0])
+    assert "Asked by Ana Silva, email ana@empresa.pt" in texto and "never pick someone by the name" in texto
