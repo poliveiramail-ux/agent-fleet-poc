@@ -1,0 +1,79 @@
+"""O principal entrega as respostas dos outros agentes tal como vieram, sem as reescrever."""
+
+from __future__ import annotations
+
+import yaml
+from google.adk.models import BaseLlm
+from google.adk.runners import Runner
+from google.adk.sessions import InMemorySessionService
+
+from fleet import a2a_tools
+from fleet.builder import FleetAgent
+from fleet.plataforma import conversar
+
+from test_caminhos import card, rede  # noqa: F401
+from test_criador_ciclo import _call, _text
+
+RESPOSTAS = {"saldos_ferias": "Tem 4 dias.", "principal_juridico": "Até 30 de abril, por acordo.\n\n**English**\nUntil 30 April, by agreement."}
+
+
+class Passa(BaseLlm):
+    """Procura, chama os agentes de `chamar` (em paralelo), entrega os de `entregar` e, se ainda for chamado, resume mal."""
+
+    model: str = "passa"
+    chamar: list[str] = []
+    entregar: list[str] = []
+    pedidos: list = []
+
+    async def generate_content_async(self, llm_request, stream=False):
+        self.pedidos.append(llm_request)
+        feitas = [p.function_response for p in llm_request.contents[-1].parts if p.function_response]
+        if not feitas:
+            yield _call("find_agents", {"capability": "férias"})
+        elif feitas[0].name == "find_agents":
+            r = _call("call_agent", {"agent_name": self.chamar[0], "message": "?"})
+            for n in self.chamar[1:]:
+                r.content.parts += _call("call_agent", {"agent_name": n, "message": "?"}).content.parts
+            yield r
+        elif feitas[0].name == "call_agent":
+            yield _call("entregar_respostas", {"agentes": self.entregar})
+        else:
+            yield _text(f"Resumo. {feitas[0].response.get('error', '')}")
+
+
+async def pedir(rede, monkeypatch, tmp_path, chamar, entregar):  # noqa: F811
+    async def enviar(card_json, request):
+        return RESPOSTAS[card_json["name"]], "ctx"
+
+    monkeypatch.setattr(a2a_tools, "enviar", enviar)
+    rede.cards = {n: {**card(), "name": n, "provider": {"organization": a}}
+                  for n, a in (("saldos_ferias", "Férias"), ("principal_juridico", "Jurídico"))}
+    d = tmp_path / "agents" / "principal_ferias"
+    d.mkdir(parents=True)
+    (d / "agent.yaml").write_text(yaml.safe_dump({
+        "name": "principal_ferias", "description": "Férias", "area": "Férias", "papel": "principal", "can_call_agents": True}))
+    modelo = Passa(chamar=chamar, entregar=entregar, pedidos=[])
+    agente = FleetAgent(d, model=modelo)
+    runner = Runner(app_name="t", agent=agente.agent, session_service=InMemorySessionService())
+    r = await conversar(runner, "pergunta", "s", "a2a")
+    return r, modelo, runner
+
+
+async def test_a_resposta_de_um_agente_vai_palavra_por_palavra(rede, monkeypatch, tmp_path):  # noqa: F811
+    r, modelo, runner = await pedir(rede, monkeypatch, tmp_path, ["principal_juridico"], ["principal_juridico"])
+    assert r["resposta"] == RESPOSTAS["principal_juridico"]
+    assert len(modelo.pedidos) == 3  # procurar, chamar, entregar: o modelo não volta a escrever
+    # O pedido seguinte da mesma conversa começa de novo.
+    r = await conversar(runner, "outra", "s", "a2a")
+    assert len(modelo.pedidos) == 6 and r["resposta"] == RESPOSTAS["principal_juridico"]
+
+
+async def test_varias_respostas_vao_cada_uma_com_a_sua_area(rede, monkeypatch, tmp_path):  # noqa: F811
+    os_dois = ["saldos_ferias", "principal_juridico"]
+    r, *_ = await pedir(rede, monkeypatch, tmp_path, os_dois, os_dois)
+    assert r["resposta"] == f"**Férias**\n\n{RESPOSTAS['saldos_ferias']}\n\n**Jurídico**\n\n{RESPOSTAS['principal_juridico']}"
+
+
+async def test_nao_se_entrega_o_que_ninguem_respondeu(rede, monkeypatch, tmp_path):  # noqa: F811
+    r, *_ = await pedir(rede, monkeypatch, tmp_path, ["saldos_ferias"], ["saldos_ferias", "principal_juridico"])
+    assert r["resposta"] == "Resumo. No answer from principal_juridico in this request: call them first."

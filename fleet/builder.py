@@ -12,12 +12,13 @@ from typing import Any
 
 from google.adk.agents import LlmAgent
 from google.adk.a2a.utils.agent_to_a2a import to_a2a
-from google.adk.models import BaseLlm
+from google.adk.models import BaseLlm, LlmResponse
 from google.adk.tools import ToolContext
 from google.adk.tools.skill_toolset import SkillToolset
+from google.genai import types
 
 from . import caminhos, cartoes, catalogo, entradas, execucao, identidade, registry_client, travao
-from .a2a_tools import anotar_listados, make_a2a_tools
+from .a2a_tools import anotar_listados, entregar_respostas, make_a2a_tools, resposta_a_entregar
 from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
 from .events import get_event_logger
@@ -48,10 +49,12 @@ and the name of each area's main agent. Pass a part that belongs to another area
 that main agent with call_agent. An area that is not in that list does not exist yet: do not
 look for it with find_agents (use registar_sem_dono).
 Your reply is the final answer to the request: nothing happens after it. Never say that you will check
-something or pass it on: call the agents first, then reply with what they said. If one part needs
-something only the requester can give, still get the other parts answered in the same reply.
-Give each agent's answer as it is, in every language it comes in: don't add rules, legal articles,
-numbers or conclusions of your own.
+something or pass it on: call the agents first. If one part needs something only the requester can give,
+still get the other parts answered in the same reply.
+When the answers cover the request, finish with entregar_respostas: the requester gets them word for word,
+so don't write them again. Write the reply yourself only when that doesn't work: you have to ask something,
+a part has no answer, or the answers must be combined into one result. Then keep every condition and
+language they came in, and don't add rules, legal articles, numbers or conclusions of your own.
 """
 
 
@@ -140,8 +143,6 @@ def config_raciocinio(model: str | BaseLlm, encaminha: bool, escolhido: str = ""
         from google.adk.models.anthropic_llm import AnthropicGenerateContentConfig
 
         return AnthropicGenerateContentConfig(effort="low" if nivel == "minimal" else nivel)
-    from google.genai import types
-
     return types.GenerateContentConfig(
         thinking_config=types.ThinkingConfig(thinking_level=nivel.upper())
     )
@@ -361,6 +362,7 @@ class FleetAgent:
         elif self.calls_agents:
             tools += list(make_a2a_tools(self.stage, cfg.area, cfg.papel == "principal"))
         if cfg.papel == "principal":
+            tools.append(entregar_respostas)
             tools.append(self._ferramenta_especialistas())
             tools.append(self._ferramenta_areas())
             tools += self._ferramentas_pendentes()
@@ -417,7 +419,12 @@ class FleetAgent:
         return None
 
     def _before_model(self, callback_context, llm_request):
-        """Junta às instruções o que muda de pedido para pedido: quem pede e os caminhos já descobertos."""
+        """Junta às instruções o que muda de pedido para pedido: quem pede e os caminhos já descobertos.
+
+        Se o principal já entregou as respostas dos outros agentes, são elas a resposta: não se chama o modelo."""
+        if self.config.papel == "principal" and (pronta := resposta_a_entregar(callback_context)):
+            callback_context.state[LAST_ANSWER_KEY] = pronta
+            return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=pronta)]))
         if texto := identidade.de_quem_e(metadado(callback_context.run_config, PESSOA_KEY)):
             llm_request.append_instructions([texto])
         if self.calls_agents and (texto := caminhos.instrucao(self.config.name, self.stage)):
