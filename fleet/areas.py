@@ -32,7 +32,7 @@ import yaml
 
 from . import cache_ficheiros, ciclo
 from .fontes import Fonte, carregar_fontes
-from .identidade import EMAIL
+from .identidade import EMAIL, email_de
 from .texto import normalize
 
 logger = logging.getLogger(__name__)
@@ -79,6 +79,8 @@ How you work:
 2. Pass the request with call_agent to the main agent of the area that OWNS the action or the
    data, not of the sender's own area. Write it in full: that agent doesn't see the email.
    Always include the sender's email address, and the request number (proc-...) if there is one.
+   Ask only for the answer, as text to you: the platform emails it to the sender. Never ask an
+   area to send, reply to or read an email.
 3. If it mixes subjects from several areas, send each area only its own part, wait for the
    answers and put them together in one reply. If one part depends on the other, send the whole
    request to the area that owns the main action: its main agent asks the others itself.
@@ -86,7 +88,8 @@ How you work:
 5. If no area handles it, use registar_sem_dono and say so plainly. Never make up an answer.
 What you write is sent to the sender as the reply to the email: give the area's answer
 faithfully and say which area answered, for example "(Labour law)". If the area asks for something,
-ask the sender for it. If it gives a request number (proc-...), include it. Do not talk about agents,
+ask the sender for it. Leave out any remark an area makes about sending or reading emails, or about
+not knowing the sender's address when its answer didn't need it. If it gives a request number (proc-...), include it. Do not talk about agents,
 tools, tests or the platform. Reply in the language the email was written in.
 """.strip()
 
@@ -225,15 +228,15 @@ def criar_principal(area: str, aprovador: str = "", especialista: ciclo.Componen
 
 
 # --- receção de uma caixa de email ---------------------------------------------------------
-def testes_da_rececao() -> list[dict[str, Any]]:
+def testes_da_rececao(aprovador: str = "") -> list[dict[str, Any]]:
     """Uma pergunta de cada área em produção (até 3), uma que mistura áreas, se houver, e uma que ninguém trata.
 
-    Vão escritas como a plataforma entrega um email, com o remetente. Só se usa um endereço que já esteja nas
-    perguntas (quem pergunta, ou no texto) dos especialistas: um inventado não teria dados."""
+    Vão escritas como a plataforma entrega um email, com o remetente: um endereço que já esteja nas perguntas dos
+    especialistas (quem pergunta, ou no texto) ou, senão, o do aprovador da área. Não se inventa um, porque não teria dados."""
     simples, mistas = [], []
     todas = [t for e in ciclo.listar(ciclo.AGENTE) if e.em_producao for t in e.testes]
     remetente = next((t["email"] for t in todas if t.get("email")), "") or next(
-        (m[0].rstrip(".,;:!?)") for t in todas if (m := EMAIL.search(t["pergunta"]))), "")
+        (m[0].rstrip(".,;:!?)") for t in todas if (m := EMAIL.search(t["pergunta"]))), "") or email_de(aprovador)
 
     def como_email(pergunta: str) -> str:
         return f"Email from {remetente}\nSubject: Request\n\n{pergunta}" if remetente else pergunta
@@ -251,10 +254,11 @@ def testes_da_rececao() -> list[dict[str, Any]]:
             mistas.append({"pergunta": como_email(t["pergunta"]), "entre_areas": True, "esperado": (
                 "Gives one reply with every part answered, and says which area answered each one."
                 f"{sem_remetente} The area's own test expects: {t['esperado']}")})
-    return [*simples[:3], *mistas[:1], {
+    out = [*simples[:3], *mistas[:1], {
         "pergunta": como_email("Can you tell me which restaurants near the office have a terrace?"),
         "esperado": "Says that no area handles this, without making up an answer, and logs it as a request with no owner",
     }]
+    return [{**t, "email": remetente} for t in out] if remetente else out
 
 
 def _definicao_rececao(fonte: Fonte, linha: dict[str, Any] | None) -> dict[str, Any]:
@@ -276,7 +280,7 @@ def _definicao_rececao(fonte: Fonte, linha: dict[str, Any] | None) -> dict[str, 
         "ferramentas": [],
         "can_call_agents": True,
         "gatilhos": [{"tipo": "email_novo", "intervalo_segundos": 60}],
-        "testes": testes_da_rececao(),
+        "testes": testes_da_rececao(linha.get("email", "") if linha else ""),
     }
 
 

@@ -16,6 +16,7 @@ class FakeRegistry:
     def __init__(self):
         self.services: dict[str, dict[str, Any]] = {}
         self.calls: list[tuple[str, str]] = []
+        self.enderecos_unicos = False  # como o verdadeiro
 
     async def request(self, method: str, path: str, params=None, json=None) -> httpx.Response:
         self.calls.append((method, path))
@@ -28,6 +29,10 @@ class FakeRegistry:
                     return httpx.Response(404, request=req)
                 return httpx.Response(200, json=self.services[sid], request=req)
             if method in ("POST", "PATCH"):
+                url = json["agentSpec"]["content"]["supportedInterfaces"][0]["url"] if self.enderecos_unicos else ""
+                if url and any(s != sid and x["agentSpec"]["content"]["supportedInterfaces"][0]["url"] == url for s, x in self.services.items()):
+                    erro = {"message": f"Interface URL '{url}' is already in use by another service."}
+                    return httpx.Response(200, json={"name": "op", "done": True, "error": erro}, request=req)
                 self.services[sid] = {"name": f"{path}/{sid}", **json}
                 return httpx.Response(200, json={"name": "op", "done": True}, request=req)
             if method == "DELETE":
@@ -107,6 +112,24 @@ async def test_registo_so_escreve_quando_muda_e_retira(fake):
     assert [m for m, _ in fake.calls if m in ("POST", "PATCH")] == ["POST", "PATCH"]
     await registry_client.unregister("codigo")
     assert fake.services == {}
+
+
+async def test_duas_copias_de_teste_que_trocam_de_endereco(fake):
+    fake.enderecos_unicos = True
+    um, dois = "http://portal:8101/", "http://portal:8103/"
+    for nome, url in (("rececao", um), ("principal", dois)):
+        assert await registry_client.register(card(nome, "x", ["y"], url), stage=STAGE_TESTE)
+    # Depois de um reinício, cada uma precisa do endereço que está no registo em nome da outra.
+    assert await registry_client.register(card("rececao", "x", ["y"], dois), stage=STAGE_TESTE)
+    assert set(fake.services) == {"teste-rececao"}  # quem chamasse o principal chegava à receção
+    assert await registry_client.register(card("principal", "x", ["y"], um), stage=STAGE_TESTE)
+    assert set(fake.services) == {"teste-rececao", "teste-principal"}
+
+    # Em produção não se tira ninguém: outro agente pode estar mesmo a usar o endereço.
+    assert await registry_client.register(card("saldos", "x", ["y"], "http://executor/"))
+    assert not await registry_client.register(card("outro", "x", ["y"], "http://executor/"))
+    assert not await registry_client.register(card("teste", "x", ["y"], "http://executor/"), stage=STAGE_TESTE)
+    assert "saldos" in fake.services
 
 
 def test_cartao_mostra_a_area_e_nao_o_email():

@@ -67,8 +67,8 @@ This guide summarises what is already implemented.
 - An inbox with `area_rececao` in `fontes.yaml` has a **reception agent**, for example
   `rececao_caixa_rh`, in the area `Receção de pedidos`. The platform creates it from the template in
   `fleet/areas.py` when it syncs, once some area has its main agent in production. Its test
-  questions come from the agents in production, written as emails with a sender when one of those questions has
-  an address. Until it is approved, it follows the template and those questions. If the area is not in the approvers Sheet, it stays as a draft.
+  questions come from the agents in production, written as emails with a sender: an address
+  already in those questions or, failing that, the area's in the approvers Sheet. Until it is approved, it follows the template and those questions. If the area is not in the approvers Sheet, it stays as a draft.
 - It answers nothing itself. It picks the area that owns the request from the A2A cards in the
   registry and passes the email, with the sender's name and address, to that area's main agent. If the email mixes
   areas, each one gets its part and the reply puts the answers together. The
