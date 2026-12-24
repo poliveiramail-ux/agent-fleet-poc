@@ -95,7 +95,7 @@ The run pauses when it needs someone. It shows on its page and in **Pending**:
 | Status of the step | What a person does |
 |---|---|
 | Waiting for a person | approves it or confirms it is done, or refuses with a reason |
-| Waiting for an answer | writes the answer the agent is waiting for, for example the candidate's reply to an email |
+| Waiting for an answer | writes the answer the agent is waiting for: the candidate's reply to an email, or something missing from the request, such as someone's email |
 | To check | the agent didn't say if it finished: finish it by hand, try again or go back |
 | Failed, after the platform tried again by itself | try again, finish it by hand or go back to an earlier step |
 | Refused | go back to an earlier step, or stop the run |

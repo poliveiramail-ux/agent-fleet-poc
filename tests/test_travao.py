@@ -146,6 +146,18 @@ async def test_dizer_que_enviou_nao_chega(a_serio):  # noqa: F811
     assert ex["passos"][0]["estado"] == "verificar" and "no tool changed or sent" in ex["passos"][0]["espera"]
 
 
+async def test_o_que_falta_no_pedido_pergunta_se_a_quem_o_fez(a_serio):  # noqa: F811
+    com_ferramentas(p1=EMAIL)
+    a_serio.respostas[1] = [SEM + "Qual é o email da Maria?\nRESULT: MISSING Maria's email"]
+    ex = await assentar(id_ := execucao.comecar_a_serio(NOME, "Admitir a Maria", "Ana", email="ana@empresa.pt"))
+    p = ex["passos"][0]
+    assert (p["estado"], p["espera"]) == ("resposta", "missing from the request: Maria's email") and len(a_serio.pedidos) == 1
+    # Ainda não se enviou nada: depois da resposta, dizer que se enviou continua a não chegar.
+    a_serio.respostas[1] = [SEM + "Enviei.\nRESULT: WAITING FOR Maria", SEM + "Enviei.\nRESULT: DONE"]
+    r = await decidir(id_, 1, "responder", "maria@fora.pt")
+    assert r["passos"][0]["estado"] == "verificar" and len(a_serio.pedidos) == 3
+
+
 async def test_quem_marca_a_acao_e_a_plataforma(a_serio, monkeypatch):  # noqa: F811
     monkeypatch.setenv("FLEET_EVENTS_FILE", str(a_serio.casa / "events.csv"))
     fa, id_ = FleetAgent(a_serio.casa / "agents" / "saldos_ferias"), "proc-000000000001"

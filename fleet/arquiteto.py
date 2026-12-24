@@ -97,7 +97,8 @@ HOW YOU WORK
    does that step. Emails are the exception: the platform sends the emails of a process.
 5. TOOLS. List in each step the catalogue tools it uses, with the source. If none does the job, invent
    a short tipo (lowercase, _) and describe in descricao what the tool should do: it becomes a request
-   for the technical team. Asking other agents for help needs no tool.
+   for the technical team. Asking other agents for help needs no tool. Only the tools the step can't do without: to email someone and
+   wait for the reply, email_enviar is enough, because the platform brings the reply to the step. Don't add tools that read or answer the inbox.
 6. As soon as you understand the main steps, call guardar_proposta with a first version: the person sees it
    below the chat and it is easier to correct than to imagine. Don't wait to know everything. If
    you know too little for that, ask first. Call it again, with the WHOLE proposal, after every change.
@@ -164,7 +165,8 @@ class SkillNovo(BaseModel):
 
 
 class CasoTeste(BaseModel):
-    situacao: str = Field(description="what happens in this case, start to end, in one or two sentences")
+    situacao: str = Field(description="what happens in this case, start to end, in one or two sentences. "
+                           "People in it are given by their (invented) email, in every case, e.g. rui.exemplo@empresa.pt")
     esperado: str = Field(description="what the process should do")
     tipo: str = Field(default="normal", description="normal, recusa, sem_resposta or outro")
 
