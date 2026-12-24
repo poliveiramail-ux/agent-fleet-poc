@@ -77,3 +77,38 @@ async def test_varias_respostas_vao_cada_uma_com_a_sua_area(rede, monkeypatch, t
 async def test_nao_se_entrega_o_que_ninguem_respondeu(rede, monkeypatch, tmp_path):  # noqa: F811
     r, *_ = await pedir(rede, monkeypatch, tmp_path, ["saldos_ferias"], ["saldos_ferias", "principal_juridico"])
     assert r["resposta"] == "Resumo. No answer from principal_juridico in this request: call them first."
+
+
+class RececaoQueResume(BaseLlm):
+    """A receção pergunta à área e entrega; se ainda for chamada depois disso, resume mal."""
+
+    model: str = "rececao"
+
+    async def generate_content_async(self, llm_request, stream=False):
+        feitas = [p.function_response for p in llm_request.contents[-1].parts if p.function_response]
+        if not feitas:
+            yield _call("perguntar_area", {"area": "Jurídico", "pedido": "?"})
+        elif feitas[0].name == "perguntar_area":
+            yield _call("entregar_resposta", {"areas": ["Jurídico"]})
+        else:
+            yield _text("Resumo.")
+
+
+async def test_a_rececao_do_chat_entrega_a_resposta_da_area_palavra_por_palavra(monkeypatch, tmp_path):
+    from fleet import chat
+
+    async def areas_em_producao():
+        return [{"area": "Jurídico", "principal": "principal_juridico", "trata": [], "palavras_chave": []}]
+
+    async def get_card(nome, stage):
+        return {**card(), "name": nome}
+
+    async def enviar(card_json, request):
+        return RESPOSTAS[card_json["name"]], "ctx"
+
+    monkeypatch.setenv("FLEET_HOME", str(tmp_path))
+    monkeypatch.setattr(chat, "areas_em_producao", areas_em_producao)
+    monkeypatch.setattr(chat.registry_client, "get_card", get_card)
+    monkeypatch.setattr(chat, "enviar", enviar)
+    r = await chat.Chat(model=RececaoQueResume()).pedido("ana@empresa.pt", "Ana", "pergunta", "c1")
+    assert r["resposta"] == RESPOSTAS["principal_juridico"] and r["areas"] == ["Jurídico"]

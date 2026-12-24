@@ -116,6 +116,12 @@ def _chave_entrega(contexto: Any) -> str:
     return f"temp:fleet_entrega:{contexto.invocation_id}"
 
 
+def guardar_resposta(tool_context: ToolContext, de: str, area: str, texto: str) -> None:
+    """Guarda a resposta de um agente (ou de uma área) a este pedido, para entregar_respostas a poder dar."""
+    if texto.strip():
+        tool_context.state[_chave_resposta(tool_context, de)] = {"area": area, "texto": texto.strip()}
+
+
 def entregar_respostas(agentes: list[str], tool_context: ToolContext) -> dict[str, Any]:
     """Ends the request: the platform gives the requester the answers of these agents, word for word.
 
@@ -283,8 +289,8 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
             # Próximas chamadas ao mesmo agente continuam a mesma conversa.
             tool_context.state[context_key] = context_id
         events.log("resposta_agente", f"{agent_name}: {answer}", process_id=process_id)
-        if encaminha and answer.strip():
-            tool_context.state[_chave_resposta(tool_context, agent_name)] = {"area": area_do_cartao(card_json), "texto": answer.strip()}
+        if encaminha:
+            guardar_resposta(tool_context, agent_name, area_do_cartao(card_json), answer)
         if ref and ref.get("nasceu_com") and answer.strip():
             caminhos.confirmar(me, stage, agent_name, card_json)
         # Só se guarda um caminho que este pedido descobriu por pesquisa e que respondeu.
