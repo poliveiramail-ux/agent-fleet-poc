@@ -111,3 +111,16 @@ def test_cada_agente_recebe_da_plataforma_o_email_de_quem_pede(home, tmp_path): 
 
     assert "ana.silva@empresa.pt" in instrucoes("Ana Silva <ana.silva@empresa.pt>")
     assert "Ana Silva" not in instrucoes("Ana Silva <ana.silva@empresa.pt>") and instrucoes("Ana Silva") == ""
+
+
+def test_a_resposta_vai_a_quem_foi_reconhecido_e_nao_ao_reply_to(monkeypatch):
+    cabecalhos = [{"name": "From", "value": "Ana <ana@empresa.pt>"}, {"name": "Reply-To", "value": "outra@fora.pt"},
+                  {"name": "Subject", "value": "Saldo"}]
+    enviados = []
+    feito = lambda r: SimpleNamespace(execute=lambda: r)  # noqa: E731
+    api = SimpleNamespace(get=lambda **k: feito({"id": "1", "threadId": "t", "payload": {"headers": cabecalhos}}))
+    monkeypatch.setattr(catalogo, "_gmail", lambda: SimpleNamespace(users=lambda: SimpleNamespace(messages=lambda: api)))
+    monkeypatch.setattr(catalogo, "_send", lambda msg, thread_id=None: enviados.append(msg["To"]))
+    monkeypatch.setattr(catalogo, "marcar_lido", lambda email_id: None)
+    assert catalogo.responder_no_gmail("1", "Tem 12 dias.")["para"] == "Ana <ana@empresa.pt>"
+    assert enviados == ["Ana <ana@empresa.pt>"]
