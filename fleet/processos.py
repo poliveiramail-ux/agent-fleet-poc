@@ -10,6 +10,10 @@ Estados (calculados em estado()):
   requisitos  os agentes e skills novos existem em rascunho; o processo inteiro espera
               pelos requisitos.
   teste       tinha tudo; os agentes e skills correm em teste.
+  producao    as áreas aprovaram o que é novo: recebe pedidos a sério.
+
+O que foi aprovado fica copiado em "publicado", e é essa cópia que recebe os pedidos: se a proposta mudar
+depois, a versão aprovada continua a servir até as áreas aprovarem a nova.
 
 Cada processo fica em processos/<nome>.json: o que foi proposto e a conversa. O que
 depende do estado da plataforma (se um agente já existe, se a área tem aprovador, que
@@ -36,9 +40,9 @@ from .texto import normalize
 
 TIPO_AGENTE, TIPO_SISTEMA, TIPO_PESSOA = "agente", "sistema", "pessoa"
 TIPOS = (TIPO_AGENTE, TIPO_SISTEMA, TIPO_PESSOA)
-PROPOSTA, ALTERADA, REQUISITOS, TESTE = "proposta", "alterada", "requisitos", "teste"
+PROPOSTA, ALTERADA, REQUISITOS, TESTE, PRODUCAO = "proposta", "alterada", "requisitos", "teste", "producao"
 # O que fica com o processo quando a proposta muda: quem a aceitou, o que se criou e o que já se respondeu.
-DA_CONSTRUCAO = ("aceite", "criados", "respostas", "verificacoes", "em_teste")
+DA_CONSTRUCAO = ("aceite", "criados", "respostas", "verificacoes", "em_teste", "aprovacoes", "publicado")
 ABERTO, CONFIRMADO, RECUSADO = "aberto", "confirmado", "recusado"
 NOME = re.compile(r"^[a-z0-9][a-z0-9_]{0,60}$")
 MAX_CONVERSA = 200  # mensagens guardadas por processo
@@ -99,7 +103,39 @@ def estado(p: dict[str, Any]) -> str:
         return PROPOSTA
     if p["aceite"]["assinatura"] != assinatura(p):
         return ALTERADA
-    return TESTE if p.get("em_teste") else REQUISITOS
+    if not p.get("em_teste"):
+        return REQUISITOS
+    pub = p.get("publicado") or {}
+    # Cada passagem a teste pede uma aprovação nova; mudar um prazo também, mas sem repetir os testes.
+    return PRODUCAO if pub.get("em_teste") == p["em_teste"] and pub["passos"] == p["passos"] else TESTE
+
+
+def _nomes_usados(passos: list[dict[str, Any]]) -> dict[str, list[str]]:
+    dos_agentes = [x for x in passos if x["tipo"] != TIPO_PESSOA]
+    return {ciclo.AGENTE: list(dict.fromkeys(x["quem"] for x in dos_agentes)),
+            ciclo.SKILL: list(dict.fromkeys(x["skill"] for x in dos_agentes if x["skill"]))}
+
+
+def usados(p: dict[str, Any]) -> list[ciclo.Componente]:
+    """Os agentes e skills que fazem os passos do processo, novos ou não."""
+    return [c for tipo, nomes in _nomes_usados(p["passos"]).items() for n in nomes if (c := ciclo.Componente(tipo, n)).existe]
+
+
+def versoes(p: dict[str, Any]) -> str:
+    """Muda quando muda algum agente que faz os passos, ou uma skill dele. Um teste só vale para estas versões."""
+    from .plataforma import copia_atual
+
+    return resumo_de({c.nome: copia_atual(c)["assinatura"] for c in usados(p) if c.tipo == ciclo.AGENTE})
+
+
+def em_producao_com(comp: ciclo.Componente) -> list[dict[str, Any]]:
+    """Os processos em produção que dependem deste agente ou skill, também através do agente que usa a skill."""
+    alvos = {comp.nome} if comp.tipo == ciclo.AGENTE else set(ciclo.agentes_que_usam(comp.nome))
+    out = []
+    for r in listar():
+        if r["em_producao"] and alvos & set(_nomes_usados((p := ler(r["nome"]))["publicado"]["passos"])[ciclo.AGENTE]):
+            out.append(p)
+    return out
 
 
 def listar() -> list[dict[str, Any]]:
@@ -110,6 +146,7 @@ def listar() -> list[dict[str, Any]]:
         out.append({
             **{k: p.get(k, "") for k in ("nome", "titulo", "descricao", "area", "alterado")},
             "estado": estado(p),
+            "em_producao": bool(p.get("publicado")),
             "passos": len(p["passos"]),
             "areas": list(dict.fromkeys(x["area"] for x in p["passos"])),
         })
@@ -140,9 +177,11 @@ def que_usam(tipo: str, nome: str) -> list[dict[str, Any]]:
     for r in listar():
         if r["estado"] == PROPOSTA:
             continue
-        passos = [p["numero"] for p in ler(r["nome"])["passos"] if p["tipo"] != TIPO_PESSOA and p[campo] == nome]
-        if passos:
-            out.append({"nome": r["nome"], "titulo": r["titulo"], "passos": passos})
+        p = ler(r["nome"])
+        numeros = {x["numero"] for x in [*p["passos"], *(p.get("publicado") or {}).get("passos", [])]
+                   if x["tipo"] != TIPO_PESSOA and x[campo] == nome}
+        if numeros:
+            out.append({"nome": r["nome"], "titulo": r["titulo"], "passos": sorted(numeros), "em_producao": r["em_producao"]})
     return out
 
 
@@ -527,6 +566,7 @@ def para_portal(nome: str) -> dict[str, Any]:
     return {
         **p,
         "estado": estado(p),
+        "publicado": {k: v for k, v in (p.get("publicado") or {}).items() if k in ("em", "por")} or None,
         "existem": [n for n in [*(a["nome"] for a in p["agentes"]), *skills_novos]
                     if n in proprios(p, ciclo.AGENTE) | proprios(p, ciclo.SKILL)],
         "casos_de_teste": p.get("casos_de_teste") or [],

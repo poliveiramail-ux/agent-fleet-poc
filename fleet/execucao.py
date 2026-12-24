@@ -1,4 +1,4 @@
-"""Executar um processo em teste: a sequência, as pausas e o que as pessoas decidem.
+"""Executar um processo, em teste ou a sério: a sequência, as pausas e o que as pessoas decidem.
 
 A plataforma manda na ordem. Um passo só começa quando os de que depende estão feitos, e só a
 plataforma dá um passo a um agente: um agente que conhece o seguinte pode pedir-lhe ajuda, mas
@@ -11,6 +11,10 @@ anteriores), porque entre dois passos podem passar dias e o portal pode reinicia
 
 Em teste nada se escreve: o pedido diz SIMULAR, e isso acompanha todas as chamadas entre agentes, também
 quando quem responde é a cópia de produção de um agente que já existia.
+
+A sério (stage "producao"), os passos são os da versão aprovada, só respondem agentes em produção e o que
+fazem fica feito. Por isso um passo que altera dados ou envia emails nunca é repetido sozinho depois de o
+pedido ter saído para o agente: pode já estar feito, e é uma pessoa que vê.
 
 Cada execução fica em execucoes/<id>.json. O id é o process id, que junta tudo na monitorização.
 Todas as alterações correm no event loop do portal e sem await entre ler e gravar: uma de cada vez.
@@ -25,7 +29,7 @@ Estados de um passo:
   recusado   alguém recusou e o processo não diz para onde voltar: o dono decide
   feito
 
-Um passo que falha é repetido sozinho algumas vezes (TENTATIVAS) antes de chamar uma pessoa. Quem não responde no
+Um passo que falha é repetido sozinho algumas vezes (TENTATIVAS), com a exceção de cima, antes de chamar uma pessoa. Quem não responde no
 prazo é lembrado, e depois são chamados o suplente da área e o dono do processo (fleet/prazos.py).
 """
 
@@ -40,7 +44,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from . import aprovadores, areas, cartoes, ciclo, prazos, processos, registry_client
+import httpx
+
+from . import aprovadores, areas, cartoes, catalogo, ciclo, prazos, processos, registry_client
 from .a2a_tools import CALLER_KEY, enviar, pedido_a2a
 from .catalogo import STAGE_PRODUCAO, STAGE_TESTE
 from .events import get_event_logger
@@ -57,7 +63,8 @@ EM_CURSO, EM_PAUSA, ACABADA, PARADA = "em_curso", "em_pausa", "acabada", "parada
 
 ID = re.compile(r"^proc-[0-9a-f]{12}$")
 MAX_TEXTO = 8000  # de cada resultado que segue para os passos seguintes
-STAGES = f"{STAGE_TESTE},{STAGE_PRODUCAO}"
+STAGES = {STAGE_TESTE: f"{STAGE_TESTE},{STAGE_PRODUCAO}", STAGE_PRODUCAO: STAGE_PRODUCAO}  # onde se procura quem faz o passo
+PODE_ESTAR_FEITO = "It may already be done: check before you try again."
 RESULTADO = re.compile(r"^[\s*_`>#-]*RESULT:[\s*_`]*(DONE|WAITING FOR|FAILED)\b[\s:*_`]*(.*?)[\s*_`]*$", re.M | re.I)
 
 # O que se pode fazer num passo que espera por alguém: ação -> estados em que serve.
@@ -70,6 +77,7 @@ ACOES = {
     "voltar": (RECUSADO, FALHOU, VERIFICAR),  # recomeçar num passo anterior
     "adiantar": (PESSOA, RESPOSTA),  # só em teste: passa o tempo até ao aviso seguinte
 }
+PODE_TESTAR = (processos.TESTE, processos.PRODUCAO)
 # Depois de parar uma execução, o que fazer ao que já tinha sido feito.
 POR_VER, DESFEITO, MANTIDO = "por_ver", "desfeito", "mantido"
 
@@ -126,8 +134,23 @@ def todas(processo: str = "") -> list[dict[str, Any]]:
 
 
 def apagar_de(processo: str) -> None:
+    """Apaga as execuções de teste. Os pedidos a sério ficam: são o registo do que foi feito."""
     for e in todas(processo):
+        if a_serio(e):
+            continue
         _ficheiro(e["id"]).unlink(missing_ok=True)
+
+
+def a_serio(ex: dict[str, Any]) -> bool:
+    return ex["stage"] == STAGE_PRODUCAO
+
+
+def a_serio_por_acabar(processo: str) -> int:
+    return sum(a_serio(e) and not e.get("fim") for e in todas(processo))
+
+
+def _registo(ex: dict[str, Any]):
+    return get_event_logger(ex["processo"] if a_serio(ex) else f"{ex['processo']}@{STAGE_TESTE}")
 
 
 # --- estado ---------------------------------------------------------------------------
@@ -162,7 +185,7 @@ def _mudar(ex: dict[str, Any], p: dict[str, Any], novo: str, detalhe: str = "", 
     resposta de um agente a quem já se repetiu o pedido, ou o botão de uma página aberta há muito."""
     p.update(estado=novo, desde=ciclo.agora(), versao=uuid.uuid4().hex[:12], adiantado=0)
     ex["historico"].append({"em": p["desde"], "passo": p["numero"], "estado": novo, "por": por, "detalhe": detalhe, "texto": texto})
-    get_event_logger(f"{ex['processo']}@{STAGE_TESTE}").log(
+    _registo(ex).log(
         "passo", f"{p['numero']}. {p['titulo']} [{novo}]" + (f" {por}" if por else "") + (f": {detalhe}" if detalhe else ""),
         process_id=ex["id"])
 
@@ -173,32 +196,55 @@ CAMPOS = ("numero", "titulo", "tipo", "area", "quem", "depois_de", "descricao", 
 
 
 def comecar(nome: str, pedido: str, por: str, caso: int | None = None, falhar: int = 0, vezes: str = "uma") -> str:
-    """Começa uma execução em teste. Leva uma cópia dos passos: mudar o processo não muda o que já corre.
+    """Começa uma execução em teste, também de um processo já em produção, para experimentar um agente que mudou. Leva uma cópia dos passos: mudar o processo não muda o que já corre.
     falhar: o passo em que se simula uma falha do sistema, uma vez ou sempre, para ver o que acontece."""
     p = processos.ler(nome)
-    if processos.estado(p) != processos.TESTE:
+    if processos.estado(p) not in PODE_TESTAR:
         raise NaoPode("The process isn't in testing, so it can't run yet.")
-    if not por.strip():
-        raise NaoPode("Enter your name.")
-    if not pedido.strip():
-        raise NaoPode("Write the request that starts the process.")
     if falhar and (vezes not in FALHA_SIMULADA
                    or not any(x["numero"] == falhar and x["tipo"] != processos.TIPO_PESSOA for x in p["passos"])):
         raise ValueError("Choose a step done by an agent to simulate the failure.")
     casos = p.get("casos_de_teste") or []
-    ex = {
-        "id": new_process_id(), "processo": nome, "titulo": p["titulo"], "area": p["area"], "stage": STAGE_TESTE,
-        "assinatura": processos.assinatura(p), "pedido": pedido.strip(), "por": por.strip(), "em": ciclo.agora(),
+    return _comecar(nome, p, STAGE_TESTE, pedido, por, {
+        "assinatura": processos.assinatura(p), "versoes": processos.versoes(p),
         "caso": casos[caso] if caso is not None and 0 <= caso < len(casos) else None,
         "falhar": {"passo": falhar, "vezes": FALHA_SIMULADA[vezes]} if falhar else None,
-        "passos": [{**{k: x.get(k) for k in CAMPOS}, "estado": ESPERA, "versao": "", "desde": "", "falhas": 0,
+    })
+
+
+def comecar_a_serio(nome: str, pedido: str, por: str) -> str:
+    """Começa um pedido real, com a versão aprovada do processo."""
+    aprovado = processos.ler(nome).get("publicado")
+    if not aprovado:
+        raise NaoPode("The process isn't in production, so it doesn't take real requests.")
+    return _comecar(nome, aprovado, STAGE_PRODUCAO, pedido, por, {"caso": None, "aprovado_em": aprovado["em"]})
+
+
+def _comecar(nome: str, p: dict[str, Any], stage: str, pedido: str, por: str, extra: dict[str, Any]) -> str:
+    if not por.strip():
+        raise NaoPode("Enter your name.")
+    if not pedido.strip():
+        raise NaoPode("Write the request that starts the process.")
+    ex = {
+        "id": new_process_id(), "processo": nome, "titulo": p["titulo"], "area": p["area"], "stage": stage,
+        "pedido": pedido.strip(), "por": por.strip(), "em": ciclo.agora(), **extra,
+        "passos": [{**{k: x.get(k) for k in CAMPOS}, "altera": _altera(x), "estado": ESPERA, "versao": "", "desde": "", "falhas": 0,
                     "resultado": "", "contexto": []} for x in p["passos"]],
         "historico": [],
     }
-    get_event_logger(f"{nome}@{STAGE_TESTE}").log("pedido_recebido", f"via portal: {ex['pedido']}", process_id=ex["id"])
+    _registo(ex).log("pedido_recebido", f"via portal: {ex['pedido']}", process_id=ex["id"])
     gravar(ex)
     avancar(ex["id"])
     return ex["id"]
+
+
+def _altera(passo: dict[str, Any]) -> bool:
+    """O passo mexe em dados ou envia emails? Uma ferramenta que já não se conhece conta como se mexesse."""
+    return any(f["tipo"] not in catalogo.CATALOGO or catalogo.CATALOGO[f["tipo"]].altera for f in passo.get("ferramentas") or [])
+
+
+def _nao_repetir(ex: dict[str, Any], p: dict[str, Any]) -> bool:
+    return a_serio(ex) and p.get("altera", True)
 
 
 _tarefas: set[asyncio.Task] = set()
@@ -221,7 +267,7 @@ def avancar(id_: str) -> None:
             lancar.append((p["numero"], p["versao"]))
     if len(feitos) == len(ex["passos"]):
         ex["fim"] = {"em": ciclo.agora()}
-        get_event_logger(f"{ex['processo']}@{STAGE_TESTE}").log("resposta_enviada", "Process finished", process_id=id_)
+        _registo(ex).log("resposta_enviada", "Process finished", process_id=id_)
     gravar(ex)
     for numero, versao in lancar:
         tarefa = asyncio.get_running_loop().create_task(_fazer(id_, numero, versao))
@@ -234,6 +280,10 @@ def retomar() -> None:
     for ex in todas():
         interrompidos = [p for p in ex["passos"] if p["estado"] == A_CORRER] if not ex.get("fim") else []
         for p in interrompidos:
+            if _nao_repetir(ex, p):
+                p["espera"] = f"The platform restarted before the answer arrived. {PODE_ESTAR_FEITO}"
+                _mudar(ex, p, FALHOU, p["espera"])
+                continue
             p["contexto"].append({"tipo": "falha", "texto": "The platform restarted before the answer arrived."})
             _mudar(ex, p, ESPERA, "the portal restarted")
         if interrompidos:
@@ -288,6 +338,8 @@ def mensagem(ex: dict[str, Any], p: dict[str, Any]) -> str:
         "pedido": "The step is being repeated. What the person asked:",
         "falha": "An earlier attempt was interrupted or failed. Before you change anything, check if it was already done, "
                  "so that it isn't done twice. What happened:",
+        "repetido": "This step was already done once for this request, before an earlier step was repeated. Correct what was done "
+                    "then, if the results above changed; don't do it a second time. Your answer then:",
     }
     contexto = "".join(_bloco(titulos[c["tipo"]], c["texto"]) for c in p["contexto"])
     return PEDIDO.format(numero=p["numero"], titulo=ex["titulo"], passo=p["titulo"], descricao=p["descricao"] or p["titulo"],
@@ -305,16 +357,17 @@ def interpretar(resposta: str) -> tuple[str, str, str]:
     return novo, "" if novo == FEITO else ultima.group(2).strip(), texto
 
 
-async def destino(p: dict[str, Any]) -> dict[str, Any]:
+async def destino(p: dict[str, Any], stage: str = STAGE_TESTE) -> dict[str, Any]:
     """O cartão, no registo, de quem faz o passo: o agente da proposta ou, se já lá não estiver, o principal da área."""
-    if card := await registry_client.get_card(p["quem"], STAGES):
+    stages = STAGES[stage]
+    if card := await registry_client.get_card(p["quem"], stages):
         if p["skill"] and p["skill"] not in {s.get("name") for s in card.get("skills") or []}:
             # Sem a cópia de teste no registo, respondia a de produção, que ainda não tem o skill novo.
             raise NaoVale(f"The card of {p['quem']} in the registry doesn't have the skill {p['skill']} yet. "
-                          "Its test copy may not have reached the registry: see the portal's log, and try again.")
+                          f"Its {'test' if stage == STAGE_TESTE else 'approved'} copy may not have reached the registry: see the portal's log, and try again.")
         return card
-    for a in await cartoes.areas_com_principal(STAGES):
-        if areas.mesma_area(a["area"], p["area"]) and (card := await registry_client.get_card(a["principal"], STAGES)):
+    for a in await cartoes.areas_com_principal(stages):
+        if areas.mesma_area(a["area"], p["area"]) and (card := await registry_client.get_card(a["principal"], stages)):
             return card
     raise NaoVale(f"{p['quem']} is no longer in the registry, and the area {p['area']} has no main agent to find another.")
 
@@ -331,20 +384,22 @@ async def _tentar(id_: str, numero: int, versao: str) -> tuple[float, str] | Non
     try:
         ex = ler(id_)
         p = _passo(ex, numero)
-        eventos = get_event_logger(f"{ex['processo']}@{STAGE_TESTE}")
+        eventos = _registo(ex)
         if ex.get("fim") or p["versao"] != versao:
             return None  # parou, ou alguém decidiu, enquanto se esperava para repetir
-        quem, limite, simulada = p["quem"], 0, False
+        quem, limite, simulada, pedido = p["quem"], 0, False, False
         try:
-            if processos.estado(processos.ler(ex["processo"])) != processos.TESTE:
+            if not a_serio(ex) and processos.estado(processos.ler(ex["processo"])) not in PODE_TESTAR:
                 raise NaoVale("The process changed and is no longer in testing. When it is again, try this step again.")
-            card = await destino(p)
+            card = await destino(p, ex["stage"])
             quem, texto = card["name"], mensagem(ex, p)
             if simulada := (f := ex.get("falhar") or {}).get("passo") == numero and f["vezes"] > 0:
                 raise RuntimeError("Simulated failure, chosen when this run started.")
             eventos.log("chamada_agente", f"{quem}: {texto}", process_id=id_)
+            pedido = True
             resposta, _ = await enviar(card, pedido_a2a(texto, {
-                CALLER_KEY: ex["processo"], PROCESS_ID_KEY: id_, PASSO_KEY: str(numero), SIMULAR_KEY: "1"}))
+                CALLER_KEY: ex["processo"], PROCESS_ID_KEY: id_, PASSO_KEY: str(numero),
+                **({} if a_serio(ex) else {SIMULAR_KEY: "1"})}))
             eventos.log("resposta_agente", f"{quem}: {resposta}", process_id=id_)
             novo, detalhe, texto = interpretar(resposta)
             limite = TENTATIVAS["agente"]
@@ -354,6 +409,9 @@ async def _tentar(id_: str, numero: int, versao: str) -> tuple[float, str] | Non
             registry_client.limpar_cache()
             novo, detalhe, texto = FALHOU, str(e) or type(e).__name__, ""
             limite = 0 if isinstance(e, NaoVale) else TENTATIVAS["chamada"]
+            pedido = pedido and not isinstance(e, httpx.ConnectError)  # sem ligação, não chegou a sair
+        if novo == FALHOU and pedido and _nao_repetir(ex, p):
+            limite, detalhe = 0, f"{detalhe or 'The agent said it failed.'} {PODE_ESTAR_FEITO}"
         ex = ler(id_)
         p = _passo(ex, numero)
         if ex.get("fim") or p["versao"] != versao:
@@ -390,7 +448,8 @@ def _recomecar(ex: dict[str, Any], numero: int, contexto: dict[str, str], por: s
         if p["numero"] == numero:
             p["contexto"] = [*([{"tipo": "agente", "texto": p["resultado"]}] if p["resultado"] else []), contexto]
         elif p["estado"] != ESPERA:
-            p["contexto"] = []
+            feito = p["estado"] == FEITO and p["tipo"] != processos.TIPO_PESSOA and p.get("altera")
+            p["contexto"] = [{"tipo": "repetido", "texto": p["resultado"] or "Done."}] if feito else []
         if p["estado"] != ESPERA or p["numero"] == numero:
             _mudar(ex, p, ESPERA, detalhe if p["numero"] == numero else f"step {numero} is being repeated", por)
         p["resultado"], p["espera"] = "", ""
@@ -400,7 +459,7 @@ def decidir(id_: str, numero: int, acao: str, por: str, nota: str = "", versao: 
     """Alguém autoriza, recusa, responde ou resolve um passo parado. Fica registado quem, quando e sobre que versão."""
     ex, por, nota = ler(id_), por.strip(), nota.strip()
     p = _passo(ex, numero)
-    if acao not in ACOES:
+    if acao not in ACOES or (acao == "adiantar" and a_serio(ex)):
         raise ValueError(f"Unknown action: {acao}")
     if not por:
         raise NaoPode("Enter your name.")
@@ -467,7 +526,7 @@ def parar(id_: str, por: str, nota: str) -> None:
         if p["estado"] in (FEITO, A_CORRER, RESPOSTA, VERIFICAR, FALHOU):
             p["desfazer"] = {"estado": POR_VER}
     gravar(ex)
-    get_event_logger(f"{ex['processo']}@{STAGE_TESTE}").log("resposta_enviada", f"Stopped by {por}: {nota}", process_id=id_)
+    _registo(ex).log("resposta_enviada", f"Stopped by {por}: {nota}", process_id=id_)
 
 
 def desfazer(id_: str, numero: int, estado_: str, por: str, nota: str = "") -> None:
@@ -482,7 +541,7 @@ def desfazer(id_: str, numero: int, estado_: str, por: str, nota: str = "") -> N
         raise NaoPode("There is nothing to undo in this step.")
     p["desfazer"] = {"estado": estado_, "por": por, "em": ciclo.agora(), "nota": nota.strip()}
     gravar(ex)
-    get_event_logger(f"{ex['processo']}@{STAGE_TESTE}").log("passo", f"{numero}. {p['titulo']} [{estado_}] {por}", process_id=id_)
+    _registo(ex).log("passo", f"{numero}. {p['titulo']} [{estado_}] {por}", process_id=id_)
 
 
 def avaliar(id_: str, certo: bool, por: str, nota: str = "") -> None:
@@ -499,14 +558,21 @@ def avaliar(id_: str, certo: bool, por: str, nota: str = "") -> None:
 
 
 def casos(processo: dict[str, Any]) -> list[dict[str, Any]]:
-    """Os casos de teste de um processo, cada um com a última avaliação da proposta como está agora."""
-    atual = processos.assinatura(processo)
-    feitas = [e for e in todas(processo["nome"]) if e.get("veredicto") and e["assinatura"] == atual]
+    """Os casos de teste de um processo, cada um com a última avaliação, se nem os passos nem os agentes mudaram depois."""
+    atual = processos.assinatura(processo), processos.versoes(processo)
+    feitas = [e for e in todas(processo["nome"]) if e.get("veredicto") and (e["assinatura"], e.get("versoes")) == atual]
     out = []
     for c in processo.get("casos_de_teste") or []:
         e = max((e for e in feitas if e["caso"] == c), key=lambda e: e["veredicto"]["em"], default=None)
         out.append({**c, "veredicto": e and e["veredicto"], "execucao": e and e["id"]})
     return out
+
+
+def falta_testar(processo: dict[str, Any]) -> str:
+    """O que falta para os casos de teste estarem todos certos, com os agentes como estão agora ("" se nada)."""
+    lista = casos(processo)
+    certos = sum(bool(c["veredicto"] and c["veredicto"]["certo"]) for c in lista)
+    return "" if lista and certos == len(lista) else f"{certos} of {len(lista)} went as expected with the current versions."
 
 
 # --- prazos e avisos ----------------------------------------------------------------------------
@@ -576,7 +642,7 @@ def pendentes() -> list[dict[str, str]]:
     """Os passos que esperam por uma pessoa, para o menu Pending."""
     out = []
     for ex in todas():
-        comum = {"tipo": "execucao", "de": f"{ex['titulo']} (test run)", "ligacao": f"#execucoes/{ex['id']}"}
+        comum = {"tipo": "execucao", "de": ex["titulo"] + ("" if a_serio(ex) else " (test run)"), "ligacao": f"#execucoes/{ex['id']}"}
         if ex.get("fim"):
             if n := sum((p.get("desfazer") or {}).get("estado") == POR_VER for p in ex["passos"]):
                 out.append({**comum, "detalhe": f"Stopped with {n} step{'s' if n > 1 else ''} done or started", "area": ex["area"],
@@ -596,7 +662,7 @@ def pendentes() -> list[dict[str, str]]:
 
 def resumo(ex: dict[str, Any]) -> dict[str, Any]:
     return {
-        **{k: ex[k] for k in ("id", "processo", "titulo", "pedido", "por", "em", "caso")}, "estado": estado(ex), "fim": ex.get("fim"),
+        **{k: ex[k] for k in ("id", "processo", "titulo", "stage", "pedido", "por", "em", "caso")}, "estado": estado(ex), "fim": ex.get("fim"),
         "veredicto": ex.get("veredicto"),
         "feitos": sum(p["estado"] == FEITO for p in ex["passos"]), "passos": len(ex["passos"]),
         "agora": [f"{p['numero']}. {p['titulo']}" for p in ex["passos"] if p["estado"] not in (ESPERA, FEITO)],
@@ -615,6 +681,6 @@ def para_portal(id_: str) -> dict[str, Any]:
                        if aberta and p["estado"] in DE_PESSOAS else {}),
                     "acoes": [a for a, e in ACOES.items() if aberta and p["estado"] in e
                               and not (a == "voltar" and not p["depois_de"])
-                              and not (a == "adiantar" and not _aviso_seguinte(p))]}
+                              and not (a == "adiantar" and (a_serio(ex) or not _aviso_seguinte(p)))]}
                    for p in ex["passos"]],
     }

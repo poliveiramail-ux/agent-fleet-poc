@@ -378,17 +378,29 @@ class Componente:
         p = areas.principal_da_area(self.area)
         return p if p is not None and not p.em_producao else None
 
-    def motivos_para_nao_aprovar(self, por: str | None = None, junto_com: str = "") -> list[str]:
-        """Porque não pode ser aprovado agora. junto_com: o especialista com que um principal é aprovado."""
+    def _motivos_dos_processos(self) -> list[str]:
+        """Os processos não deixam: o que o criou vai todo junto, e o que o usa em produção tem de voltar a passar nos testes."""
+        from . import execucao, processos
+
+        if self.processo and processos.existe(self.processo):
+            p = processos.ler(self.processo)
+            if processos.estado(p) != processos.PRODUCAO:
+                return [f"It belongs to the process '{p['titulo']}', and a process goes to production as a whole: "
+                        "approve it on the page of the process."]
+        return [f"The process '{p['titulo']}' is in production and uses it. Pass its test cases again with this version: {falta}"
+                for p in processos.em_producao_com(self) if (falta := execucao.falta_testar(p))]
+
+    def motivos_para_nao_aprovar(self, por: str | None = None, junto_com: str = "", com_o_processo: bool = False) -> list[str]:
+        """Porque não pode ser aprovado agora. junto_com: o especialista com que um principal é aprovado.
+        com_o_processo: é o processo inteiro que se está a aprovar (fleet/construcao.py)."""
         from . import areas
 
         motivos = []
         estado = self.estado()
         if estado == PRODUCAO:
             return ["Already in production, with no changes to approve."]
-        if self.processo:
-            motivos.append(f"It was created with the process '{self.processo}': a process goes to production as a whole, "
-                           "and that is not available yet.")
+        if not com_o_processo:
+            motivos += self._motivos_dos_processos()
         motivos += [f"Requirement missing: {p.get('detalhe') or p.get('tipo')}" for p in self.pendencias()]
         if self.tipo == AGENTE and areas.e_principal(self) and not self.em_producao and not junto_com:
             if not [e for e in areas.especialistas(self.area) if e.em_producao]:
@@ -430,7 +442,7 @@ class Componente:
             s = Componente(SKILL, skill)
             if not s.existe:
                 continue  # skill de outra pasta (ex.: dentro do agente); vai com o agente
-            if s.estado() != PRODUCAO:
+            if s.estado() != PRODUCAO and not com_o_processo:
                 motivos.append(f"The skill '{skill}' must be approved first.")
         principal = self.principal_a_aprovar_junto()
         if principal is not None:
@@ -453,12 +465,12 @@ class Componente:
         aprovados = []
         principal = self.principal_a_aprovar_junto()
         if principal is not None:
-            principal._publicar(por, detalhe=f"together with {self.nome}")
+            principal.publicar(por, detalhe=f"together with {self.nome}")
             aprovados.append(principal.nome)
-        self._publicar(por)
+        self.publicar(por)
         return [*aprovados, self.nome]
 
-    def _publicar(self, por: str, detalhe: str = "") -> None:
+    def publicar(self, por: str, detalhe: str = "") -> None:
         destino = self.dir_publicado
         if destino.exists():
             shutil.rmtree(destino)

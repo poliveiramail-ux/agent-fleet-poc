@@ -4,8 +4,8 @@ A process is a set of agents and skills that follow a defined sequence. In the p
 **Processes** menu lets anyone describe one in a chat and see what it needs.
 
 You describe a process and get a proposal, accept it (which creates the new agents and skills as drafts
-and gathers what is missing), move the whole process to testing, and run it there step by step.
-Going to production is a later phase.
+and gathers what is missing), move the whole process to testing, and run it there step by step. When the tests went as expected and each
+area approved, the process goes to production and takes real requests.
 
 ## Describe a process
 
@@ -51,7 +51,7 @@ card that the proposal shows. If one can't be written, none is created. A draft 
 - You can still change the process in the chat. If the steps, agents or skills change, the proposal has
   to be accepted again: only what changed is written again, what is no longer part of the process is
   retired, and nothing of the process runs in testing until everything is ready.
-- Deleting the process retires the agents and skills it created.
+- Deleting the process retires the agents and skills it created that never went to production. A process in production has to be taken out of it first.
 
 ## Gather the requirements
 
@@ -75,7 +75,7 @@ With nothing missing, **Move to testing** puts all the new agents and skills in 
 decided in the requirements (documents, templates, rules) is added at the end of the instructions of the agents and skills that need it. The new
 agents are born with references to the agents of the steps that follow theirs, even in another area. From
 then on these follow the same rules as the ones agents discover: they are forgotten when they stop being valid.
-An agent of a process can't be approved on its own, because a process goes to production as a whole.
+An agent of a process that isn't in production yet can't be approved on its own, because a process goes to production as a whole.
 
 ## Run it in testing
 
@@ -112,8 +112,8 @@ Notices are in the portal, never by email. For a step that waits for someone and
 3. half of the deadline later, the process owner is called too.
 
 Nothing is ever approved for lack of an answer. The platform understands deadlines such as "2 dias úteis", "48 horas" or
-"1 week". Any other text ("the legal deadline") is only shown, without notices. Working days are Monday to Friday; public
-holidays are not taken out. In testing, **Skip ahead to the next notice** passes the time for that step.
+"1 week". Any other text ("the legal deadline") is only shown, without notices. Working days are Monday to Friday, without
+Portugal's national public holidays; municipal holidays are not taken out. In testing, **Skip ahead to the next notice** passes the time for that step.
 
 ### Failures
 
@@ -129,7 +129,7 @@ has a line in Pending until all are answered. The platform records the answer: i
 ### Test cases
 
 In a run that comes from a test case, say if it went **As expected**; you can also do it while it is paused. The page of the process
-shows the last verdict of each case. Changing the steps of the process clears the verdicts.
+shows the last verdict of each case. Changing the steps of the process, or any agent or skill that does them, clears the verdicts.
 
 ### If an agent of the process is retired
 
@@ -139,7 +139,39 @@ line in Pending to choose who does those steps. Until then they go to the area's
 ### After a restart
 
 A run survives a restart of the portal: a step that was running is requested again, with the warning to check first what was
-already done. Each run is a file in `execucoes/` (not in Git), and is deleted with its process. The code is in `fleet/execucao.py`.
+already done. Each run is a file in `execucoes/` (not in Git). Test runs are deleted with their process. The code is in `fleet/execucao.py`.
+
+## Go to production
+
+With all the test cases **As expected** for the current steps and agents, the page of the process lists what each area has to
+approve: its new agents and skills, and its main agent if it is new. Each one's own test questions must also be marked right.
+The approver of the area (approvers Sheet) types their name and clicks **Approve**. The approvals show up in **Pending**.
+
+- With the last approval everything goes to production at the same time. The new agents are born with the same references as in testing.
+- If anything changes before that, the approvals given are no longer valid.
+- If the process has nothing new, only the owner area approves.
+- References between agents, even across areas, don't need an approval.
+- An agent the process uses but didn't create must have its current version in production already.
+
+### Real requests
+
+**Start a real request**, on the page of the process, runs the approved version. It works like a run in testing, with these differences:
+
+- Only production agents answer, and what they write and send is real.
+- A step that changes data or sends emails is never tried again by itself once the request reached the agent, not even after a restart of the portal:
+  it may already be done, so a person checks and decides. The other steps are tried again as in testing.
+- When an earlier step is repeated, the steps after it are told what they had already done, so that they correct it instead of doing it twice.
+- Stopping a request doesn't undo anything. The platform asks, step by step, what was undone.
+
+There is no login: the names typed are not verified, so anyone who can open the portal can start a real request, decide a step or approve.
+
+### Changes
+
+- **To the process.** The new version has to be accepted, tested and approved like the first. Until then the approved one keeps taking requests, and the ones already started
+  finish with the steps they started with. Agents that are no longer part of it are retired when the new version goes to production, unless another process uses them.
+- **To an agent or skill it uses.** The approved version keeps working. The new one can only be approved after all the test cases of every process
+  that uses it went as expected with it. Run them on the page of the process, under **Test it again**.
+- **Taking it out.** **Take out of production** stops new requests; the approver of the owner area does it. The ones already started go on, and the agents stay in production.
 
 ## How it knows what already exists
 
@@ -155,5 +187,5 @@ plus the agent the assistant found closest.
 
 One file per process, `processos/<name>.json`, with the proposal, who accepted it, the answers to the
 requirements, its history and the last 200 messages of the conversation. The folder is not in Git. The code is in `fleet/processos.py` (rules, requirements and files),
-`fleet/arquiteto.py` (assistant), `fleet/redator.py` (writes the definitions) and `fleet/construcao.py` (accept, requirements, move to testing). The assistant only has read-only tools and the one
+`fleet/arquiteto.py` (assistant), `fleet/redator.py` (writes the definitions) and `fleet/construcao.py` (accept, requirements, move to testing, approve). The assistant only has read-only tools and the one
 that saves the proposal. It uses the creator's model (`FLEET_CRIADOR_MODEL`).

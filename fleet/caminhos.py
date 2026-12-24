@@ -22,7 +22,8 @@ quem chama; não bloqueia nenhum pedido.
 
 Ficheiros: caminhos/<fase>/<agente>.json. Os testes não passam para produção: lá, o
 primeiro pedido real é que descobre o caminho. Cada fase é escrita só pelo processo
-que a corre (teste: portal; produção: executor). Com várias réplicas do executor vale
+que a corre (teste: portal; produção: executor), menos as
+referências de nascença, que o portal escreve quando o processo entra em produção. Com várias réplicas do executor vale
 a última escrita: no pior caso perde-se uma referência e pesquisa-se outra vez.
 """
 

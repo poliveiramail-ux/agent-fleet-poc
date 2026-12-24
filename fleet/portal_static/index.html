@@ -461,7 +461,7 @@ function alertar(e) { alert(e.message); }
 
 // --- processes: describe, see the proposal, keep it ------------------------------
 const TIPO_PASSO = { agente: "agent", sistema: "external system", pessoa: "person" };
-const ESTADO_DESENHO = { proposta: ["Proposal", "b-novo"], alterada: ["Changed, accept again", "b-teste"], requisitos: ["Gathering requirements", "b-teste"], teste: ["In testing", "b-producao"] };
+const ESTADO_DESENHO = { proposta: ["Proposal", "b-novo"], alterada: ["Changed, accept again", "b-teste"], requisitos: ["Gathering requirements", "b-teste"], teste: ["In testing", "b-teste"], producao: ["In production", "b-producao"] };
 const badgeDesenho = e => `<span class="badge ${ESTADO_DESENHO[e][1]}">${ESTADO_DESENHO[e][0]}</span>`;
 const COR_PASSO = { agente: ["#fff", "#9aa3ae"], sistema: ["#e6eff9", "#2f5bd3"], pessoa: ["#fdf4e3", "#b7791f"] };
 
@@ -477,7 +477,7 @@ async function vistaProcessos() {
     <p class="muted">A process is a set of agents and skills that follow a sequence. Describe one, see which areas, agents and skills it needs, and accept the proposal to create them.</p>
     <div class="card">${r.processos.length ? `<table><thead><tr><th>Process</th><th>Status</th><th>Owner area</th><th>Steps</th><th>Areas involved</th><th>Changed</th></tr></thead><tbody>
       ${r.processos.map(x => `<tr><td><a href="#processos/${esc(x.nome)}"><b>${esc(x.titulo)}</b></a><div class="muted">${esc(x.descricao)}</div></td>
-        <td>${badgeDesenho(x.estado)}</td><td>${esc(x.area)}</td><td>${x.passos}</td><td>${esc(x.areas.join(", "))}</td>
+        <td>${badgeDesenho(x.estado)}${x.em_producao && x.estado !== "producao" ? `<div class="muted">The approved version is in production</div>` : ""}</td><td>${esc(x.area)}</td><td>${x.passos}</td><td>${esc(x.areas.join(", "))}</td>
         <td class="muted" style="white-space:nowrap">${esc(fmtHora(x.alterado))}</td></tr>`).join("")}</tbody></table>`
       : `<div class="vazio">No processes yet.</div>`}</div>`;
 }
@@ -533,6 +533,7 @@ async function vistaDesenho(nome) {
     <div style="display:flex;align-items:center;gap:12px"><h2 style="margin:0">${esc(r.titulo)}</h2>${badgeDesenho(r.estado)}<span style="flex:1"></span>
       <button class="nok" id="apagar">Delete</button></div>
     <p class="muted">${esc(r.descricao)} Owner area: ${esc(r.area)}. Saved ${esc(fmtHora(r.alterado))}. ${r.aceite ? `Accepted by ${esc(r.aceite.por)}, ${esc(fmtHora(r.aceite.em))}.` : "No agents have been created."}</p>
+    ${r.publicado ? `<div class="card" id="em-producao"></div>` : ""}
     <div class="card" id="passo-seguinte"></div>
     ${r.erro_areas ? `<p class="erro">The list of areas could not be read, so new areas are not marked: ${esc(r.erro_areas)}</p>` : ""}
     <div class="card">${chatHtml(id, "Ask for a change or answer the question…").replace('class="chat"', 'class="chat baixo"')}</div>
@@ -553,6 +554,7 @@ async function vistaDesenho(nome) {
         ${lista("Test cases for the whole process", r.casos_de_teste.map(c => `${esc(c.situacao)}<div class="muted">Expected: ${esc(c.esperado)}</div>`))}
         ${lista("Assumptions to confirm", r.suposicoes.map(esc))}</div>
     </div>`;
+  if (r.publicado) desenharEmProducao(document.getElementById("em-producao"), r, nome);
   desenharPassoSeguinte(document.getElementById("passo-seguinte"), r, nome);
   desenharProcesso(document.getElementById("diagrama"), r);
   const apagar = document.getElementById("apagar");
@@ -567,6 +569,48 @@ async function vistaDesenho(nome) {
   ligarChat(id, "/api/processos/conversa", async x => {
     if (x.ferramentas.some(f => f.nome === "guardar_proposta" && f.status === "ok") && location.hash === aqui) await vistaDesenho(nome);
   }, { processo: nome });
+}
+
+const htmlExecucoes = (titulo, lista) => lista.length ? `<h3>${titulo}</h3><div class="rolar"><table><thead><tr><th>Request</th><th>Type</th><th>Status</th><th>Steps done</th><th>Now</th><th>Started</th></tr></thead><tbody>
+        ${lista.map(q => `<tr><td><a href="#execucoes/${q.id}">${esc(q.pedido.length > 110 ? q.pedido.slice(0, 109) + "…" : q.pedido)}</a></td><td>${q.stage === "producao" ? "Real" : "Test"}</td><td>${badgeExecucao(q.estado)}</td><td>${q.feitos} of ${q.passos}</td><td>${esc(q.fim ? "" : q.agora.join(", "))}</td><td class="muted" style="white-space:nowrap">${esc(q.por)}, ${esc(fmtHora(q.em))}</td></tr>`).join("")}</tbody></table></div>` : "";
+
+// The approved version: real requests, and taking the process out of production.
+function desenharEmProducao(el, r, nome) {
+  const aqui = "#processos/" + nome, url = "/api/processos/" + encodeURIComponent(nome);
+  el.innerHTML = `<h3 style="margin-top:0">In production</h3>
+    <p class="muted">Approved by ${esc(r.publicado.por)}, ${esc(fmtHora(r.publicado.em))}.${r.estado === "producao" ? "" : " This approved version keeps taking requests until the new one is approved."}</p>
+    <form style="display:grid;gap:10px;max-width:760px">
+      <div><label>Your name <input name="por" value="${esc(st.nome)}" style="width:200px"></label></div>
+      <label>A real request<textarea name="pedido" rows="3" style="width:100%" placeholder="Who it is for, and the data the first step needs"></textarea></label>
+      <p class="muted" style="margin:0">This is not a test: the agents write in the real systems and send real emails.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="prim">Start a real request</button><button type="button" class="nok" data-tirar>Take out of production</button></div></form>
+    <div data-res role="status" style="margin-top:8px"></div><div data-pedidos></div>`;
+  api(url + "/execucoes").then(x => { el.querySelector("[data-pedidos]").innerHTML = htmlExecucoes("Real requests", x.execucoes.filter(q => q.stage === "producao")); }).catch(() => {});
+  const form = el.querySelector("form"), res = el.querySelector("[data-res]");
+  const enviar = async (btn, caminho, corpo, depois) => {
+    st.nome = form.por.value.trim(); localStorage.setItem("fleet_nome", st.nome);
+    btn.disabled = true; res.textContent = "";
+    try { const x = await api(url + caminho, { por: st.nome, ...corpo }); atualizarPendentes(); await depois(x); }
+    catch (e) { res.className = "erro"; res.textContent = e.message; btn.disabled = false; }
+  };
+  form.onsubmit = e => { e.preventDefault(); enviar(form.querySelector(".prim"), "/executar", { pedido: form.pedido.value, a_serio: true }, x => { location.hash = "#execucoes/" + x.id; }); };
+  const tirar = el.querySelector("[data-tirar]");
+  tirar.onclick = () => {
+    const motivo = prompt("The process stops taking new requests. The ones already started go on, and its agents stay in production. Why?");
+    if (motivo !== null) enviar(tirar, "/tirar", { motivo }, () => location.hash === aqui && vistaDesenho(nome));
+  };
+}
+
+// Who still has to approve, once the test cases went as expected.
+function htmlAprovacoes(a) {
+  const pronto = !a.falta.length;
+  return `<h3>Go to production</h3>
+    <p class="muted">Each area approves its new agents and skills. When the last one approves, everything goes to production at the same time and the process starts taking real requests.</p>
+    ${pronto ? "" : `<p><b>Before any area can approve:</b></p><ul class="motivos">${a.falta.map(m => `<li>${esc(m)}</li>`).join("")}</ul>`}
+    <div class="rolar"><table><thead><tr><th>Area</th><th>Approves</th><th>Who can approve</th><th></th></tr></thead><tbody>
+    ${a.areas.map((x, i) => `<tr><td><b>${esc(x.area)}</b></td><td>${x.componentes.map(c => `<a href="#${c.tipo}/${esc(c.nome)}">${esc(c.nome)}</a>`).join("<br>") || "Nothing new: only that the process goes to production"}
+        ${x.falta.length ? `<ul class="motivos">${x.falta.map(m => `<li>${esc(m)}</li>`).join("")}</ul>` : ""}</td><td>${esc(x.quem.join(" or ") || "No approver")}</td>
+      <td>${x.aprovada ? `<span class="badge b-producao">Approved</span> <span class="muted">${esc(x.aprovada.por)}, ${esc(fmtHora(x.aprovada.em))}</span>` : `<button class="ok" data-aprovar="${i}" ${pronto && !x.falta.length ? "" : "disabled"}>Approve</button>`}</td></tr>`).join("")}</tbody></table></div>`;
 }
 
 // What the person can do now: accept the proposal, gather the requirements or move to testing.
@@ -593,8 +637,9 @@ function desenharPassoSeguinte(el, r, nome) {
     b.onclick = () => agir(b, nNovos ? "Writing the drafts, this can take a minute…" : "Accepting…", "/aceitar");
     return;
   }
-  if (r.estado === "teste") {
-    el.innerHTML = `<h3 style="margin-top:0">In testing</h3><p class="muted" style="margin-bottom:0">Moved by ${esc(r.em_teste.por)}, ${esc(fmtHora(r.em_teste.em))}. Open each new agent or skill to chat with it and run its test questions; writing and emails are simulated.</p>
+  if (r.estado === "teste" || r.estado === "producao") {
+    el.innerHTML = `${r.estado === "teste" ? `<h3 style="margin-top:0">In testing</h3><p class="muted" style="margin-bottom:0">Moved by ${esc(r.em_teste.por)}, ${esc(fmtHora(r.em_teste.em))}. Open each new agent or skill to chat with it and run its test questions; writing and emails are simulated.</p>`
+        : `<h3 style="margin-top:0">Test it again</h3><p class="muted" style="margin-bottom:0">Needed when an agent or skill of the process changes: its new version is only approved after all the test cases went as expected with it.</p>`}
       <h3>Run the whole process</h3>
       <p class="muted">The platform starts each step when the ones before it are done, and pauses when a person has to approve, do or answer something. Nothing is written and no email is sent. Use invented data: what you write goes to the agents and is kept with the run.</p>
       <form id="pp-correr" style="display:grid;gap:10px;max-width:760px">
@@ -603,7 +648,9 @@ function desenharPassoSeguinte(el, r, nome) {
         <div style="display:flex;gap:10px;flex-wrap:wrap"><label>Simulate a failure in <select name="falhar" style="max-width:360px"><option value="0">No step</option>${r.passos.filter(x => x.tipo !== "pessoa").map(x => `<option value="${x.numero}">${x.numero}. ${esc(x.titulo)}</option>`).join("")}</select></label>
           <label><select name="vezes" aria-label="How often it fails"><option value="uma">Once</option><option value="sempre">Every time</option></select></label></div>
         <div><button class="prim">Run in testing</button></div></form>${estado}
+      ${r.estado === "teste" ? htmlAprovacoes(r.aprovacoes) : ""}
       <div id="pp-execucoes"></div>`;
+    el.querySelectorAll("[data-aprovar]").forEach(b => b.onclick = () => agir(b, "Approving…", "/aprovar", { area: r.aprovacoes.areas[+b.dataset.aprovar].area }));
     const form = document.getElementById("pp-correr");
     if (form.caso) form.caso.onchange = () => { if (form.caso.value !== "") form.pedido.value = r.casos_de_teste[form.caso.value].situacao; };
     form.onsubmit = async e => {
@@ -621,8 +668,7 @@ function desenharPassoSeguinte(el, r, nome) {
       if (!zona) return;
       const casos = x.casos.length ? `<h3>Test cases</h3><div class="rolar"><table><thead><tr><th>Case</th><th>Expected</th><th>Last verdict</th></tr></thead><tbody>
         ${x.casos.map(c => `<tr><td>${esc(c.situacao)}</td><td>${esc(c.esperado)}</td><td>${c.veredicto ? `<a href="#execucoes/${c.execucao}">${badgeVeredicto(c.veredicto)}</a>` : `<span class="muted">Not run yet</span>`}</td></tr>`).join("")}</tbody></table></div>` : "";
-      zona.innerHTML = casos + (x.execucoes.length ? `<h3>Runs</h3><div class="rolar"><table><thead><tr><th>Request</th><th>Status</th><th>Steps done</th><th>Now</th><th>Started</th></tr></thead><tbody>
-        ${x.execucoes.map(q => `<tr><td><a href="#execucoes/${q.id}">${esc(q.pedido.length > 110 ? q.pedido.slice(0, 109) + "…" : q.pedido)}</a></td><td>${badgeExecucao(q.estado)}</td><td>${q.feitos} of ${q.passos}</td><td>${esc(q.fim ? "" : q.agora.join(", "))}</td><td class="muted" style="white-space:nowrap">${esc(q.por)}, ${esc(fmtHora(q.em))}</td></tr>`).join("")}</tbody></table></div>` : "");
+      zona.innerHTML = casos + htmlExecucoes("Runs", x.execucoes.filter(q => !r.publicado || q.stage !== "producao"));
     }).catch(() => {});
     return;
   }
@@ -667,7 +713,7 @@ function desenharPassoSeguinte(el, r, nome) {
   });
 }
 
-// --- one run of a process, in testing ----------------------------------------------
+// --- one run of a process, in testing or real ----------------------------------------------
 const ESTADO_EXECUCAO = { em_curso: ["Running", "b-novo"], em_pausa: ["Waiting for someone", "b-teste"], acabada: ["Finished", "b-producao"], parada: ["Stopped", "b-retirado"] };
 const badgeExecucao = e => `<span class="badge ${ESTADO_EXECUCAO[e][1]}">${ESTADO_EXECUCAO[e][0]}</span>`;
 const badgeVeredicto = v => `<span class="badge ${v.certo ? "b-producao" : "b-erro"}">${v.certo ? "As expected" : "Not as expected"}</span>`;
@@ -692,6 +738,7 @@ async function vistaExecucao(id, dados) {
   try { r ||= await api(url); }
   catch (e) { if (location.hash === aqui) p.innerHTML = `<p style="margin-top:0"><a href="#processos">← Processes</a></p><p class="erro">${esc(e.message)}</p>`; return; }
   if (location.hash !== aqui) return;
+  const real = r.stage === "producao";
   const texto = t => `<div style="white-space:pre-wrap;overflow-wrap:anywhere">${md(t)}</div>`;
   const passo = x => {
     const [rotulo, classe] = ESTADO_PASSO[x.estado], falas = r.historico.filter(h => h.passo === x.numero && (h.texto || h.detalhe || h.por));
@@ -712,14 +759,14 @@ async function vistaExecucao(id, dados) {
   };
   p.innerHTML = `
     <p style="margin-top:0"><a href="#processos/${esc(r.processo)}">← ${esc(r.titulo)}</a></p>
-    <div style="display:flex;align-items:center;gap:12px"><h2 style="margin:0">Test run</h2>${badgeExecucao(r.estado)}<span style="flex:1"></span>
-      <a href="#processo/${esc(r.id)}">Every call, in Monitoring</a>${r.fim ? "" : `<button class="nok" id="ex-parar">Stop this run</button>`}</div>
-    <p class="muted">Started by ${esc(r.por)}, ${esc(fmtHora(r.em))}. Nothing is written and no email is sent.${r.fim ? ` ${r.fim.parada ? `Stopped by ${esc(r.fim.por)}, ${esc(fmtHora(r.fim.em))}: ${esc(r.fim.nota)}` : `Finished ${esc(fmtHora(r.fim.em))}.`}` : ""}</p>
+    <div style="display:flex;align-items:center;gap:12px"><h2 style="margin:0">${real ? "Real request" : "Test run"}</h2>${badgeExecucao(r.estado)}<span style="flex:1"></span>
+      <a href="#processo/${esc(r.id)}">Every call, in Monitoring</a>${r.fim ? "" : `<button class="nok" id="ex-parar">Stop this ${real ? "request" : "run"}</button>`}</div>
+    <p class="muted">Started by ${esc(r.por)}, ${esc(fmtHora(r.em))}. ${real ? `The agents write in the real systems and send real emails. Number: ${esc(r.id)}.` : "Nothing is written and no email is sent."}${r.fim ? ` ${r.fim.parada ? `Stopped by ${esc(r.fim.por)}, ${esc(fmtHora(r.fim.em))}: ${esc(r.fim.nota)}` : `Finished ${esc(fmtHora(r.fim.em))}.`}` : ""}</p>
     <div class="card"><b>Request</b>${texto(r.pedido)}${r.caso ? `<div class="muted" style="margin-top:8px">Test case: ${esc(r.caso.situacao)}<br>Expected: ${esc(r.caso.esperado)}</div>
         <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">Did it go as expected? ${r.veredicto ? `${badgeVeredicto(r.veredicto)} <span class="muted">${esc(r.veredicto.por)}, ${esc(fmtHora(r.veredicto.em))}${r.veredicto.nota ? ": " + esc(r.veredicto.nota) : ""}</span>` : ""}
           <button class="ok" id="ex-certo">As expected</button><button class="nok" id="ex-errado">Not as expected</button></div>` : ""}
       ${r.falhar ? `<div class="muted" style="margin-top:8px">A failure is simulated in step ${r.falhar.passo}.</div>` : ""}
-      ${r.fim && r.fim.parada && r.passos.some(x => x.desfazer) ? `<p style="margin-bottom:0">Say in each step done or started if it was undone or stays as it is. In testing nothing was really written.</p>` : ""}
+      ${r.fim && r.fim.parada && r.passos.some(x => x.desfazer) ? `<p style="margin-bottom:0">Say in each step done or started if it was undone or stays as it is.${real ? " The platform doesn't undo anything by itself." : " In testing nothing was really written."}</p>` : ""}
       <div style="margin-top:10px"><label>Your name <input id="ex-nome" value="${esc(st.nome)}" style="width:200px"></label></div><div id="ex-res" role="status"></div></div>
     <div class="card"><div class="rolar" id="diagrama"></div></div>
     ${r.passos.map(passo).join("")}`;
@@ -758,7 +805,7 @@ async function vistaExecucao(id, dados) {
     document.getElementById("ex-errado").onclick = () => abrir(document.getElementById("ex-res"), ["Save", "nok", "What went differently?"], false, "", f => enviar("/veredicto", { certo: false, nota: f.nota.value }));
   }
   const parar = document.getElementById("ex-parar");
-  if (parar) parar.onclick = () => abrir(document.getElementById("ex-res"), ["Stop this run", "nok", "Why does it stop here?"], false, "", f => enviar("/parar", { motivo: f.nota.value }));
+  if (parar) parar.onclick = () => abrir(document.getElementById("ex-res"), ["Stop it here", "nok", "Why does it stop here?"], false, "", f => enviar("/parar", { motivo: f.nota.value }));
   // Follow it while it runs, without closing what the person is reading or writing.
   clearTimeout(st.relogio);
   const seguir = async () => {

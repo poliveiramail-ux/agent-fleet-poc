@@ -8,13 +8,15 @@ portal, por esta ordem, e nenhum decide por ninguém:
   dono         metade do prazo depois disso, também ao dono do processo
 
 Um prazo que não se consegue ler com certeza ("o prazo legal", "dia 5") só se mostra, sem avisos.
-Os dias úteis são de segunda a sexta, em Lisboa; os feriados não são descontados.
+Os dias úteis são de segunda a sexta, em Lisboa, sem os feriados nacionais. Os municipais e as tolerâncias de ponto
+não se descontam.
 """
 
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from functools import cache
 from zoneinfo import ZoneInfo
 
 from .texto import normalize
@@ -49,11 +51,30 @@ def duracao(texto: str) -> tuple[int, str] | None:
     return (n, unidade) if n else None
 
 
+# Feriados obrigatórios do Código do Trabalho (artigo 234.º): os de data fixa, e os que dependem da Páscoa (dias depois dela).
+FIXOS = ((1, 1), (4, 25), (5, 1), (6, 10), (8, 15), (10, 5), (11, 1), (12, 1), (12, 8), (12, 25))
+DA_PASCOA = (-2, 0, 60)  # Sexta-feira Santa, Páscoa, Corpo de Deus
+
+
+def pascoa(ano: int) -> date:
+    """Domingo de Páscoa no calendário gregoriano (algoritmo de Meeus, Jones e Butcher)."""
+    a, (b, c) = ano % 19, divmod(ano, 100)
+    h = (19 * a + b - b // 4 - (b - (b + 8) // 25 + 1) // 3 + 15) % 30
+    l = (32 + 2 * (b % 4) + 2 * (c // 4) - h - c % 4) % 7
+    mes, dia = divmod(h + l - 7 * ((a + 11 * h + 22 * l) // 451) + 114, 31)
+    return date(ano, mes, dia + 1)
+
+
+@cache
+def feriados(ano: int) -> frozenset[date]:
+    return frozenset({*(date(ano, m, d) for m, d in FIXOS), *(pascoa(ano) + timedelta(days=n) for n in DA_PASCOA)})
+
+
 def _somar_uteis(inicio: datetime, falta: timedelta) -> datetime:
     d = inicio.astimezone(LISBOA)
     while True:
         meia_noite = (d + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
-        if d.weekday() < 5:
+        if d.weekday() < 5 and d.date() not in feriados(d.year):
             if falta <= meia_noite - d:
                 return d + falta
             falta -= meia_noite - d

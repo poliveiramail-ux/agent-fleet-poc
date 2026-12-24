@@ -4,6 +4,8 @@
 2. responder(), definir() e verificar_fontes(): fecham-se os requisitos, ou alguém recusa um. O que a
    plataforma consegue confirmar sozinha (áreas, ferramentas, permissões, fontes) não se responde à mão.
 3. passar_a_teste(): só com todos os requisitos fechados, e o processo inteiro de uma vez.
+4. aprovar(): com os casos de teste do processo todos certos, cada área aprova os agentes e skills novos
+   dela. Com a última aprovação entra tudo em produção ao mesmo tempo.
 
 O processo nunca altera um agente que já existe: o que lhe falta vem numa skill nova.
 Se a proposta mudar depois de aceite, tem de ser aceite outra vez (processos.estado). Só se volta a
@@ -23,7 +25,7 @@ from typing import Any
 import yaml
 
 from . import aprovadores, areas, cache_ficheiros, caminhos, catalogo, ciclo, execucao, fontes, processos, redator
-from .catalogo import STAGE_TESTE
+from .catalogo import STAGE_PRODUCAO, STAGE_TESTE
 from .config import AgentConfig
 from .criador import DEFAULT_MODEL
 
@@ -161,7 +163,7 @@ async def aceitar(nome: str, por: str, model: Any = None) -> dict[str, Any]:
             comp = ciclo.Componente(tipo, n)
             if (tipo, n) not in atuais:
                 nomes[n] = ""  # se voltar à proposta, é escrito de novo
-                if comp.existe and comp.estado() != ciclo.RETIRADO:
+                if comp.existe and comp.estado() != ciclo.RETIRADO and not comp.em_producao:  # a versão aprovada ainda o usa
                     comp.retirar(por, f"no longer part of the process {nome}")
     for tipo, item in _itens(p):
         criados[tipo][item["nome"]] = _assinatura_do_item(p, tipo, item)
@@ -255,22 +257,26 @@ def passar_a_teste(nome: str, por: str) -> None:
     p = _aceite(nome)
     if falta := [r["detalhe"] for r in processos.requisitos(p) if r["estado"] != processos.CONFIRMADO]:
         raise NaoPode("Still missing: " + "; ".join(falta))
-    referencias = processos.referencias(p)
-    titulos: dict[str, list[str]] = {}
-    for x in p["passos"]:
-        titulos.setdefault(x["quem"], []).append(x["titulo"])
     componentes = {(c.tipo, c.nome): c for c in _criados(p)}
     for tipo, item in _itens(p):
         comp = componentes[(tipo, item["nome"])]
         areas.usar_ferramentas(comp, _ferramentas(p, tipo, item)[0])
         _juntar_acordado(comp, _acordado(p, tipo, item))
-        if tipo == ciclo.AGENTE:
-            caminhos.nascer(comp.nome, STAGE_TESTE, nome, {r: titulos[r] for r in referencias[comp.nome]})
+    _nascer(p, STAGE_TESTE)
     for comp in componentes.values():
         comp.resolver_pendencia(processos.PENDENCIA, por=por)
     p["em_teste"] = {"em": ciclo.agora(), "por": por}
     _anotar(p, por, "moved to testing")
     processos.gravar(p)
+
+
+def _nascer(p: dict[str, Any], fase: str) -> None:
+    """Dá a cada agente novo as referências aos agentes dos passos que se seguem aos dele."""
+    titulos: dict[str, list[str]] = {}
+    for x in p["passos"]:
+        titulos.setdefault(x["quem"], []).append(x["titulo"])
+    for agente, seguintes in processos.referencias(p).items():
+        caminhos.nascer(agente, fase, p["nome"], {r: titulos[r] for r in seguintes})
 
 
 def _acordado(p: dict[str, Any], tipo: str, item: dict[str, Any]) -> list[str]:
@@ -299,10 +305,132 @@ def _juntar_acordado(comp: ciclo.Componente, linhas: list[str]) -> None:
         areas.gravar_definicao(comp, {**d, "instruction": novo + "\n"})
 
 
+# --- 4. aprovar e pôr em produção -----------------------------------------------------
+def _principais_novos(comps: list[ciclo.Componente]) -> list[ciclo.Componente]:
+    return list(dict.fromkeys(x for c in comps if (x := c.principal_a_aprovar_junto())))
+
+
+def _por_aprovar(p: dict[str, Any]) -> dict[str, list[ciclo.Componente]]:
+    """Os agentes e skills do processo que ainda não estão em produção, por área. Sem nenhum, aprova a área dona."""
+    out: dict[str, list[ciclo.Componente]] = {}
+    atuais = {(tipo, item["nome"]) for tipo, item in _itens(p)}
+    for c in _criados(p):
+        if (c.tipo, c.nome) in atuais and c.estado() != ciclo.PRODUCAO:
+            out.setdefault(c.area, []).append(c)
+    return {area: [*comps, *_principais_novos(comps)] for area, comps in out.items()} or {p["area"]: []}
+
+
+def _marca(p: dict[str, Any]) -> str:
+    """O que as áreas aprovam: os passos e as versões dos agentes. Se mudar, têm de aprovar outra vez."""
+    return processos.resumo_de([processos.assinatura(p), p["passos"], processos.versoes(p)])
+
+
+def _aprovadas(p: dict[str, Any]) -> dict[str, dict[str, str]]:
+    marca = _marca(p)
+    return {a: x for a, x in (p.get("aprovacoes") or {}).items() if x["marca"] == marca}
+
+
+def _falta_ao_processo(p: dict[str, Any]) -> list[str]:
+    """O que impede qualquer área de aprovar."""
+    out = [f"Requirement missing: {r['detalhe']}" for r in processos.requisitos(p) if r["estado"] != processos.CONFIRMADO]
+    if falta := execucao.falta_testar(p):
+        out.append(f"Test cases of the process: {falta}")
+    novos = _criados(p)
+    out += [f"{c.nome} isn't new here and its current version isn't in production: approve it on its own page first."
+            for c in processos.usados(p) if c not in novos and c.estado() != ciclo.PRODUCAO]
+    return out
+
+
+def _falta_a_area(comps: list[ciclo.Componente]) -> list[str]:
+    # Um principal novo vai com os especialistas: os motivos dele já vêm com os deles.
+    return list(dict.fromkeys(f"{c.nome}: {m}" for c in comps if c.tipo == ciclo.SKILL or not areas.e_principal(c)
+                              for m in c.motivos_para_nao_aprovar(com_o_processo=True)))
+
+
+def aprovacoes(nome: str) -> dict[str, Any]:
+    """Para a página do processo: o que falta para produção e o que cada área tem de aprovar."""
+    p = processos.ler(nome)
+    if processos.estado(p) != processos.TESTE:
+        return {"falta": [], "areas": []}
+    feitas = _aprovadas(p)
+    out = []
+    for area, comps in _por_aprovar(p).items():
+        try:
+            quem = aprovadores.autorizados(area)
+        except Exception:  # noqa: BLE001 - a lista pode não se conseguir ler: o requisito da área diz porquê
+            quem = []
+        out.append({"area": area, "quem": quem, "componentes": [{"tipo": c.tipo, "nome": c.nome} for c in comps],
+                    "falta": _falta_a_area(comps), "aprovada": feitas.get(area)})
+    return {"falta": _falta_ao_processo(p), "areas": out}
+
+
+def aprovar(nome: str, area: str, por: str) -> bool:
+    """Uma área aprova o que tem de novo no processo. True se era a última, e o processo entrou em produção."""
+    por = _nome_de(por)
+    p = processos.ler(nome)
+    if processos.estado(p) != processos.TESTE:
+        raise NaoPode("Only a process in testing can be approved.")
+    aprovadores.limpar_cache()  # as listas de agora, não as de há um minuto
+    por_aprovar = _por_aprovar(p)
+    if area not in por_aprovar:
+        raise NaoPode(f"The area {area} has nothing to approve in this process.")
+    if not aprovadores.pode_aprovar(area, por):
+        raise NaoPode(f"Only {' or '.join(aprovadores.autorizados(area)) or 'the approver'} can approve for the area {area}: "
+                      "type the name exactly as it is in the approvers list, or the area email.")
+    if falta := [*_falta_ao_processo(p), *_falta_a_area(por_aprovar[area])]:
+        raise NaoPode(" ".join(falta))
+    feitas = {**_aprovadas(p), area: {"por": por, "em": ciclo.agora(), "marca": _marca(p)}}
+    ultima = set(por_aprovar) <= set(feitas)
+    if ultima:
+        if falta := [m for comps in por_aprovar.values() for m in _falta_a_area(comps)]:
+            raise NaoPode("Something changed after another area approved. " + " ".join(falta))
+        _por_em_producao(p, por_aprovar, feitas)
+    p["aprovacoes"] = feitas
+    _anotar(p, por, f"approved by {area}" + (": the process is in production" if ultima else ""))
+    processos.gravar(p)
+    return ultima
+
+
+def _por_em_producao(p: dict[str, Any], por_aprovar: dict[str, list[ciclo.Componente]], feitas: dict[str, Any]) -> None:
+    """Publica tudo de seguida. Se falhar a meio, a última área volta a aprovar e só se publica o que faltar."""
+    ordem = sorted(((c, feitas[a]["por"]) for a, comps in por_aprovar.items() for c in comps), key=lambda x: x[0].tipo != ciclo.SKILL)
+    _nascer(p, STAGE_PRODUCAO)
+    for comp, por in ordem:
+        comp.publicar(por, detalhe=f"with the process {p['nome']}")
+    atuais = {(tipo, item["nome"]) for tipo, item in _itens(p)}
+    p["publicado"] = {"em": ciclo.agora(), "por": ", ".join(dict.fromkeys(x["por"] for x in feitas.values())), "em_teste": p["em_teste"],
+                      **{k: copy.deepcopy(p[k]) for k in ("titulo", "descricao", "area", "passos")}}
+    for tipo, nomes in p["criados"].items():
+        for n in nomes:
+            comp = ciclo.Componente(tipo, n)
+            if (tipo, n) not in atuais and comp.existe and comp.em_producao and comp.processo == p["nome"] \
+                    and not [x for x in processos.que_usam(tipo, n) if x["nome"] != p["nome"]]:
+                comp.retirar("platform", f"no longer part of the process {p['nome']}")
+
+
+def tirar_de_producao(nome: str, por: str, motivo: str) -> None:
+    """O processo deixa de receber pedidos. Os que já começaram acabam, e os agentes ficam em produção."""
+    por, motivo = _nome_de(por), motivo.strip()
+    p = processos.ler(nome)
+    if not p.get("publicado"):
+        raise NaoPode("The process isn't in production.")
+    if not motivo:
+        raise NaoPode("Say why it stops taking requests.")
+    if not aprovadores.pode_aprovar(p["publicado"]["area"], por):
+        raise NaoPode(f"Only the approver of {p['publicado']['area']} can take the process out of production.")
+    p.update(publicado=None, aprovacoes=None)
+    _anotar(p, por, f"taken out of production: {motivo}")
+    processos.gravar(p)
+
+
 # --- apagar --------------------------------------------------------------------------
 def apagar(nome: str) -> None:
-    """Apaga o processo e retira os agentes e skills que só existiam por causa dele."""
+    """Apaga o processo e retira os agentes e skills que só existiam por causa dele. O que já está em produção fica."""
     p = processos.ler(nome)
+    if p.get("publicado"):
+        raise NaoPode("The process is in production. Take it out of production first.")
+    if execucao.a_serio_por_acabar(nome):
+        raise NaoPode("There are real requests of this process still open. Finish or stop them first.")
     for tipo, nomes in (p.get("criados") or {}).items():
         for n in nomes:
             comp = ciclo.Componente(tipo, n)
@@ -312,12 +440,19 @@ def apagar(nome: str) -> None:
     processos.apagar(nome)
 
 
+def _mudados(p: dict[str, Any]) -> list[ciclo.Componente]:
+    """Os agentes do processo com uma versão nova por aprovar, e as skills que lhes estão a juntar."""
+    agentes = [c for c in processos.usados(p) if c.tipo == ciclo.AGENTE]
+    skills = [ciclo.Componente(ciclo.SKILL, s) for a in agentes for s in a.skills_ligadas()]
+    return [c for c in dict.fromkeys([*agentes, *skills]) if c.existe and c.em_teste]
+
+
 # --- avisos no portal -------------------------------------------------------------------
 def pendentes() -> list[dict[str, str]]:
     """O que cada processo aceite está à espera de alguém, para o menu Pending."""
     out = []
     for resumo in processos.listar():
-        if resumo["estado"] not in (processos.ALTERADA, processos.REQUISITOS, processos.TESTE):
+        if resumo["estado"] not in (processos.ALTERADA, processos.REQUISITOS, processos.TESTE, processos.PRODUCAO):
             continue
         p = processos.ler(resumo["nome"])
 
@@ -326,10 +461,21 @@ def pendentes() -> list[dict[str, str]]:
                         "como": como, "desde": desde or p["aceite"]["em"], "de": p["titulo"],
                         "ligacao": f"#processos/{p['nome']}"})
 
-        if resumo["estado"] == processos.TESTE:
+        if resumo["estado"] in (processos.TESTE, processos.PRODUCAO):
             for r in processos.requisitos(p):
                 if r["tipo"] == processos.AGENTE and r["responsavel"] == processos.DONO:
                     junta(r["detalhe"], processos.DONO, "The area's main agent gets its steps for now. Choose who does them, in the chat.")
+            falta = execucao.falta_testar(p)
+            if resumo["estado"] == processos.PRODUCAO:
+                mudados = [c.nome for c in _mudados(p)]
+                if mudados and falta:
+                    junta(f"Changed and used by this process in production: {', '.join(mudados)}", processos.DONO,
+                          f"The approved version keeps working. Before the new one is approved, pass the test cases again: {falta}")
+            elif not falta:
+                for a in aprovacoes(p["nome"])["areas"]:
+                    if not a["aprovada"]:
+                        junta(f"Approve for {a['area']}: " + (", ".join(c["nome"] for c in a["componentes"]) or "the process"),
+                              f"Approver of {a['area']}", "The process goes to production when every area has approved.")
             continue
         if resumo["estado"] == processos.ALTERADA:
             junta("The proposal changed and has to be accepted again", processos.DONO, "Open the process and accept it.",
