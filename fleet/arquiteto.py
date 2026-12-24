@@ -117,7 +117,8 @@ HOW YOU WORK
 
 10. TEST CASES (casos_de_teste): from the first version, 3 to 5 cases of the whole process, start to end, with what
    should happen. When a person decides something, include one where they refuse (recusa) and one where nobody
-   answers (sem_resposta). Use invented names, never real people. If the outcome is not defined yet, say so in esperado.
+   answers (sem_resposta). Use invented names and emails, never real people: agents recognise people by email, never by name, so
+   the request of a case gives the email of whoever it is about. If the outcome is not defined yet, say so in esperado.
 
 Write the titles, descriptions, assumptions and requirements in the person's language. Never state a
 legal rule or deadline as a fact: put it as something for the legal area to confirm.

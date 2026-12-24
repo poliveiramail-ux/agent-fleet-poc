@@ -42,7 +42,7 @@ def com_ferramentas(**por_passo):
 
 async def a_meio(mundo, n=1):  # noqa: F811
     mundo.respostas[n] = ["Pedi os documentos.\nRESULT: WAITING FOR the candidate"]
-    id_ = execucao.comecar_a_serio(NOME, "Admitir a Maria", "Ana")
+    id_ = execucao.comecar_a_serio(NOME, "Admitir a Maria", "Ana", email="Ana@empresa.pt")
     await assentar(id_)
     return id_
 
@@ -72,7 +72,7 @@ async def test_sem_duvida_nao_se_pergunta_ao_modelo(a_serio):  # noqa: F811
 async def test_depois_da_autorizacao_o_passo_faz_o_seu(a_serio):  # noqa: F811
     com_ferramentas(p1=EMAIL, p4=EMAIL)
     a_serio.respostas[4] = ["Enviado.\nRESULT: WAITING FOR the signature"]
-    id_ = execucao.comecar_a_serio(NOME, "Admitir a Maria", "Ana")
+    id_ = execucao.comecar_a_serio(NOME, "Admitir a Maria", "Ana", email="Ana@empresa.pt")
     await assentar(id_)
     assert 4 in {p["numero"] for p in execucao.por_autorizar(execucao.ler(id_))}
     await decidir(id_, 3, "aprovar")
@@ -132,7 +132,7 @@ SEM = "(sem usar ferramentas) "
 async def test_dizer_que_enviou_nao_chega(a_serio):  # noqa: F811
     com_ferramentas(p1=EMAIL)
     a_serio.respostas[1] = [SEM + "Enviei o email.\nRESULT: WAITING FOR the candidate", "Agora sim.\nRESULT: WAITING FOR the candidate"]
-    ex = await assentar(id_ := execucao.comecar_a_serio(NOME, "Admitir a Maria", "Ana"))
+    ex = await assentar(id_ := execucao.comecar_a_serio(NOME, "Admitir a Maria", "Ana", email="Ana@empresa.pt"))
     assert ex["passos"][0]["estado"] == "resposta" and len(a_serio.pedidos) == 2 and "nothing was changed or sent" in a_serio.pedidos[1].texto
     # Com a resposta de quem se esperava, o passo pode acabar sem enviar mais nada.
     a_serio.respostas[1] = [SEM + "Tenho os dados.\nRESULT: DONE"]
@@ -141,7 +141,7 @@ async def test_dizer_que_enviou_nao_chega(a_serio):  # noqa: F811
 
     # Se insiste sem fazer nada, fica para uma pessoa.
     a_serio.respostas[1] = [SEM + "Enviei.\nRESULT: DONE"] * 2
-    ex = await assentar(execucao.comecar_a_serio(NOME, "Admitir o Rui", "Ana"))
+    ex = await assentar(execucao.comecar_a_serio(NOME, "Admitir o Rui", "Ana", email="Ana@empresa.pt"))
     assert ex["passos"][0]["estado"] == "verificar" and "no tool changed or sent" in ex["passos"][0]["espera"]
 
 

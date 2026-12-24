@@ -87,6 +87,7 @@ class Aprovacao(BaseModel):
 class NovaExecucao(BaseModel):
     por: str
     pedido: str
+    email: str = ""  # num pedido real, quem o faz: as pessoas reconhecem-se pelo email
     caso: int | None = None
     falhar: int = 0  # o passo em que se simula uma falha
     vezes: str = "uma"  # ver execucao.FALHA_SIMULADA
@@ -353,7 +354,7 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
     @app.post("/api/processos/{nome}/executar")
     async def executar_processo(nome: str, n: NovaExecucao) -> dict[str, Any]:
         if n.a_serio:
-            return {"id": executar(lambda: execucao.comecar_a_serio(nome, n.pedido, n.por))}
+            return {"id": executar(lambda: execucao.comecar_a_serio(nome, n.pedido, n.por, email=n.email))}
         return {"id": executar(lambda: execucao.comecar(nome, n.pedido, n.por, n.caso, n.falhar, n.vezes))}
 
     @app.get("/api/processos/{nome}/execucoes")

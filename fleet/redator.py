@@ -37,7 +37,8 @@ what it does, with which of its tools, what it returns, and what to do when info
   write that section yourself, never write that it is pending or undefined, and never fill it in, not even with the
   examples it gives. When agreed_later is empty, don't mention it. In the tests, say "the agreed documents" or "the agreed format", never which ones.
 - It asks only for information without which its steps or tools can't work, and never for something just to be polite
-  or complete. An email or a name is enough to identify a person: with one of them, it doesn't ask for the other. Don't list fields,
+  or complete. A person is identified by the email, never by the name, because two people can have the same one:
+  with the email it doesn't ask for the name, and with only a name it asks for the email. Don't list fields,
   documents or data that the process doesn't mention, neither in the instructions nor in the tests.
 - Write only about its own steps. Don't mention the other steps, and don't write what it must not do, can't access or
   leaves to others: the platform keeps the order, starts each step and guards the authorisations.

@@ -179,6 +179,9 @@ def ferramentas(agente: str, area: str, lista: list[dict[str, str]], eventos: An
             return {"status": "ok", "numero": feitos[marca], "nota": "It had already been started in this conversation, with this number."}
         numero = new_process_id()
         nome, email = parseaddr(metadado(config, PESSOA_KEY))
+        if "@" not in email:
+            return {"status": "error", "error": "Not started: people are recognised by their email, and this person didn't come with one. "
+                    "Ask them to write again after identifying themselves with their email."}
         _deixar(PEDIDO, id=numero, processo=p["nome"], pedido=pedido, por=nome or email or agente, email=email.lower(),
                 canal=metadado(config, CANAL_KEY) or f"agent {agente}", agente=agente, area=area)
         tool_context.state[chave] = {**feitos, marca: numero}
