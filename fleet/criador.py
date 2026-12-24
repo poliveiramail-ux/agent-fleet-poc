@@ -90,12 +90,17 @@ How you work:
      have a main agent, include at least one question that mixes this area with another (e.g. a
      holiday request with a legal question) and mark it with entre_areas=true: the expected
      answer combines both parts, each with its own area.
+   PEOPLE ARE IDENTIFIED BY EMAIL, never by name: two people can have the same name. The platform
+   enforces it. A tab with data about people needs a column with their email (if it has none, say so);
+   never write instructions that look a person up by name. A test question about a person's data
+   includes their email.
    If a tool is missing from the catalogue, include it anyway with a new type and a descricao of
-   what it should do: the agent stays as a DRAFT and the technical team has to add it. If the
+   what it should do: the agent or skill stays as a DRAFT and the technical team has to add it. If the
    area is not yet authorised to use a catalogue tool, it also stays a draft until the area
    approver confirms it. A DRAFT DOES NOT RUN: it can't be tried out or tested until every requirement
    is met; then it goes to testing. What is missing, and who handles it, is listed in the Pending
-   menu. Nobody is notified by email. Explain this to the person.
+   menu. Nobody is notified by email. Explain this to the person. Say that something was saved, and in
+   which state, only when guardar_agente or guardar_skill returned status ok, and as it returned it.
 3. Write the agent's instructions yourself (clear, in the second person, with concrete rules,
    what to do when it doesn't know, and the tone of the answers), the keywords
    (capabilities) and a short lowercase name (agents with _, skills with -). Write the instructions,
@@ -224,6 +229,45 @@ def agentes_parecidos(pedido: str, existentes: list[dict[str, Any]] | None = Non
             })
     out.sort(key=lambda a: a["semelhanca"], reverse=True)
     return out[:limite]
+
+
+def _separar_ferramentas(ferramentas: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(as do catálogo, as que ainda não existem e têm de ser pedidas à equipa técnica)."""
+    return ([f for f in ferramentas if f.get("tipo") in catalogo.CATALOGO],
+            [f for f in ferramentas if f.get("tipo") not in catalogo.CATALOGO])
+
+
+def _anotar_requisitos(comp: ciclo.Componente, area: str, dono: str, falta_area: str, pedidas: list[dict[str, Any]],
+                       sem_permissao: list[Any]) -> list[str]:
+    """Regista o que falta a um agente ou skill acabado de gravar, e fecha o que já não falta. Devolve os avisos."""
+    novas: list[tuple[str, str, str]] = []  # (tipo de pendência, tipo de pendente, detalhe)
+    if falta_area:
+        novas.append((areas.PENDENCIA_AREA, pendentes.AREA_EM_FALTA, falta_area))
+    if pedidas:  # uma pendência por tipo: várias ferramentas vão juntas, para nenhuma se perder
+        novas.append((pendentes.FERRAMENTA_EM_FALTA, pendentes.FERRAMENTA_EM_FALTA, " ".join(
+            f"The tool '{f.get('tipo')}' is missing from the catalogue: {f.get('descricao', '')}".strip(": ") for f in pedidas)))
+    if sem_permissao:
+        novas.append((pendentes.PERMISSAO_EM_FALTA, pendentes.PERMISSAO_EM_FALTA, permissoes.explicar(area, sem_permissao)))
+    for tipo in (areas.PENDENCIA_AREA, pendentes.FERRAMENTA_EM_FALTA, pendentes.PERMISSAO_EM_FALTA):
+        if tipo not in {n[0] for n in novas} and any(p.get("tipo") == tipo for p in comp.pendencias()):
+            comp.resolver_pendencia(tipo, por=dono)
+    avisos = []
+    for tipo_pend, tipo_pendente, detalhe in novas:
+        comp.acrescentar_pendencia({"tipo": tipo_pend, "area": area, "detalhe": detalhe})
+        p = pendentes.registar(tipo_pendente, area, comp.nome, detalhe)
+        avisos.append(f"{detalhe} (logged in: {p['onde']})")
+    return avisos
+
+
+def _aviso_de_rascunho(o_que: str, avisos: list[str]) -> str:
+    if not avisos:
+        return ""
+    return (
+        f"The {o_que} stays as a DRAFT: it doesn't run, not even for testing, until this is "
+        "resolved. " + " ".join(avisos)
+        + " It is all in the Pending menu. Who handles it: new areas the platform administrators, new tools the "
+        "technical team, authorisations the area approver."
+    )
 
 
 def _resolver_area(area: str, erros: list[str]) -> tuple[str, str, str]:
@@ -414,8 +458,7 @@ def construir_ferramentas(plataforma: Plataforma | None):
         comp = ciclo.Componente(ciclo.AGENTE, nome)
         if comp.existe and not alterar_existente:
             erros.append(f"An agent '{nome}' already exists. Pick another name or confirm that it should be changed.")
-        pedidas = [f for f in ferr if f.get("tipo") not in catalogo.CATALOGO]
-        ferr = [f for f in ferr if f.get("tipo") in catalogo.CATALOGO]
+        ferr, pedidas = _separar_ferramentas(ferr)
         erros += _erros_ferramentas(ferr)
         if not tests:
             erros.append("Test questions are missing.")
@@ -470,33 +513,11 @@ def construir_ferramentas(plataforma: Plataforma | None):
         if analise_sobreposicao.strip():
             comp.registar("verificacao_sobreposicao", por="criador", detalhe=analise_sobreposicao.strip())
         principal = None
-        avisos = []
-        novas: list[tuple[str, str, str]] = []  # (tipo de pendência, tipo de pendente, detalhe)
-        if pendencia:
-            novas.append((areas.PENDENCIA_AREA, pendentes.AREA_EM_FALTA, pendencia))
-        for f in pedidas:
-            novas.append((pendentes.FERRAMENTA_EM_FALTA, pendentes.FERRAMENTA_EM_FALTA,
-                          f"The tool '{f.get('tipo')}' is missing from the catalogue: {f.get('descricao', '')}".strip(": ")))
-        if sem_permissao:
-            novas.append((pendentes.PERMISSAO_EM_FALTA, pendentes.PERMISSAO_EM_FALTA, permissoes.explicar(area, sem_permissao)))
-        for tipo in (areas.PENDENCIA_AREA, pendentes.FERRAMENTA_EM_FALTA, pendentes.PERMISSAO_EM_FALTA):
-            if tipo not in {n[0] for n in novas} and any(p.get("tipo") == tipo for p in comp.pendencias()):
-                comp.resolver_pendencia(tipo, por=dono)
-        for tipo_pend, tipo_pendente, detalhe in novas:
-            comp.acrescentar_pendencia({"tipo": tipo_pend, "area": area, "detalhe": detalhe})
-            p = pendentes.registar(tipo_pendente, area, nome, detalhe)
-            avisos.append(f"{detalhe} (logged in: {p['onde']})")
+        avisos = _anotar_requisitos(comp, area, dono, pendencia, pedidas, sem_permissao)
         if not comp.pendencias():  # o principal entra em teste com o primeiro especialista, não com um rascunho
             principal = areas.criar_principal(area, aprovador, comp).nome
             areas.atualizar_testes_principais()
-        aviso = ""
-        if avisos:
-            aviso = (
-                "The agent stays as a DRAFT: it doesn't run, not even for testing, until this is "
-                "resolved. " + " ".join(avisos)
-                + " It is all in the Pending menu. Who handles it: new areas the platform administrators, new tools the "
-                "technical team, authorisations the area approver."
-            )
+        aviso = _aviso_de_rascunho("agent", avisos)
         await _sincronizar()
         return {
             "status": "ok",
@@ -526,7 +547,7 @@ def construir_ferramentas(plataforma: Plataforma | None):
         analise_sobreposicao: str = "",
         alterar_existente: bool = False,
     ) -> dict[str, Any]:
-        """Saves a new (or changed) skill, taught to one or more agents, in the TEST PHASE.
+        """Saves a new (or changed) skill, taught to one or more agents, in the TEST PHASE. Only after the person confirms the summary.
 
         The given agents get the skill without being changed: their test copy
         has it straight away; the production copy only after the skill is approved.
@@ -536,7 +557,8 @@ def construir_ferramentas(plataforma: Plataforma | None):
             descricao: when to use the skill (the agent reads this to decide whether to use it).
             instrucoes: step by step of what the agent should do with this skill.
             agentes: names of the agents that learn this skill.
-            ferramentas: catalogue tools the skill uses (type and, if needed, source).
+            ferramentas: catalogue tools the skill uses (type and, if needed, source). One that is missing from
+                the catalogue goes with a new type and a descricao: the skill stays as a draft.
             testes: 3 to 5 test questions with the expected result.
             area: the organisation's area (from ver_areas); the approver is that area's.
             dono: name of the responsible person or team.
@@ -546,7 +568,7 @@ def construir_ferramentas(plataforma: Plataforma | None):
             alterar_existente: true only to change a skill that already exists.
 
         Returns:
-            status, state (teste), errors to fix, and the relations map.
+            status, state (teste or rascunho), what is missing (aviso), errors to fix, and the relations map.
         """
         ferr = _as_dicts(ferramentas)
         tests = _as_dicts(testes)
@@ -564,12 +586,14 @@ def construir_ferramentas(plataforma: Plataforma | None):
             erros.append("Say which agent(s) this skill is taught to.")
         if any(f.get("tipo") == "agentes_chamar" for f in ferr):
             erros.append("Asking other agents for help is a tool of the agent, not of the skill.")
+        ferr, pedidas = _separar_ferramentas(ferr)
         erros += _erros_ferramentas(ferr)
         if not tests:
             erros.append("Test questions are missing.")
         area, aprovador, pendencia = _resolver_area(area, erros)
         if pendencia:
             erros.append(pendencia + " Pick an area from the list (the one of the agent that learns the skill).")
+        sem_permissao = permissoes.em_falta(area, ferr) if area and not pendencia else []
         for a in agentes[:1]:
             _verificar(descricao, instrucoes, palavras_chave, (ciclo.SKILL, nome), a, analise_sobreposicao, erros,
                        await cartoes.do_registo())
@@ -583,6 +607,7 @@ def construir_ferramentas(plataforma: Plataforma | None):
                 "examples": exemplos,
                 "fleet_agentes": agentes,
                 "fleet_ferramentas": ferr,
+                **({"fleet_ferramentas_pedidas": pedidas} if pedidas else {}),
                 "fleet_testes": tests,
                 "fleet_area": area,
                 "fleet_aprovador": aprovador,
@@ -600,6 +625,7 @@ def construir_ferramentas(plataforma: Plataforma | None):
         comp.registar("guardado", por=dono, detalhe="alterada" if anterior else "criada")
         if analise_sobreposicao.strip():
             comp.registar("verificacao_sobreposicao", por="criador", detalhe=analise_sobreposicao.strip())
+        avisos = _anotar_requisitos(comp, area, dono, "", pedidas, sem_permissao)
         await _sincronizar()
         return {
             "status": "ok",
@@ -607,9 +633,11 @@ def construir_ferramentas(plataforma: Plataforma | None):
             "testa_se_com": comp.agente_de_teste,
             "area": area,
             "aprovador": aprovador,
+            "aviso": _aviso_de_rascunho("skill", avisos),
             "portal": f"/#skill/{nome}",
             "relacoes": mapa(comp),
-            "proximo_passo": f"Open the Test tab in the portal and test with agent {comp.agente_de_teste}.",
+            "proximo_passo": "See the Pending menu: when nothing is missing, it goes to testing." if avisos
+            else f"Open the Test tab in the portal and test with agent {comp.agente_de_teste}.",
         }
 
     return [

@@ -5,7 +5,7 @@ rotas /api/chat/*. Não mostra nada da criação: nem rascunhos, nem cópias de
 teste, nem aprovações, nem monitorização.
 
 Como funciona:
-  - A pessoa identifica-se com nome e email (protótipo: sem login; mais tarde, o
+  - A pessoa identifica-se pelo email; o nome é só para a tratar (protótipo: sem login; mais tarde, o
     login da organização). Cada pessoa só vê as suas conversas, guardadas em
     FLEET_HOME/conversas/ (um ficheiro por pessoa).
   - Cada mensagem vai à receção do chat (agente "rececao_chat", que corre aqui e
@@ -41,6 +41,7 @@ from .a2a_tools import CALLER_KEY, enviar, pedido_a2a
 from .builder import LAST_ANSWER_KEY, config_raciocinio, resolve_model
 from .catalogo import STAGE_PRODUCAO
 from .events import get_event_logger
+from .identidade import email_de
 from .paths import home
 from .process import CANAL_KEY, PESSOA_KEY, PROCESS_ID_KEY, current_process_id, ensure_process_id
 from .texto import normalize
@@ -60,6 +61,9 @@ How you work:
 2. Pass the request with perguntar_area to the area that OWNS it (the area of the action or
    the data, not the employee's own area). Write the request in full: the area does not see
    this conversation, so include what the employee said earlier in the conversation when it matters.
+   People are identified by email, never by name. The platform adds the email of the employee you are
+   talking to: don't ask for it or comment on it. If the request is about another person and gives only
+   a name, ask for that person's work email.
 3. If the request mixes subjects from several areas, send it to the area that owns the main
    action: that area's main agent asks the other areas itself. Do not split it.
 4. If you can't tell which area owns it, ask the employee ONE short question.
@@ -89,10 +93,10 @@ _lock = threading.Lock()
 
 
 def chave_pessoa(pessoa: str) -> str:
-    """Identificador da pessoa: o email (ou o nome) em minúsculas, sem espaços à volta."""
-    chave = (pessoa or "").strip().lower()
+    """Identificador da pessoa: o email em minúsculas. O nome não serve (fleet/identidade.py)."""
+    chave = email_de(pessoa)
     if not chave:
-        raise ValueError("Enter your name or email.")
+        raise ValueError("Enter your work email: people are identified by email, not by name.")
     return chave
 
 
@@ -221,7 +225,7 @@ class Chat:
                 return {"status": "error", "error": f"The {area} area is not available right now."}
             nome = tool_context.state.get(PESSOA_NOME, "")
             email = tool_context.state.get(PESSOA_EMAIL, "")
-            quem = f"{nome} <{email}>" if nome and email else (nome or email)
+            quem = f"{nome} <{email}>" if nome else email
             mensagem = f"Request from the employee {quem}, through the {descricao_canal}:\n{pedido}"
             process_id = current_process_id(tool_context)
             meta: dict[str, Any] = {CALLER_KEY: nome_rececao, PESSOA_KEY: quem, CANAL_KEY: canal}
@@ -275,10 +279,9 @@ class Chat:
         # A sessão ADK é a conversa, e é só desta pessoa (user_id).
         service = self.runner.session_service
         if await service.get_session(app_name=self.nome, user_id=chave, session_id=conversa_id) is None:
-            email = chave if "@" in chave else ""
             await service.create_session(
                 app_name=self.nome, user_id=chave, session_id=conversa_id,
-                state={PESSOA_NOME: (nome or "").strip() or (chave if not email else ""), PESSOA_EMAIL: email},
+                state={PESSOA_NOME: (nome or "").strip(), PESSOA_EMAIL: chave},
             )
         try:
             r = await conversar(self.runner, texto, conversa_id, chave)
