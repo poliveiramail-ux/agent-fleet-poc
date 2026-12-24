@@ -141,6 +141,27 @@ def apagar_de(processo: str) -> None:
         _ficheiro(e["id"]).unlink(missing_ok=True)
 
 
+def _marca(id_: str, numero: int) -> Path:
+    return pasta() / "feitos" / f"{_ficheiro(id_).stem}-{numero}"
+
+
+def marcar_acao(id_: str, numero: int) -> None:
+    """O agente alterou dados ou enviou algo neste passo (ou simulou-o). Quem marca é a plataforma, no contentor
+    do agente, e não o que ele diz (fleet/builder.py, _after_tool)."""
+    m = _marca(id_, numero)
+    m.parent.mkdir(parents=True, exist_ok=True)
+    m.touch()
+
+
+def _agiu(id_: str, numero: int) -> bool:
+    """Se houve alguma ação desde a última vez que se perguntou."""
+    try:
+        _marca(id_, numero).unlink()
+    except FileNotFoundError:
+        return False
+    return True
+
+
 def a_serio(ex: dict[str, Any]) -> bool:
     return ex["stage"] == STAGE_PRODUCAO
 
@@ -327,6 +348,10 @@ DONE only after a tool did it or answered "simulado": without a tool for it, the
 """.strip()
 
 
+SEM_ACAO = ("No tool that changes data or sends something worked in your last answer: nothing was changed or sent, whatever the answer says. "
+            "If this step still needs that, use the tool now. If it doesn't, don't use it, and say why without claiming it was done.")
+
+
 def _bloco(titulo: str, texto: str) -> str:
     return f"{titulo}\n<<<\n{texto[:MAX_TEXTO]}\n>>>\n"
 
@@ -347,6 +372,7 @@ def mensagem(ex: dict[str, Any], p: dict[str, Any]) -> str:
         "agente": "Your earlier answer in this step:", "resposta": "The reply to what you were waiting for:",
         "recusa": "Your result was refused, so the step is being repeated. Reason:",
         "pedido": "The step is being repeated. What the person asked:",
+        "sem_acao": "What the platform saw in that answer:",
         "falha": "An earlier attempt was interrupted or failed. Before you change anything, check if it was already done, "
                  "so that it isn't done twice. What happened:",
         "repetido": "This step was already done once for this request, before an earlier step was repeated. Correct what was done "
@@ -370,6 +396,26 @@ def interpretar(resposta: str) -> tuple[str, str, str]:
     texto = (resposta[:ultima.start()] + resposta[ultima.end():]).strip()
     novo = {"DONE": FEITO, "WAITING FOR": RESPOSTA, "FAILED": FALHOU}[ultima.group(1).upper()]
     return novo, "" if novo == FEITO else ultima.group(2).strip(), texto
+
+
+# Depois disto, um passo pode estar feito sem o agente voltar a alterar ou a enviar nada.
+JA_PODE_ESTAR_FEITO = ("resposta", "repetido", "falha")
+
+
+def _sem_acao(p: dict[str, Any], novo: str) -> str:
+    """O agente diz que acabou, ou que espera por alguém, mas neste passo altera-se ou envia-se algo e nenhuma ferramenta o fez.
+
+    Devolve "perguntar" (uma vez, sem risco de repetir: nada foi feito), "verificar" (fica para uma pessoa) ou "" (aceita-se).
+    """
+    if not p.get("altera") or novo not in (FEITO, RESPOSTA):
+        return ""
+    tipos = [c["tipo"] for c in p["contexto"] if c["tipo"] != "agente"]
+    origem = next((t for t in reversed(tipos) if t != "sem_acao"), "")
+    if novo == FEITO and origem in JA_PODE_ESTAR_FEITO:
+        return ""
+    if tipos[-1:] != ["sem_acao"]:
+        return "perguntar"
+    return "" if origem in JA_PODE_ESTAR_FEITO else "verificar"
 
 
 async def destino(p: dict[str, Any], stage: str = STAGE_TESTE) -> dict[str, Any]:
@@ -402,7 +448,7 @@ async def _tentar(id_: str, numero: int, versao: str) -> tuple[float, str] | Non
         eventos = _registo(ex)
         if ex.get("fim") or p["versao"] != versao:
             return None  # parou, ou alguém decidiu, enquanto se esperava para repetir
-        quem, limite, simulada, pedido = p["quem"], 0, False, False
+        quem, limite, simulada, pedido, agiu = p["quem"], 0, False, False, True
         try:
             if not a_serio(ex) and processos.estado(processos.ler(ex["processo"])) not in PODE_TESTAR:
                 raise NaoVale("The process changed and is no longer in testing. When it is again, try this step again.")
@@ -412,11 +458,13 @@ async def _tentar(id_: str, numero: int, versao: str) -> tuple[float, str] | Non
                 raise RuntimeError("Simulated failure, chosen when this run started.")
             eventos.log("chamada_agente", f"{quem}: {texto}", process_id=id_)
             pedido = True
+            _agiu(id_, numero)  # o que ficou de uma tentativa anterior não conta para esta
             resposta, _ = await enviar(card, pedido_a2a(texto, {
                 CALLER_KEY: ex["processo"], PROCESS_ID_KEY: id_, PASSO_KEY: str(numero),
                 **({} if a_serio(ex) else {SIMULAR_KEY: "1"})}))
             eventos.log("resposta_agente", f"{quem}: {resposta}", process_id=id_)
             novo, detalhe, texto = interpretar(resposta)
+            agiu = _agiu(id_, numero)
             limite = TENTATIVAS["agente"]
         except Exception as e:  # noqa: BLE001
             logger.warning("Step %s of %s failed: %s", numero, id_, e)
@@ -442,6 +490,13 @@ async def _tentar(id_: str, numero: int, versao: str) -> tuple[float, str] | Non
                 _mudar(ex, p, A_CORRER, f"failed ({detalhe or 'no reason given'}); attempt {p['falhas'] + 1} of {limite} in {pausa} s", quem, texto)
                 gravar(ex)
                 return pausa, p["versao"]
+        if not agiu and (que := _sem_acao(p, novo)):
+            if que == "perguntar":
+                p["contexto"] += [*([{"tipo": "agente", "texto": texto}] if texto else []), {"tipo": "sem_acao", "texto": SEM_ACAO}]
+                _mudar(ex, p, A_CORRER, "the agent didn't use any tool that changes or sends something; asking it again", quem, texto)
+                gravar(ex)
+                return 0, p["versao"]
+            novo, detalhe = VERIFICAR, "The agent says this step is under way or done, but no tool changed or sent anything."
         p["feito_por"] = quem
         p["resultado"] = texto
         _mudar(ex, p, novo, detalhe, por=quem, texto=texto)
