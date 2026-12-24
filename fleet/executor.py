@@ -226,10 +226,11 @@ class Executor:
 
     # --- usado pelos gatilhos ----------------------------------------------------
     async def perguntar(
-        self, nome: str, stage: str, texto: str, sessao: str | None = None, user_id: str = "executor"
+        self, nome: str, stage: str, texto: str, sessao: str | None = None, user_id: str = "executor",
+        meta: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         c = await self.carregar(nome)
-        return await conversar(c.runner, texto, sessao, user_id)
+        return await conversar(c.runner, texto, sessao, user_id, meta)
 
     # --- ASGI --------------------------------------------------------------------
     async def __call__(self, scope, receive, send) -> None:

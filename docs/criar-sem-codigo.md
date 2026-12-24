@@ -89,8 +89,10 @@ No code is written: actions come from a **catalogue of ready-made tools**.
 People's rows are looked up by **email, never by name**: see
 [employee chat](chat-colaboradores.md#people-are-identified-by-email-never-by-name).
 
-Trigger: `email_novo` makes a production agent handle each new email in the HR inbox on
-its own (it checks every minute and tags the email with the `agentes-recebido` label).
+Trigger: `email_novo` makes a production agent watch the HR inbox (every minute; each email is tagged
+with the `agentes-recebido` label). Only one agent watches it: the inbox's reception, which the platform
+creates and which passes each email to the right area. See
+[the reception of the email inbox](areas-e-agente-principal.md#the-reception-of-the-email-inbox).
 
 ## 2. Test
 

@@ -17,7 +17,7 @@ from typing import Any
 from google.adk.skills import load_skill_from_dir
 
 from . import areas, ciclo, registry_client
-from .agent_card import TAG_INTERNO, TAG_PRINCIPAL, TAG_PROCESSO, area_do_cartao, build_card_dict, e_principal
+from .agent_card import TAG_INTERNO, TAG_PRINCIPAL, TAG_PROCESSO, area_do_cartao, build_card_dict, e_principal, e_rececao
 from .config import AgentConfig, load_config
 from .skills import LoadedSkill, find_skill_dir
 from .texto import normalize, tokens
@@ -57,7 +57,7 @@ def _resumo(card: dict[str, Any], stage: str, origem: str) -> dict[str, Any]:
 def gerados() -> list[dict[str, Any]]:
     """O cartão que cada especialista publica (o de produção, se o tiver), sem ir ao registo.
 
-    Os agentes principais ficam de fora: só encaminham, não fazem passos.
+    Os agentes principais e as receções ficam de fora: só encaminham, não fazem passos.
     """
     from .plataforma import copia_atual, copias_desejadas  # as cópias que correm e se registam
 
@@ -66,7 +66,7 @@ def gerados() -> list[dict[str, Any]]:
     for c in ciclo.listar(ciclo.AGENTE):
         stage = next((s for s in (ciclo.PRODUCAO, ciclo.TESTE) if (c.nome, s) in copias), None)
         rascunho = stage is None and c.estado() == ciclo.RASCUNHO  # não corre, mas já se sabe o que vai fazer
-        if (stage is None and not rascunho) or areas.e_principal(c):
+        if (stage is None and not rascunho) or areas.encaminha(c):
             continue
         try:
             copia = copia_atual(c) if rascunho else copias[(c.nome, stage)]
@@ -99,7 +99,7 @@ async def especialistas_da_area(area: str, stages: str) -> list[dict[str, Any]]:
     """Os especialistas de uma área que estão no registo, pelo cartão. É como o principal os encontra."""
     return [
         _resumo(e["card"], e["stage"], "registry") for e in await registry_client.listar(stages)
-        if not e_principal(e["card"]) and areas.mesma_area(area_do_cartao(e["card"]), area)
+        if not e_principal(e["card"]) and not e_rececao(e["card"]) and areas.mesma_area(area_do_cartao(e["card"]), area)
     ]
 
 
@@ -112,7 +112,7 @@ async def areas_com_principal(stages: str) -> list[dict[str, Any]]:
     for card in filter(e_principal, registados):
         area = area_do_cartao(card)
         dela = [_resumo(c, "", "registry") for c in registados
-                if not e_principal(c) and areas.mesma_area(area_do_cartao(c), area)]
+                if not e_principal(c) and not e_rececao(c) and areas.mesma_area(area_do_cartao(c), area)]
         processos = [s for s in card.get("skills") or [] if TAG_PROCESSO in (s.get("tags") or [])]
         chaves = {k for e in dela for k in e["capacidades"]} | {s["name"] for s in processos}
         chaves |= {k for e in dela for s in e["skills"] for k in (s["nome"], *s["capacidades"])}

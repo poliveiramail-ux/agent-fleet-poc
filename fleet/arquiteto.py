@@ -87,7 +87,7 @@ HOW YOU WORK
    A NEW agent is born knowing how to do its own steps: don't propose skills for it.
    An EXISTING agent is never changed by a process. If its step needs a tool it doesn't have, or something it
    doesn't know, propose a new skill for it, and put the skill's name in the step.
-   Agents starting with principal_ only route: never use them in a step nor propose them.
+   Main agents and inbox receptions only route: never use them in a step nor propose them.
 3. AREAS. Use the names from ver_areas. If the work belongs to an area that is not there, use a new
    area name: the proposal marks it as new. Each step belongs to the area that owns the action or the
    data, not to the area that started the process, and an agent belongs to one area. Go through the

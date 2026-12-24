@@ -21,7 +21,8 @@ vê-se no menu Pending do portal (fleet/pendentes.py).
 
 Agentes principais (fleet/areas.py): o principal de uma área é aprovado junto com
 o primeiro especialista dela (aprovar o especialista aprova os dois) e nunca vai
-sozinho para produção.
+sozinho para produção. A receção de uma caixa de email, que também é criada pela
+plataforma, aprova-se sozinha.
 
 Aprovar exige: pelo menos uma pergunta de teste, todas marcadas como certas na
 versão atual, o nome de quem aprova igual ao aprovador definido e, num agente,
@@ -379,7 +380,7 @@ class Componente:
         """Num especialista: o principal da área, se ainda não está em produção (aprovam-se juntos)."""
         from . import areas
 
-        if self.tipo != AGENTE or not self.area or areas.e_principal(self):
+        if self.tipo != AGENTE or not self.area or areas.encaminha(self):
             return None
         p = areas.principal_da_area(self.area)
         return p if p is not None and not p.em_producao else None
@@ -416,7 +417,7 @@ class Componente:
                     "The main agent doesn't go to production on its own: it is approved together with the "
                     f"area's first specialist{quem}. Mark all of this agent's tests right, then approve the specialist."
                 )
-        elif self.tipo == AGENTE and self.area and not areas.e_principal(self):
+        elif self.tipo == AGENTE and self.area and not areas.encaminha(self):
             if areas.principal_da_area(self.area) is None:
                 motivos.append(f"The main agent of the {self.area} area is missing (the platform creates it when it syncs).")
         res = self.resultados()

@@ -10,12 +10,14 @@ Só corre na cópia de produção: em teste, o utilizador cola o email na sandbo
 Cada email é marcado com a etiqueta "agentes-recebido" antes de ser entregue,
 para não ser tratado duas vezes.
 
-Para onde vai cada email: o agente com o gatilho é o DONO da caixa (é ele que a
-verifica), mas não é ele que responde a tudo. Havendo áreas com agente principal em
-produção, cada email vai à receção do email ("rececao_email", como a do chat): ela
-escolhe a área dona do pedido e passa-o ao principal dessa área, com o nome e o email
-de quem escreveu; a resposta da área segue como resposta ao email. Sem áreas em
-produção, o email vai ao dono, que responde com email_responder (como antes).
+A caixa é vigiada por UM agente (vigia): a receção da caixa (papel "rececao", fleet/areas.py),
+assim que está em produção. Ela escolhe a área dona do pedido pelos cartões A2A e passa-o ao
+principal dessa área, com o nome e o email de quem escreveu. O que ela responde é enviado pela
+plataforma como resposta ao email.
+
+Enquanto a receção não estiver aprovada, continua a vigiar a caixa o agente que já tinha o gatilho,
+e quem distribui é uma receção interna ("rececao_email", como a do chat). Sem áreas em
+produção, o email vai a esse agente, que responde com email_responder.
 
 Uma resposta a um email de um processo não passa por aqui: volta ao pedido que a esperava (fleet/entradas.py).
 """
@@ -30,6 +32,8 @@ from typing import TYPE_CHECKING, Any
 
 from . import entradas
 from .catalogo import STAGE_PRODUCAO, resumo_email
+from .identidade import email_de
+from .process import CANAL_KEY, PESSOA_KEY
 
 if TYPE_CHECKING:
     from .plataforma import Plataforma
@@ -72,8 +76,39 @@ async def rececao(plataforma: Plataforma | None = None):
     return _rececao["r"]
 
 
+def _da_rececao(inst: Any) -> bool:
+    return inst is not None and inst.fleet_agent.config.papel == "rececao"
+
+
+def vigia(plataforma: Plataforma) -> tuple[str, float] | None:
+    """O agente em produção que vigia a caixa e de quanto em quanto tempo, ou None.
+
+    É só um, mesmo que vários tenham o gatilho: a receção da caixa, se já estiver aprovada.
+    """
+    com_gatilho = [
+        (not _da_rececao(inst), nome, float(g.get("intervalo_segundos", 60)))
+        for (nome, stage), inst in list(plataforma.instancias.items()) if stage == STAGE_PRODUCAO
+        for g in inst.fleet_agent.config.gatilhos if g.get("tipo") == "email_novo"
+    ]
+    return min(com_gatilho)[1:] if com_gatilho else None
+
+
+async def _pela_rececao(plataforma: Plataforma, nome: str, email: dict[str, Any]) -> tuple[dict[str, Any], Any]:
+    """Entrega o email ao agente de receção da caixa. Devolve a resposta e o registo de eventos dele."""
+    pessoa, endereco = parseaddr(email["de"])
+    if not email_de(endereco):
+        raise ValueError(f"The sender has no valid email address: {email['de']}")
+    quem = f"{pessoa} <{email_de(endereco)}>" if pessoa else email_de(endereco)
+    logger.info("Email %s handed to %s", email["email_id"], nome)
+    eventos = plataforma.instancias[(nome, STAGE_PRODUCAO)].fleet_agent.events
+    out = await plataforma.perguntar(
+        nome, STAGE_PRODUCAO, f"Email from {quem}\n{pedido_email(email)}", user_id="gatilho",
+        meta={PESSOA_KEY: quem, CANAL_KEY: CANAL})
+    return out, eventos
+
+
 async def entregar(plataforma: Plataforma, dono: str, email: dict[str, Any]) -> dict[str, Any]:
-    """Trata um email novo: pela receção e pelo principal da área, ou pelo dono da caixa."""
+    """Trata um email novo: pela receção e pelo principal da área, ou pelo agente que vigia a caixa."""
     import uuid
 
     from .catalogo import marcar_lido, responder_no_gmail
@@ -85,21 +120,24 @@ async def entregar(plataforma: Plataforma, dono: str, email: dict[str, Any]) -> 
         except Exception as e:  # noqa: BLE001
             logger.warning("Email %s was used but stays unread: %s", email["email_id"], e)
         return {"processo": True}
-    r = await rececao(plataforma)
-    if r is None:
+    if _da_rececao(plataforma.instancias.get((dono, STAGE_PRODUCAO))):
+        out, eventos = await _pela_rececao(plataforma, dono, email)
+    elif (r := await rececao(plataforma)) is None:
         logger.info("Email %s entregue a %s", email["assunto"], dono)
         return await plataforma.perguntar(dono, STAGE_PRODUCAO, texto_email(email), user_id="gatilho")
-    nome, endereco = parseaddr(email["de"])
-    logger.info("Email %s entregue à receção do email", email["assunto"])
-    out = await r.pedido(endereco or email["de"], nome, pedido_email(email), conversa_id=uuid.uuid4().hex[:16])
+    else:
+        nome, endereco = parseaddr(email["de"])
+        logger.info("Email %s entregue à receção do email", email["assunto"])
+        out = await r.pedido(endereco or email["de"], nome, pedido_email(email), conversa_id=uuid.uuid4().hex[:16])
+        eventos = r.events
     if not out.get("resposta"):
         logger.warning("Email %s: no answer from the areas (%s); left for a person", email["email_id"], out.get("erro"))
         return out
     envio = await asyncio.to_thread(responder_no_gmail, email["email_id"], out["resposta"])
-    r.events.log("email_respondido" if envio["status"] == "ok" else "erro",
-                 f"{parseaddr(envio.get('para', ''))[1] or envio.get('erro', '')}: {envio.get('assunto', '')}",
-                 process_id=out.get("process_id"))
-    r.events.flush()
+    eventos.log("email_respondido" if envio["status"] == "ok" else "erro",
+                f"{parseaddr(envio.get('para', ''))[1] or envio.get('erro', '')}: {envio.get('assunto', '')}",
+                process_id=out.get("process_id"))
+    eventos.flush()
     return {**out, "envio": envio}
 
 
@@ -139,27 +177,22 @@ def novos_emails(maximo: int = 5) -> list[dict[str, Any]]:
 async def ciclo_gatilhos(plataforma: Plataforma, passo: float = 5) -> None:
     from .chat import areas_em_producao
 
-    ultimo: dict[str, float] = {}
+    ultimo = 0.0
     while True:
         await asyncio.sleep(passo)
-        for (nome, stage), inst in list(plataforma.instancias.items()):
-            if stage != STAGE_PRODUCAO:
-                continue
-            for g in inst.fleet_agent.config.gatilhos:
-                if g.get("tipo") != "email_novo":
-                    continue
-                intervalo = float(g.get("intervalo_segundos", 60))
-                if time.time() - ultimo.get(nome, 0) < intervalo:
-                    continue
-                ultimo[nome] = time.time()
-                try:
-                    await areas_em_producao()  # sem registo, os emails ficam por ler e tenta-se depois
-                    emails = await asyncio.to_thread(novos_emails)
-                except Exception as e:  # noqa: BLE001
-                    logger.warning("email_novo trigger of %s: %s", nome, e)
-                    continue
-                for email in emails:
-                    try:
-                        await entregar(plataforma, nome, email)
-                    except Exception:  # noqa: BLE001
-                        logger.exception("Failed to handle email %s in %s", email["email_id"], nome)
+        quem = vigia(plataforma)
+        if quem is None or time.time() - ultimo < quem[1]:
+            continue
+        nome = quem[0]
+        ultimo = time.time()
+        try:
+            await areas_em_producao()  # sem registo, os emails ficam por ler e tenta-se depois
+            emails = await asyncio.to_thread(novos_emails)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("email_novo trigger of %s: %s", nome, e)
+            continue
+        for email in emails:
+            try:
+                await entregar(plataforma, nome, email)
+            except Exception:  # noqa: BLE001
+                logger.exception("Failed to handle email %s in %s", email["email_id"], nome)

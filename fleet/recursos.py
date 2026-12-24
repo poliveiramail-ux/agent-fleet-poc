@@ -8,7 +8,9 @@ dono a vigia, e é ele que encaminha o que lá chega.
 
 Quem é o dono:
   1. o `dono` escrito em fontes.yaml, se houver;
-  2. senão, o primeiro agente (não retirado) que passou a usar o recurso: os que
+  2. senão, numa caixa de email, o agente de receção dela (fleet/areas.py), desde que já esteja
+     em produção: enquanto não for aprovado, o dono anterior continua a vigiá-la;
+  3. senão, o primeiro agente (não retirado) que passou a usar o recurso: os que
      estão em produção primeiro, depois pela data em que foram criados.
 Um agente novo que precise de um recurso sem dono passa a ser o dono dele.
 """
@@ -17,7 +19,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import catalogo, ciclo
+from . import areas, catalogo, ciclo
 from .fontes import carregar_fontes
 
 
@@ -45,7 +47,7 @@ def dono_da_fonte(fonte: str, excluir: str = "") -> str:
         c for c in ciclo.listar(ciclo.AGENTE)
         if c.nome != excluir and c.estado() != ciclo.RETIRADO and fonte in _fontes_do_agente(c)
     ]
-    candidatos.sort(key=lambda c: (not c.em_producao, _criado_em(c)))
+    candidatos.sort(key=lambda c: (not c.em_producao, not areas.e_rececao(c), _criado_em(c)))
     return candidatos[0].nome if candidatos else ""
 
 

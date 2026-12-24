@@ -320,8 +320,8 @@ def validar(proposta: dict[str, Any], anterior: dict[str, Any] | None = None) ->
             atual = None  # foi este processo que o criou: segue o que a proposta disser
         if atual is None and nome not in novos:
             erros.append(f"The agent '{nome}' does not exist. Add it to agentes or use an existing one.")
-        elif atual is not None and areas.e_principal(atual):
-            erros.append(f"{nome} is an area main agent: it only routes. Use a specialist for the step.")
+        elif atual is not None and areas.encaminha(atual):
+            erros.append(f"{nome} is a main agent or a reception: it only routes. Use a specialist for the step.")
         elif atual is not None and atual.estado() == ciclo.RETIRADO:
             erros.append(f"{nome} was retired from production. Use another agent or a new one with another name.")
         elif atual is not None and atual.area and any(not areas.mesma_area(x, atual.area) for x in areas_do_agente):

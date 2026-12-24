@@ -10,6 +10,9 @@ da fonte. Os ids vêm do .env, por isso o ficheiro pode ir para o Git.
         id: ${FERIAS_SHEET_ID}
         descricao: Dados de férias (separadores Colaboradores, Saldos, Pedidos, Feriados)
         dono: marcacao_ferias  # opcional: agente dono (ver fleet/recursos.py)
+      caixa_rh:
+        tipo: gmail
+        area_rececao: Receção de pedidos  # opcional: área do agente de receção, que a plataforma cria (fleet/areas.py)
 """
 
 from __future__ import annotations
@@ -35,6 +38,7 @@ class Fonte:
     descricao: str
     id: str = ""
     dono: str = ""  # agente dono, quando fixado em fontes.yaml
+    area_rececao: str = ""  # numa caixa de email: a área do agente que a recebe e distribui
 
     @property
     def configurada(self) -> bool:
@@ -65,6 +69,7 @@ def carregar_fontes() -> dict[str, Fonte]:
             descricao=cfg.get("descricao", ""),
             id=str(cfg.get("id", "") or ""),
             dono=str(cfg.get("dono", "") or ""),
+            area_rececao=str(cfg.get("area_rececao", "") or "").strip(),
         )
     return fontes
 
