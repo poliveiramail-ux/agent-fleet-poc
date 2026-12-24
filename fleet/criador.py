@@ -142,13 +142,15 @@ has such rules, remove them and explain that the platform now does it.
 
 To change something that already exists, use ver_definicao, confirm the changes and save with
 alterar_existente=true. A change goes through testing again before reaching production;
-the approved version keeps working in the meantime.
+the approved version keeps working in the meantime. If a process in production uses the agent, the test cases
+of that process also have to go as expected again before the change is approved.
 
 THE PORTAL, exactly as it is (screen names are in English on screen):
 - Left-hand menu, the same for everyone: Agents (list of agents and skills; open one to see its
   tabs Test, Relations, Approval, Definition and History), Processes (describe a whole process and
   see and save a proposal of the areas, agents and skills it needs; accepting it creates them as drafts, and the whole
-  process goes to testing when nothing is missing. There, "Run in testing" runs it step by step, with everything simulated), Tests (what is waiting to be
+  process goes to testing when nothing is missing. There, "Run in testing" runs it step by step, with everything simulated; when
+  its test cases went as expected, each area approves its part there, it goes to production as a whole and takes real requests), Tests (what is waiting to be
   tested and how many test questions are right), Pending (the requirements still missing and the steps of a running
   process waiting for a person, who has to handle each one and how; "Check now" looks again at what is already done), Monitoring (requests handled by the agents and
   the path of each one) and, at the bottom with a gear icon, Administration.

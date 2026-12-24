@@ -31,12 +31,12 @@ def mundo(casa, monkeypatch):  # noqa: F811
     """O processo do exemplo, em teste, com um registo e uns agentes falsos; a execução é a real."""
     monkeypatch.setenv("FLEET_EVENTS_FILE", str(casa / "events.csv"))
     monkeypatch.setattr(execucao, "ESPERA_ENTRE_TENTATIVAS", (0, 0))
-    m = SimpleNamespace(pedidos=[], respostas={}, porta=None, casa=casa)
+    m = SimpleNamespace(pedidos=[], respostas={}, porta=None, casa=casa, stages="teste,producao")
     m.cards = {n: cartao(n) for n in ("admissao_colaboradores", "contratos_trabalho", "registo_salarial", "contas_acessos", "saldos_ferias")}
     m.cards["saldos_ferias"]["skills"].append({"name": "saldo-inicial-ferias", "tags": ["x"]})
 
     async def get_card(nome, stages):
-        assert stages == "teste,producao"
+        assert stages == m.stages
         return m.cards.get(nome)
 
     async def listar(stages):
@@ -304,10 +304,14 @@ def test_apagar_o_processo_apaga_as_execucoes(casa):  # noqa: F811
 
     p = {**completa(admissao()), "nome": NOME, "criado": "", "alterado": "", "historico": [], "conversa": []}
     processos.gravar(p)
-    ex = {"id": "proc-0123456789ab", "processo": NOME, "em": "", "passos": [], "historico": []}
+    ex = {"id": "proc-0123456789ab", "processo": NOME, "stage": "teste", "em": "", "passos": [], "historico": []}
     execucao.gravar(ex)
+    execucao.gravar({**ex, "id": "proc-0123456789ac", "stage": "producao", "fim": {}})
+    with pytest.raises(construcao.NaoPode, match="still open"):
+        construcao.apagar(NOME)
+    execucao.gravar({**ex, "id": "proc-0123456789ac", "stage": "producao", "fim": {"em": "x"}})
     construcao.apagar(NOME)
-    assert execucao.todas() == [] and ciclo.listar()
+    assert [e["stage"] for e in execucao.todas()] == ["producao"] and ciclo.listar()
     assert json.dumps(_resposta(types.Part(text="x")).content.parts[0].text)
 
 
@@ -327,6 +331,12 @@ def test_os_dias_uteis_saltam_o_fim_de_semana():
     sabado = datetime(2026, 12, 19, 15, 0, tzinfo=prazos.LISBOA)
     assert prazos.momento(sabado, "1 dia útil").strftime("%a %H:%M") == "Tue 00:00"
     assert prazos.momento(sabado, "1 dia").strftime("%a %H:%M") == "Sun 15:00"
+
+
+def test_os_dias_uteis_saltam_os_feriados():
+    vespera = datetime(2026, 12, 24, 10, 0, tzinfo=prazos.LISBOA)  # quinta; sexta é Natal
+    assert prazos.momento(vespera, "1 dia útil").strftime("%d %H:%M") == "28 10:00"
+    assert {d.strftime("%m-%d") for d in prazos.feriados(2027)} >= {"03-26", "03-28", "05-27", "04-25"}  # os da Páscoa também
 
 
 async def test_sem_resposta_lembra_chama_o_suplente_e_depois_o_dono(mundo, monkeypatch):
@@ -406,7 +416,7 @@ async def test_retirar_um_agente_avisa_os_processos_que_o_usam(mundo):
     from fleet import construcao
 
     assert processos.que_usam("agente", "saldos_ferias") == [
-        {"nome": NOME, "titulo": "Admissão de um colaborador", "passos": [8]}]
+        {"nome": NOME, "titulo": "Admissão de um colaborador", "passos": [8], "em_producao": False}]
     assert processos.que_usam("skill", "saldo-inicial-ferias")[0]["passos"] == [8] and not processos.que_usam("agente", "outro")
     antes = construcao.pendentes()
     ciclo.Componente(ciclo.AGENTE, "saldos_ferias").retirar("Pedro", "teste")

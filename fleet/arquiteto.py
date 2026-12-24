@@ -40,7 +40,10 @@ and the page and the Pending menu list what is still missing and who handles it.
 everything simulated: it pauses when a person has to approve, do or answer something, on the page of the run and in
 Pending. If a deadline passes, the area's substitute and then the process owner are called there too; nothing is ever
 approved for lack of an answer. The platform only works out deadlines such as "2 working days", "48 hours" or "1 week".
-Going to production is not available yet. There are no email notices: they are in the portal.
+When all its test cases went as expected, the approver of each area approves its new agents and skills on the page of the
+process; with the last approval everything goes to production at once. "Start a real request", on the same page, then runs it for real.
+A change after that goes through accepting, testing and approving again, and the approved version keeps working meanwhile.
+There are no email notices: they are in the portal.
 AFTER A PROPOSAL IS ACCEPTED you can still change it: the person then has to accept it again. Agents and
 skills the process already created stay in agentes and skills, with the same names.
 If someone REFUSED a requirement, an access for example, suggest one or two other solutions: ask an agent
@@ -276,6 +279,7 @@ def situacao(nome: str) -> str:
         processos.ALTERADA: "The proposal was accepted, but changed since: the person has to accept it again.",
         processos.REQUISITOS: "The proposal is accepted and its agents and skills are drafts. Requirements are being gathered.",
         processos.TESTE: "The proposal is accepted and its agents and skills are in testing.",
+        processos.PRODUCAO: "The process is in production.",
     }[estado]
     linhas = [f"- {r['estado']}: {r['detalhe']}" + (f" ({r['por']}: {r['nota']})" if r["nota"] else "")
               for r in processos.requisitos(p)] if estado == processos.REQUISITOS else []

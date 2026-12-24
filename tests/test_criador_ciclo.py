@@ -852,7 +852,7 @@ def test_uma_alteracao_com_requisitos_em_falta_nao_entra_em_teste_e_a_producao_c
     base = dict(AGENTE_FALTAS, ferramentas=[{"tipo": "data_hoje"}])
     assert asyncio.run(t["guardar_agente"](**base))["status"] == "ok"
     comp = ciclo.Componente(ciclo.AGENTE, "justificacao_faltas")
-    comp._publicar("Pedro")
+    comp.publicar("Pedro")
     assinar = {"tipo": "assinar_pdf", "descricao": "Assina um PDF"}
     assert asyncio.run(t["guardar_agente"](**dict(base, ferramentas=[assinar], alterar_existente=True)))["status"] == "ok"
     assert comp.estado() == ciclo.PRODUCAO_ALTERADO and not comp.em_teste

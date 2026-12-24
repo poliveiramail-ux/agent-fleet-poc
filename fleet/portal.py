@@ -79,12 +79,18 @@ class RespostaRequisito(BaseModel):
     se_recusar: str = ""
 
 
+class Aprovacao(BaseModel):
+    area: str
+    por: str
+
+
 class NovaExecucao(BaseModel):
     por: str
     pedido: str
     caso: int | None = None
     falhar: int = 0  # o passo em que se simula uma falha
     vezes: str = "uma"  # ver execucao.FALHA_SIMULADA
+    a_serio: bool = False  # um pedido real, com a versão aprovada: escreve e envia mesmo
 
 
 class DecisaoPasso(BaseModel):
@@ -263,10 +269,13 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
     def ver_processos() -> dict[str, Any]:
         return {"processos": processos.listar()}
 
+    def processo_para_portal(nome: str) -> dict[str, Any]:
+        return {**processos.para_portal(nome), "aprovacoes": construcao.aprovacoes(nome)}
+
     @app.get("/api/processos/{nome}")
     def ver_processo(nome: str) -> dict[str, Any]:
         try:
-            return processos.para_portal(nome)
+            return processo_para_portal(nome)
         except LookupError as e:
             raise HTTPException(404, str(e)) from e
 
@@ -297,28 +306,39 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
         modelo = criador_model or getattr(plataforma, "criador_model", None)
         await mudar_processo(nome, lambda: construcao.aceitar(nome, d.por, modelo))
         await plataforma.sincronizar()  # se já estava em teste, pára até ter tudo outra vez
-        return await asyncio.to_thread(processos.para_portal, nome)
+        return await asyncio.to_thread(processo_para_portal, nome)
 
     @app.post("/api/processos/{nome}/requisitos")
     async def responder_requisito(nome: str, r: RespostaRequisito) -> dict[str, Any]:
         await mudar_processo(nome, lambda: construcao.definir(nome, r.id, r.por, r.prazo, r.se_recusar)
                              if r.acao == "definir" else construcao.responder(nome, r.id, r.acao, r.por, r.nota))
-        return await asyncio.to_thread(processos.para_portal, nome)
+        return await asyncio.to_thread(processo_para_portal, nome)
 
     @app.post("/api/processos/{nome}/verificar")
     async def verificar_processo(nome: str) -> dict[str, Any]:
         aprovadores.limpar_cache()
         permissoes.limpar_cache()
         await mudar_processo(nome, lambda: construcao.verificar_fontes(nome))
-        return await asyncio.to_thread(processos.para_portal, nome)
+        return await asyncio.to_thread(processo_para_portal, nome)
 
     @app.post("/api/processos/{nome}/teste")
     async def processo_para_teste(nome: str, d: Decisao) -> dict[str, Any]:
         await mudar_processo(nome, lambda: construcao.passar_a_teste(nome, d.por))
         await plataforma.sincronizar()
-        return await asyncio.to_thread(processos.para_portal, nome)
+        return await asyncio.to_thread(processo_para_portal, nome)
 
-    # --- execuções: correr um processo em teste --------------------------------------
+    @app.post("/api/processos/{nome}/aprovar")
+    async def aprovar_processo(nome: str, a: Aprovacao) -> dict[str, Any]:
+        if await mudar_processo(nome, lambda: construcao.aprovar(nome, a.area, a.por)):
+            await plataforma.sincronizar()
+        return await asyncio.to_thread(processo_para_portal, nome)
+
+    @app.post("/api/processos/{nome}/tirar")
+    async def tirar_processo(nome: str, d: Decisao) -> dict[str, Any]:
+        await mudar_processo(nome, lambda: construcao.tirar_de_producao(nome, d.por, d.motivo))
+        return await asyncio.to_thread(processo_para_portal, nome)
+
+    # --- execuções: correr um processo, em teste ou a sério --------------------------------------
     def executar(fazer: Any) -> Any:
         # No event loop e sem threads: o estado de uma execução só muda num sítio de cada vez.
         try:
@@ -332,6 +352,8 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
 
     @app.post("/api/processos/{nome}/executar")
     async def executar_processo(nome: str, n: NovaExecucao) -> dict[str, Any]:
+        if n.a_serio:
+            return {"id": executar(lambda: execucao.comecar_a_serio(nome, n.pedido, n.por))}
         return {"id": executar(lambda: execucao.comecar(nome, n.pedido, n.por, n.caso, n.falhar, n.vezes))}
 
     @app.get("/api/processos/{nome}/execucoes")
