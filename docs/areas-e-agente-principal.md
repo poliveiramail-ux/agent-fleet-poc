@@ -74,7 +74,8 @@ This guide summarises what is already implemented.
   already in those questions or, failing that, the area's in the approvers Sheet. Until it is approved, it follows the template and those questions. If the area is not in the approvers Sheet, it stays as a draft.
 - It answers nothing itself. It picks the area that owns the request from the A2A cards in the
   registry and passes the email, with the sender's name and address, to that area's main agent. If the email mixes
-  areas, each one gets its part and the reply puts the answers together. The
+  areas, each one gets its part and the reply puts the answers together. Like a main agent, it gives the
+  answers word for word with `entregar_respostas`. The
   platform sends its answer as the reply, always to the address in From: a Reply-To is ignored,
   because the answer can have data of the person that From identifies. A request that no area handles, or with a doubtful owner, is
   logged for a person (`sem_dono`, `triagem`).

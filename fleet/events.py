@@ -141,21 +141,22 @@ class EventLogger:
         if self.backend == "sheet":
             _sheet.juntar(row)
         else:
-            self._executor.submit(self._write_safe, row)
+            # O ficheiro é o do momento do evento, não o do momento em que a thread o escreve.
+            path = Path(os.environ.get("FLEET_EVENTS_FILE", "process-events.csv"))
+            self._executor.submit(self._write_safe, row, path)
 
     def flush(self, timeout: float = 10) -> None:
         """Espera que os eventos pendentes sejam escritos no ficheiro local. Os da Sheet não fazem ninguém esperar."""
         self._executor.submit(lambda: None).result(timeout=timeout)
 
     # --- escrita -----------------------------------------------------------
-    def _write_safe(self, row: list[str]) -> None:
+    def _write_safe(self, row: list[str], path: Path) -> None:
         try:
-            self._write_csv(row)
+            self._write_csv(row, path)
         except Exception:  # noqa: BLE001 - o registo nunca pode derrubar o agente
             logger.exception("Falha ao registar evento %s", row[4])
 
-    def _write_csv(self, row: list[str]) -> None:
-        path = Path(os.environ.get("FLEET_EVENTS_FILE", "process-events.csv"))
+    def _write_csv(self, row: list[str], path: Path) -> None:
         with _ficheiro_lock:
             new_file = not path.exists()
             path.parent.mkdir(parents=True, exist_ok=True)
