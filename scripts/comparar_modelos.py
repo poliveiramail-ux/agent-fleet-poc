@@ -311,7 +311,9 @@ async def rotas(args, medidor: Medidor, gravar) -> None:
                 shutil.rmtree(casa / "caminhos", ignore_errors=True)  # cada pedido descobre de novo
                 limpa = len(medidor.chamadas)
                 t0 = time.monotonic()
-                r = await chat.pedido("ana.silva@exemplo.pt", "Ana Silva", q["pergunta"], uuid.uuid4().hex)
+                # Whoever writes their email in the question is that person.
+                dito = re.search(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", q["pergunta"])
+                r = await chat.pedido(dito[0] if dito else args.pessoa, "" if dito else args.nome, q["pergunta"], uuid.uuid4().hex)
                 segundos = round(time.monotonic() - t0, 1)
                 for inst in plat.instancias.values():
                     inst.fleet_agent.events.flush()
@@ -519,6 +521,8 @@ def main() -> None:
     p.add_argument("--esforco", default="low", help="effort for Claude models")
     p.add_argument("--raciocinio", help="creator only: thinking level for Gemini (default: the model's own, as in the platform)")
     p.add_argument("--base", type=Path, help="copy of the platform folder (rotas only)")
+    p.add_argument("--pessoa", default="ana.silva@exemplo.pt", help="rotas only: email of who asks; with --base, one that is in the Sheets")
+    p.add_argument("--nome", default="Ana Silva", help="rotas only: name of who asks")
     p.add_argument("--cenarios", nargs="*", help="creator scenarios to run (default: all)")
     p.add_argument("--repeticoes", type=int, default=1)
     p.add_argument("--turnos", type=int, default=12)

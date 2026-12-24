@@ -101,7 +101,7 @@ This guide summarises what is already implemented.
   `McpToolset` when `FLEET_MCP_URL` is set (it is in docker-compose); without it, the same
   tools run in the agent's process.
 - Only the technical team adds tools to the catalogue. If the creator needs one that
-  doesn't exist, it saves the agent as a **draft** with the tool in `ferramentas_pedidas`
+  doesn't exist, it saves the agent or skill as a **draft** with the tool in `ferramentas_pedidas`
   and a `ferramenta_em_falta` pending item is left for the technical team. Once the tool is in
   the catalogue, the agent starts using it and goes to testing.
 - **Per-area permissions**: the `Ferramentas` tab of the approvers Sheet

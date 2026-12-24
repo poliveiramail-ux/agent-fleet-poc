@@ -121,6 +121,9 @@ When a call to an agent fails, the platform tries up to 3 times in all; when the
 attempt tells the agent what happened and to check first what was already done. Then a person decides. An agent that is
 gone from the registry isn't tried again. To see this happen, choose **Simulate a failure in** when you start a run.
 
+An agent that says a step is done, or is waiting for a reply, when no tool changed or sent anything is asked once more. If it still did
+nothing, the step waits for a person to check. The platform goes by the tools that ran, not by what the agent says.
+
 ### Stopping halfway
 
 When a run is stopped, each step that was done or started asks if it was undone or stays as it is, and the process owner
@@ -170,6 +173,17 @@ It works like a run in testing, with these differences:
 - When an earlier step is repeated, the steps after it are told what they had already done, so that they correct it instead of doing it twice.
 - Stopping a request doesn't undo anything. The platform asks, step by step, what was undone.
 
+### Nothing before the approval
+
+When a person has to approve something, the platform checks every action that changes data or sends emails before it happens:
+
+- **Outside the process.** An agent or skill created for the process only changes data or sends emails inside a request of that process. Other agents still find
+  it and ask it questions, but someone who writes to the inbox can't get the action done without the approval. Agents that already existed keep doing what they did.
+- **Ahead of time.** In a step, an agent can't do what a later step does while an approval is missing, even if it has the tool. When both steps use the
+  same tool, for example to send two different emails, the model is asked which step the action belongs to, and without a clear answer it isn't done.
+
+What was stopped is in Monitoring, as *Stopped by the platform*. This also applies in testing. The code is in `fleet/travao.py`.
+
 There is no login: the names typed are not verified, so anyone who can open the portal can start a real request, decide a step or approve.
 
 ### Emails of a request
@@ -181,6 +195,7 @@ answers the step that is waiting for it, instead of opening another one.
   new ones. The sender's address is what the email says: it isn't proof of who wrote it.
 - An automatic reply ("I'm on holiday"), or an email that no step is waiting for, is shown on the page of the request and in Pending for a person to read.
 - Attachments aren't read. The step gets their names, and the files stay in the inbox.
+- Emails sent from the inbox's own address are ignored, so that the platform never answers itself.
 - The inbox is only watched while some production agent has the `email_novo` trigger.
 
 The person who made the request isn't told when it ends, unless the process has a step for that.

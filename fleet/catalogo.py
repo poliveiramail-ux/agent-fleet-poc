@@ -31,7 +31,7 @@ from typing import Any, Callable
 
 from google.adk.tools import ToolContext
 
-from . import entradas
+from . import entradas, identidade
 from .events import get_event_logger
 from .fontes import Fonte, obter_fonte
 from .texto import normalize, tokens
@@ -154,8 +154,15 @@ def _build_sheet_ler(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[..., A
             linhas = ws.get_all_records()
         except Exception as e:  # noqa: BLE001
             return {"status": "erro", "erro": str(e)}
+        cabecalho = list(linhas[0]) if linhas else []
+        por_email = bool(coluna_filtro) and identidade.coluna_de_email(coluna_filtro)
         if coluna_filtro:
-            linhas = [r for r in linhas if _same(r.get(coluna_filtro, ""), valor_filtro)]
+            if erro := identidade.erro_de_procura(cabecalho, coluna_filtro, valor_filtro):
+                return {"status": "erro", "erro": erro}
+            valor = (por_email and identidade.email_de(valor_filtro)) or valor_filtro
+            linhas = [r for r in linhas if _same(r.get(coluna_filtro, ""), valor)]
+        if not por_email:
+            linhas = identidade.sem_nomes(linhas, cabecalho)
         ctx.log(tool_context, "sheet_lida", f"{fonte.nome}/{separador} ({len(linhas)} rows)")
         return {"status": "ok", "separador": separador, "linhas": linhas[:200], "total": len(linhas)}
 
@@ -166,8 +173,11 @@ def _build_sheet_ler(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[..., A
         coluna_filtro: optional, name of a column to filter on.
         valor_filtro: value that column must have (ignores case and accents).
 
+    For a person's rows, filter on the email column with that person's email: filtering on a name is refused.
+
     Returns:
-        The rows as column -> value dictionaries (at most 200).
+        The rows as column -> value dictionaries (at most 200). People's names only come when you filter
+        by email; otherwise the email says whose row it is.
     """
     return [_named(fn, f"ler_{fonte.nome}", doc)]
 
@@ -185,6 +195,11 @@ def _build_sheet_acrescentar(cfg: dict[str, Any], ctx: Contexto) -> list[Callabl
         desconhecidas = [k for k in valores if k not in cabecalho]
         if desconhecidas:
             return {"status": "erro", "erro": f"Unknown columns: {desconhecidas}. Columns: {cabecalho}"}
+        emails = [c for c in cabecalho if identidade.coluna_de_email(c)]
+        if emails and any(valores.get(c) for c in identidade.colunas_de_nome(cabecalho)) and not any(
+                identidade.email_de(valores.get(c)) for c in emails):
+            return {"status": "erro", "erro": (
+                f"People are identified by email, never by name: fill in '{emails[0]}' too. If you don't have it, ask for it.")}
         if ctx.simular:
             return ctx.simulado(tool_context, f"acrescentar_linha_{fonte.nome}", dados)
         ws.append_row([valores.get(c, "") for c in cabecalho], value_input_option="USER_ENTERED")
@@ -230,6 +245,8 @@ def _build_sheet_atualizar(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[
             return {"status": "erro", "erro": str(e)}
         if coluna_chave not in cabecalho or any(k not in cabecalho for k in alteracoes):
             return {"status": "erro", "erro": f"Existing columns: {cabecalho}"}
+        if erro := identidade.erro_de_procura(cabecalho, coluna_chave, valor_chave):
+            return {"status": "erro", "erro": erro}
         encontradas = [i for i, r in enumerate(linhas) if _same(r.get(coluna_chave, ""), valor_chave)]
         if len(encontradas) != 1:
             return {
@@ -248,7 +265,7 @@ def _build_sheet_atualizar(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[
 
     Args:
         separador: name of the tab.
-        coluna_chave: column that identifies the row (e.g. "ID").
+        coluna_chave: column that identifies the row (e.g. "ID"). For a person, the email column, never the name.
         valor_chave: value of that column in the row to change.
         alteracoes: dictionary column_name -> new value.
 
@@ -464,12 +481,14 @@ def responder_no_gmail(email_id: str, texto: str, simular: bool = False) -> dict
     msg.set_content(texto)
     try:
         _send(msg, original.get("threadId"))
-        _gmail().users().messages().modify(
-            userId="me", id=email_id, body={"removeLabelIds": ["UNREAD"]}
-        ).execute()
+        marcar_lido(email_id)
     except Exception as e:  # noqa: BLE001
         return {"status": "erro", "erro": str(e)}
     return {"status": "ok", **dados}
+
+
+def marcar_lido(email_id: str) -> None:
+    _gmail().users().messages().modify(userId="me", id=email_id, body={"removeLabelIds": ["UNREAD"]}).execute()
 
 
 def _build_email_responder(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[..., Any]]:
@@ -501,7 +520,7 @@ def _build_email_enviar(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[...
         """Sends a new email from the HR inbox.
 
         Args:
-            para: recipient's email address.
+            para: recipient's email address, exactly as the request or a tool gave it. Never guess one: without it, ask for it.
             assunto: email subject.
             texto: email body.
 
@@ -713,6 +732,22 @@ def altera_dados(funcao: str) -> bool:
     """Uma função, pelo nome que o modelo vê, altera dados ou envia emails?"""
     return any(re.fullmatch(re.escape(n).replace(r"\{fonte\}", ".+"), funcao)
                for t in CATALOGO.values() if t.altera for n in t.funcoes)
+
+
+def estado_da_resposta(r: Any) -> str:
+    """ok, simulado, erro... do que uma ferramenta devolveu, também quando a resposta vem do servidor MCP."""
+    if not isinstance(r, dict):
+        return "ok"
+    if r.get("isError"):
+        return "error"
+    dentro = r.get("structuredContent")
+    return str((dentro if isinstance(dentro, dict) else r).get("status", "ok"))
+
+
+def tem_funcao(cfgs: list[dict[str, Any]], funcao: str) -> bool:
+    """Alguma destas ferramentas (tipo e fonte) dá ao modelo a função com este nome?"""
+    return any(n.replace("{fonte}", c.get("fonte") or "") == funcao
+               for c in cfgs if (t := CATALOGO.get(c.get("tipo", ""))) for n in t.funcoes)
 
 
 def usa_agentes(cfgs: list[dict[str, Any]]) -> bool:

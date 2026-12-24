@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import logging
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -15,12 +16,12 @@ from google.adk.models import BaseLlm
 from google.adk.tools import ToolContext
 from google.adk.tools.skill_toolset import SkillToolset
 
-from . import caminhos, cartoes, catalogo, entradas, registry_client
+from . import caminhos, cartoes, catalogo, entradas, execucao, identidade, registry_client, travao
 from .a2a_tools import anotar_listados, make_a2a_tools
 from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
 from .events import get_event_logger
-from .process import CONSULTA_KEY, PASSO_KEY, SIMULAR_KEY, caller_from_a2a_metadata, ensure_process_id, metadado
+from .process import CONSULTA_KEY, PASSO_KEY, PESSOA_KEY, PROCESS_ID_KEY, SIMULAR_KEY, caller_from_a2a_metadata, ensure_process_id, metadado
 from .skills import LoadedSkill, load_local_tools, load_skill
 from .telemetry import instrument_app, setup_tracing
 
@@ -63,9 +64,11 @@ ANTHROPIC_PREFIX = "anthropic/"
 # milhares de tokens a pensar (cerca de 20 s) antes de responder.
 #   FLEET_RACIOCINIO_ENCAMINHAR  receção do chat e principais, que só encaminham (omissão minimal)
 #   FLEET_RACIOCINIO             especialistas (omissão low)
-# Valores: minimal | low | medium | high | auto (auto = o Gemini decide). Um agente pode
-# escolher o seu no agent.yaml (raciocinio:).
+# Valores: minimal | low | medium | high | auto (auto = o modelo decide). Um agente pode
+# escolher o seu no agent.yaml (raciocinio:). No Claude é o esforço (effort), que começa em
+# low: minimal passa a low. Só o aceitam os modelos a partir da geração 4.6.
 NIVEIS_RACIOCINIO = {"minimal", "low", "medium", "high"}
+CLAUDE = re.compile(r"claude-[a-z]+-(\d+)(?:-(\d{1,2}))?(?![\d])")
 LAST_ANSWER_KEY = "temp:fleet_ultima_resposta"
 CANAIS = {"portal": "portal", "sandbox": "portal (test)", "testes": "test questions", "gatilho": "email inbox"}
 
@@ -94,10 +97,20 @@ def resolve_model(model: str | BaseLlm) -> str | BaseLlm:
     return model
 
 
-def raciocinio_de(model: str | BaseLlm, encaminha: bool, escolhido: str = "") -> str | None:
-    """Nível de raciocínio a pedir ao modelo, ou None para não mexer (modelos não Gemini, auto)."""
+def _nome_do_modelo(model: str | BaseLlm) -> str:
     nome = model if isinstance(model, str) else getattr(model, "model", "")
-    if not isinstance(nome, str) or not nome.startswith("gemini-"):
+    return nome.removeprefix(ANTHROPIC_PREFIX) if isinstance(nome, str) else ""
+
+
+def _claude_com_esforco(nome: str) -> bool:
+    m = CLAUDE.match(nome)
+    return bool(m) and (int(m[1]), int(m[2] or 0)) >= (4, 6)
+
+
+def raciocinio_de(model: str | BaseLlm, encaminha: bool, escolhido: str = "") -> str | None:
+    """Nível de raciocínio a pedir ao modelo, ou None para não mexer (auto, ou modelos que não o aceitam)."""
+    nome = _nome_do_modelo(model)
+    if not nome.startswith("gemini-") and not _claude_com_esforco(nome):
         return None
     if escolhido:
         nivel = escolhido
@@ -118,6 +131,10 @@ def config_raciocinio(model: str | BaseLlm, encaminha: bool, escolhido: str = ""
     nivel = raciocinio_de(model, encaminha, escolhido)
     if nivel is None:
         return None
+    if _claude_com_esforco(_nome_do_modelo(model)):
+        from google.adk.models.anthropic_llm import AnthropicGenerateContentConfig
+
+        return AnthropicGenerateContentConfig(effort="low" if nivel == "minimal" else nivel)
     from google.genai import types
 
     return types.GenerateContentConfig(
@@ -348,7 +365,7 @@ class FleetAgent:
                     additional_tools=[t for s in self.skills for t in s.tools],
                 )
             )
-        instruction = cfg.instruction.strip()
+        instruction = cfg.instruction.strip() + "\n" + identidade.INSTRUCAO
         if self.calls_agents and cfg.papel != "principal":
             instruction += "\n" + A2A_INSTRUCTION
         if cfg.papel == "principal":
@@ -370,7 +387,7 @@ class FleetAgent:
             generate_content_config=config_raciocinio(model, cfg.papel == "principal", cfg.raciocinio),
             before_agent_callback=self._before_agent,
             after_agent_callback=self._after_agent,
-            before_model_callback=self._before_model if self.calls_agents else None,
+            before_model_callback=self._before_model,
             after_model_callback=self._after_model,
             before_tool_callback=self._before_tool,
             after_tool_callback=self._after_tool,
@@ -391,8 +408,10 @@ class FleetAgent:
         return None
 
     def _before_model(self, callback_context, llm_request):
-        """Junta às instruções os caminhos já descobertos (mudam sem reconstruir o agente)."""
-        if texto := caminhos.instrucao(self.config.name, self.stage):
+        """Junta às instruções o que muda de pedido para pedido: quem pede e os caminhos já descobertos."""
+        if texto := identidade.de_quem_e(metadado(callback_context.run_config, PESSOA_KEY)):
+            llm_request.append_instructions([texto])
+        if self.calls_agents and (texto := caminhos.instrucao(self.config.name, self.stage)):
             llm_request.append_instructions([texto])
         return None
 
@@ -405,8 +424,8 @@ class FleetAgent:
                 callback_context.state[LAST_ANSWER_KEY] = text.strip()
         return None
 
-    def _before_tool(self, tool, args, tool_context):
-        """Trava as alterações que este pedido não pode fazer (ver SIMULAR_KEY em fleet/process.py)."""
+    async def _before_tool(self, tool, args, tool_context):
+        """Trava as alterações que este pedido não pode fazer (ver SIMULAR_KEY em fleet/process.py e fleet/travao.py)."""
         if tool.name not in REGISTOS_DO_PRINCIPAL and not catalogo.altera_dados(tool.name):
             return None
         pedido = getattr(tool_context, "run_config", None)
@@ -414,13 +433,31 @@ class FleetAgent:
             return {"status": "error", "error": (
                 "This is a request for help from another agent of a process: you can answer it, but not change data. "
                 "The platform gives you that work when the step starts. Say so in your answer.")}
+        if tool.name not in REGISTOS_DO_PRINCIPAL and (motivo := await self._travao(pedido, tool.name, dict(args or {}))):
+            self.events.log("acao_travada", f"{tool.name}: {motivo}", tool_context=tool_context)
+            return {"status": "error", "error": motivo}
         if self.stage == catalogo.STAGE_PRODUCAO and metadado(pedido, SIMULAR_KEY):
             return self.ctx.simulado(tool_context, tool.name, dict(args or {}))
         return None
 
+    async def _travao(self, pedido, funcao: str, args: dict[str, Any]) -> str:
+        """Porque é que esta alteração não pode ser feita sem uma autorização, ou ""."""
+        simulado = self.stage != catalogo.STAGE_PRODUCAO or metadado(pedido, SIMULAR_KEY)
+        if not (passo := metadado(pedido, PASSO_KEY)):
+            return "" if simulado else travao.fora_de_um_passo(self.config.name, self.skills, self.config.ferramentas, funcao)
+        try:
+            return await travao.antes_da_hora(metadado(pedido, PROCESS_ID_KEY), int(passo), funcao, args, self.agent.canonical_model,
+                                              self.agent.generate_content_config)
+        except LookupError:
+            return "" if simulado else "Nothing was done: the platform can't find the request this step belongs to."
+
     def _after_tool(self, tool, args, tool_context, tool_response):
         """Regista cada ferramenta usada e o resultado (ok, erro, simulado)."""
-        status = tool_response.get("status", "ok") if isinstance(tool_response, dict) else "ok"
+        status = catalogo.estado_da_resposta(tool_response)
+        pedido = getattr(tool_context, "run_config", None)
+        if status in ("ok", "simulado") and catalogo.altera_dados(tool.name) and (passo := metadado(pedido, PASSO_KEY)):
+            with contextlib.suppress(LookupError):
+                execucao.marcar_acao(metadado(pedido, PROCESS_ID_KEY), int(passo))
         resumo = ", ".join(f"{k}={str(v)[:60]}" for k, v in (args or {}).items())
         self.events.log("ferramenta", f"{tool.name} [{status}] {resumo}", tool_context=tool_context)
         return None

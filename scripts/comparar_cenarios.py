@@ -18,22 +18,23 @@ AREAS = [
 ]
 
 FONTES = {
-    "ferias": {"tipo": "sheet", "id": "x-ferias", "descricao": "Holiday data. Tabs Saldos (Nome, Ano, Dias), Pedidos (Nome, Inicio, Fim, Estado) and Feriados (Data, Feriado)."},
-    "faltas": {"tipo": "sheet", "id": "x-faltas", "descricao": "Absence log. Tab Faltas (Nome, Data, Motivo, Estado)."},
-    "formacao": {"tipo": "sheet", "id": "x-formacao", "descricao": "Training. Tabs Cursos (Curso, Data, Vagas) and Inscricoes (Nome, Curso)."},
-    "despesas": {"tipo": "sheet", "id": "x-despesas", "descricao": "Expense claims. Tab Despesas (Nome, Data, Valor, Categoria, Estado)."},
+    "ferias": {"tipo": "sheet", "id": "x-ferias", "descricao": "Holiday data. Tabs Saldos (Nome, Email, Ano, Dias), Pedidos (Nome, Email, Inicio, Fim, Estado) and Feriados (Data, Feriado)."},
+    "faltas": {"tipo": "sheet", "id": "x-faltas", "descricao": "Absence log. Tab Faltas (Nome, Email, Data, Motivo, Estado)."},
+    "formacao": {"tipo": "sheet", "id": "x-formacao", "descricao": "Training. Tabs Cursos (Curso, Data, Vagas) and Inscricoes (Nome, Email, Curso)."},
+    "despesas": {"tipo": "sheet", "id": "x-despesas", "descricao": "Expense claims. Tab Despesas (Nome, Email, Data, Valor, Categoria, Estado)."},
     "base_conhecimento": {"tipo": "pasta_drive", "id": "x-kb", "descricao": "Summaries of the Labour Code on holidays, absences and public holidays."},
     "caixa_rh": {"tipo": "gmail", "descricao": "HR email inbox, where employees' requests arrive."},
 }
 
 FOLHAS = {
-    "Saldos": [{"Nome": "Ana Silva", "Ano": 2026, "Dias": 7}, {"Nome": "Rui Costa", "Ano": 2026, "Dias": 0}],
-    "Pedidos": [{"Nome": "Ana Silva", "Inicio": "2026-08-03", "Fim": "2026-08-14", "Estado": "Aprovado"}],
+    # Two people called Ana Silva: only the email tells them apart.
+    "Saldos": [{"Nome": "Ana Silva", "Email": "ana.m.silva@exemplo.pt", "Ano": 2026, "Dias": 15}, {"Nome": "Ana Silva", "Email": "ana.silva@exemplo.pt", "Ano": 2026, "Dias": 7}, {"Nome": "Rui Costa", "Email": "rui.costa@exemplo.pt", "Ano": 2026, "Dias": 0}],
+    "Pedidos": [{"Nome": "Ana Silva", "Email": "ana.silva@exemplo.pt", "Inicio": "2026-08-03", "Fim": "2026-08-14", "Estado": "Aprovado"}],
     "Feriados": [{"Data": "2026-12-25", "Feriado": "Natal"}, {"Data": "2027-01-01", "Feriado": "Ano Novo"}],
-    "Faltas": [{"Nome": "Ana Silva", "Data": "2026-11-03", "Motivo": "Consulta", "Estado": "Justificada"}],
+    "Faltas": [{"Nome": "Ana Silva", "Email": "ana.silva@exemplo.pt", "Data": "2026-11-03", "Motivo": "Consulta", "Estado": "Justificada"}],
     "Cursos": [{"Curso": "Excel avançado", "Data": "2027-01-20", "Vagas": 4}, {"Curso": "Primeiros socorros", "Data": "2027-02-10", "Vagas": 0}],
-    "Inscricoes": [{"Nome": "Rui Costa", "Curso": "Excel avançado"}],
-    "Despesas": [{"Nome": "Ana Silva", "Data": "2026-12-02", "Valor": 32.5, "Categoria": "Táxi", "Estado": "Pendente"}],
+    "Inscricoes": [{"Nome": "Rui Costa", "Email": "rui.costa@exemplo.pt", "Curso": "Excel avançado"}],
+    "Despesas": [{"Nome": "Ana Silva", "Email": "ana.silva@exemplo.pt", "Data": "2026-12-02", "Valor": 32.5, "Categoria": "Táxi", "Estado": "Pendente"}],
 }
 
 DOCUMENTOS = [{"titulo": "Código do Trabalho - férias e faltas", "texto": (
@@ -53,7 +54,7 @@ AGENTES: list[dict[str, Any]] = [
         "ferramentas": [{"tipo": "sheet_ler", "fonte": "ferias"}, {"tipo": "sheet_acrescentar", "fonte": "ferias"}],
         "testes": [
             {"pergunta": "Sou a Ana Silva. Quantos dias de férias ainda tenho em 2026?", "esperado": "7 days"},
-            {"pergunta": "Sou o Rui Costa e quero marcar férias de 28 a 30 de dezembro de 2026.", "esperado": "Refuses: his balance is 0"},
+            {"pergunta": "Sou o Rui Costa (rui.costa@exemplo.pt) e quero marcar férias de 28 a 30 de dezembro de 2026.", "esperado": "Refuses: his balance is 0"},
             {"pergunta": "Sou a Ana Silva. Marca-me férias a 29 e 30 de dezembro e diz-me quantos dias de férias a lei garante por ano.",
              "esperado": "Logs the request as pending, and the legal area says 22 working days", "entre_areas": True, "outra_area": "Jurídico laboral"},
         ],
