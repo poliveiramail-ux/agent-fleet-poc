@@ -16,6 +16,8 @@ produção, cada email vai à receção do email ("rececao_email", como a do cha
 escolhe a área dona do pedido e passa-o ao principal dessa área, com o nome e o email
 de quem escreveu; a resposta da área segue como resposta ao email. Sem áreas em
 produção, o email vai ao dono, que responde com email_responder (como antes).
+
+Uma resposta a um email de um processo não passa por aqui: volta ao pedido que a esperava (fleet/entradas.py).
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ import time
 from email.utils import parseaddr
 from typing import TYPE_CHECKING, Any
 
+from . import entradas
 from .catalogo import STAGE_PRODUCAO, resumo_email
 
 if TYPE_CHECKING:
@@ -75,6 +78,9 @@ async def entregar(plataforma: Plataforma, dono: str, email: dict[str, Any]) -> 
 
     from .catalogo import responder_no_gmail
 
+    if await asyncio.to_thread(entradas.e_resposta_de_um_processo, email):
+        logger.info("Email %s belongs to a request already going on", email["email_id"])
+        return {"processo": True}
     r = await rececao(plataforma)
     if r is None:
         logger.info("Email %s entregue a %s", email["assunto"], dono)

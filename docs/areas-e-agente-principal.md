@@ -63,6 +63,7 @@ This guide summarises what is already implemented.
   chat's reception). It picks the area that owns the request and passes it, with the
   sender's name and email, to that area's main agent; the area's answer is sent as the
   reply. Without areas in production, the owner gets the email and replies itself.
+  A reply to an email of a running process goes back to that request (see `processos.md`).
 - The creator shows the owners with `ver_donos_de_recursos`.
 
 ## Finding other agents, and the links that are kept

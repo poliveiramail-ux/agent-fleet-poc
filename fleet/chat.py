@@ -42,7 +42,7 @@ from .builder import LAST_ANSWER_KEY, config_raciocinio, resolve_model
 from .catalogo import STAGE_PRODUCAO
 from .events import get_event_logger
 from .paths import home
-from .process import PROCESS_ID_KEY, current_process_id, ensure_process_id
+from .process import CANAL_KEY, PESSOA_KEY, PROCESS_ID_KEY, current_process_id, ensure_process_id
 from .texto import normalize
 
 logger = logging.getLogger(__name__)
@@ -66,7 +66,7 @@ How you work:
 5. If no area handles the subject, say so plainly and list what the areas do handle.
    Never make up an answer.
 6. Give the employee the area's answer faithfully, and say which area answered, for example
-   "(Labour law)". Do not talk about agents, tools, tests or the platform.
+   "(Labour law)". If it gives a request number (proc-...), always include it. Do not talk about agents, tools, tests or the platform.
 Reply in the language the employee writes in.
 """.strip()
 
@@ -196,7 +196,7 @@ class Chat:
         return areas_disponiveis
 
     def _ferramenta_perguntar(self):
-        events, nome_rececao, descricao_canal = self.events, self.nome, self.descricao_canal
+        events, nome_rececao, descricao_canal, canal = self.events, self.nome, self.descricao_canal, self.canal
 
         async def perguntar_area(area: str, pedido: str, tool_context: ToolContext) -> dict[str, Any]:
             """Passes the employee's request to an area and returns the area's answer.
@@ -224,7 +224,7 @@ class Chat:
             quem = f"{nome} <{email}>" if nome and email else (nome or email)
             mensagem = f"Request from the employee {quem}, through the {descricao_canal}:\n{pedido}"
             process_id = current_process_id(tool_context)
-            meta: dict[str, Any] = {CALLER_KEY: nome_rececao}
+            meta: dict[str, Any] = {CALLER_KEY: nome_rececao, PESSOA_KEY: quem, CANAL_KEY: canal}
             if process_id:
                 meta[PROCESS_ID_KEY] = process_id
             chave = f"a2a_context:{principal}"

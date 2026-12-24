@@ -380,6 +380,11 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
         executar(lambda: execucao.desfazer(id_, numero, d.estado, d.por, d.nota))
         return execucao.para_portal(id_)
 
+    @app.post("/api/execucoes/{id_}/emails/{indice}/visto")
+    async def email_visto(id_: str, indice: int, d: Decisao) -> dict[str, Any]:
+        executar(lambda: execucao.ver_email(id_, indice, d.por))
+        return execucao.para_portal(id_)
+
     @app.post("/api/execucoes/{id_}/veredicto")
     async def avaliar_execucao(id_: str, v: Veredicto) -> dict[str, Any]:
         executar(lambda: execucao.avaliar(id_, v.certo, v.por, v.nota))

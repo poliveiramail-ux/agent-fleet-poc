@@ -25,6 +25,8 @@ PROCESS_ID_ATTRIBUTE = "fleet.process_id"
 #   consulta  outro agente do processo pede ajuda: pode responder, mas não alterar dados, porque
 #             isso é um passo e só a plataforma o começa
 SIMULAR_KEY, PASSO_KEY, CONSULTA_KEY = "simular", "passo", "consulta"
+# Quem fez o pedido ("Nome <email>") e por onde: postos pela receção, para um processo saber de quem é.
+PESSOA_KEY, CANAL_KEY = "pessoa", "canal"
 
 
 def new_process_id() -> str:
@@ -73,6 +75,7 @@ def que_segue(run_config: Any, em_teste: bool, encaminha: bool) -> dict[str, str
         out[CONSULTA_KEY] = "1"
     elif passo := metadado(run_config, PASSO_KEY):
         out[PASSO_KEY if encaminha else CONSULTA_KEY] = passo if encaminha else "1"
+    out.update({k: v for k in (PESSOA_KEY, CANAL_KEY) if (v := metadado(run_config, k))})
     return out
 
 

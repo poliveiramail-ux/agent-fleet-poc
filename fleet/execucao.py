@@ -212,12 +212,16 @@ def comecar(nome: str, pedido: str, por: str, caso: int | None = None, falhar: i
     })
 
 
-def comecar_a_serio(nome: str, pedido: str, por: str) -> str:
-    """Começa um pedido real, com a versão aprovada do processo."""
+def comecar_a_serio(nome: str, pedido: str, por: str, id_: str = "", canal: str = "portal", email: str = "") -> str:
+    """Começa um pedido real, com a versão aprovada do processo. id_: o número já dado a quem pediu (fleet/entradas.py)."""
+    if id_ and _ficheiro(id_).is_file():
+        return id_  # já tinha começado
     aprovado = processos.ler(nome).get("publicado")
     if not aprovado:
         raise NaoPode("The process isn't in production, so it doesn't take real requests.")
-    return _comecar(nome, aprovado, STAGE_PRODUCAO, pedido, por, {"caso": None, "aprovado_em": aprovado["em"]})
+    return _comecar(nome, aprovado, STAGE_PRODUCAO, pedido, por, {
+        "caso": None, "aprovado_em": aprovado["em"], "canal": canal, "email": email, "enviados": [], "recebidos": [],
+        **({"id": id_} if id_ else {})})
 
 
 def _comecar(nome: str, p: dict[str, Any], stage: str, pedido: str, por: str, extra: dict[str, Any]) -> str:
@@ -232,7 +236,7 @@ def _comecar(nome: str, p: dict[str, Any], stage: str, pedido: str, por: str, ex
                     "resultado": "", "contexto": []} for x in p["passos"]],
         "historico": [],
     }
-    _registo(ex).log("pedido_recebido", f"via portal: {ex['pedido']}", process_id=ex["id"])
+    _registo(ex).log("pedido_recebido", f"via {ex.get('canal', 'portal')}: {ex['pedido']}", process_id=ex["id"])
     gravar(ex)
     avancar(ex["id"])
     return ex["id"]
@@ -433,9 +437,65 @@ async def _tentar(id_: str, numero: int, versao: str) -> tuple[float, str] | Non
         p["espera"] = detalhe
         gravar(ex)
         avancar(id_)
+        _usar_emails(id_)  # a resposta pode ter chegado antes de o agente dizer que esperava por ela
     except LookupError:
         logger.info("Run %s was deleted while step %s was running", id_, numero)
     return None
+
+
+# --- emails de um pedido a sério (fleet/entradas.py) --------------------------------------------
+def email_enviado(id_: str, numero: int, para: str) -> None:
+    ex = ler(id_)
+    ex["enviados"].append({"passo": numero, "para": para, "em": ciclo.agora()})
+    gravar(ex)
+
+
+def email_recebido(id_: str, de: str, texto: str, automatico: bool) -> None:
+    """Uma resposta automática ("estou de férias") não responde a nada: fica para uma pessoa ver."""
+    ex = ler(id_)
+    ex["recebidos"].append({"de": de, "texto": texto, "em": ciclo.agora(), "automatico": automatico, "passo": 0, "visto": ""})
+    _registo(ex).log("email_recebido", f"{de}: {texto}", process_id=id_)
+    gravar(ex)
+    _usar_emails(id_)
+
+
+def _usar_emails(id_: str) -> None:
+    """Cada email por usar responde ao passo que está à espera de quem o enviou."""
+    ex = ler(id_)
+    for i, e in enumerate(ex.get("recebidos") or []):
+        if ex.get("fim") or e["passo"] or e["visto"] or e["automatico"]:
+            continue
+        espera = [p["numero"] for p in ex["passos"] if p["estado"] == RESPOSTA]
+        seus = [x["passo"] for x in ex["enviados"] if x["para"] == e["de"] and x["passo"] in espera]
+        n = seus[-1] if seus else espera[0] if len(espera) == 1 and e["de"] == ex["email"] else 0
+        if n:
+            ex["recebidos"][i]["passo"] = n
+            gravar(ex)
+            decidir(id_, n, "responder", e["de"], e["texto"], _passo(ex, n)["versao"])
+            ex = ler(id_)
+
+
+def ver_email(id_: str, indice: int, por: str) -> None:
+    """Uma pessoa viu um email que nenhum passo esperava."""
+    ex, por = ler(id_), por.strip()
+    if not por:
+        raise NaoPode("Enter your name.")
+    if not 0 <= indice < len(ex.get("recebidos") or []):
+        raise LookupError("There is no such email.")
+    ex["recebidos"][indice]["visto"] = por
+    gravar(ex)
+
+
+def _emails_por_ver(ex: dict[str, Any]) -> list[dict[str, Any]]:
+    return [e for e in ex.get("recebidos") or [] if not e["passo"] and not e["visto"]]
+
+
+def para_quem_pediu(ex: dict[str, Any]) -> dict[str, Any]:
+    """Como vai o pedido, sem o que os agentes escreveram nem o que as pessoas decidiram."""
+    situacao = {ESPERA: "not started", FEITO: "done", A_CORRER: "in progress"}
+    return {"processo": ex["titulo"], "comecou": ex["em"],
+            "estado": {ACABADA: "finished", PARADA: "stopped"}.get(estado(ex), "in progress"),
+            "passos": [f"{p['titulo']} ({p['area']}): {situacao.get(p['estado'], 'waiting for someone')}" for p in ex["passos"]]}
 
 
 # --- o que as pessoas decidem ----------------------------------------------------------------
@@ -649,6 +709,8 @@ def pendentes() -> list[dict[str, str]]:
                             "responsavel": processos.DONO, "como": "Say for each one if it was undone or stays as it is.",
                             "desde": ex["fim"]["em"]})
             continue
+        out += [{**comum, "detalhe": f"Email from {e['de']} that no step was waiting for", "area": ex["area"], "responsavel": processos.DONO,
+                 "como": "Read it on the page of the request.", "desde": e["em"]} for e in _emails_por_ver(ex)]
         for p in ex["passos"]:
             if p["estado"] not in DE_PESSOAS:
                 continue

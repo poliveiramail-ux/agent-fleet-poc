@@ -17,7 +17,7 @@ from typing import Any
 from google.adk.skills import load_skill_from_dir
 
 from . import areas, ciclo, registry_client
-from .agent_card import TAG_INTERNO, TAG_PRINCIPAL, area_do_cartao, build_card_dict, e_principal
+from .agent_card import TAG_INTERNO, TAG_PRINCIPAL, TAG_PROCESSO, area_do_cartao, build_card_dict, e_principal
 from .config import AgentConfig, load_config
 from .skills import LoadedSkill, find_skill_dir
 from .texto import normalize, tokens
@@ -105,6 +105,7 @@ async def especialistas_da_area(area: str, stages: str) -> list[dict[str, Any]]:
 
 async def areas_com_principal(stages: str) -> list[dict[str, Any]]:
     """As áreas com agente principal no registo, e o que dizem tratar os cartões dos especialistas delas.
+    Os processos em produção de uma área vêm no cartão do principal, que é quem os começa.
     É como as receções (chat e email) e os principais encontram as áreas."""
     registados = [e["card"] for e in await registry_client.listar(stages)]
     out = []
@@ -112,12 +113,14 @@ async def areas_com_principal(stages: str) -> list[dict[str, Any]]:
         area = area_do_cartao(card)
         dela = [_resumo(c, "", "registry") for c in registados
                 if not e_principal(c) and areas.mesma_area(area_do_cartao(c), area)]
-        chaves = {k for e in dela for k in e["capacidades"]}
+        processos = [s for s in card.get("skills") or [] if TAG_PROCESSO in (s.get("tags") or [])]
+        chaves = {k for e in dela for k in e["capacidades"]} | {s["name"] for s in processos}
         chaves |= {k for e in dela for s in e["skills"] for k in (s["nome"], *s["capacidades"])}
         out.append({
             "area": area,
             "principal": card["name"],
-            "trata": [t for e in dela for t in (e["descricao"], *(s["descricao"] for s in e["skills"])) if t],
+            "trata": [t for e in dela for t in (e["descricao"], *(s["descricao"] for s in e["skills"])) if t]
+            + [f"{s['name']}. {s.get('description', '')}" for s in processos],
             "palavras_chave": sorted(chaves),
         })
     return sorted(out, key=lambda a: normalize(a["area"]))

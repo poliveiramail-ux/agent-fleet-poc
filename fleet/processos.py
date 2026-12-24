@@ -185,6 +185,17 @@ def que_usam(tipo: str, nome: str) -> list[dict[str, Any]]:
     return out
 
 
+def publicados(area: str = "") -> list[dict[str, str]]:
+    """Os processos em produção (de uma área), como o agente principal da área dona os apresenta."""
+    out = []
+    for r in listar():
+        if r["em_producao"]:
+            pub = ler(r["nome"])["publicado"]
+            if not area or areas.mesma_area(pub["area"], area):
+                out.append({"nome": r["nome"], **{k: pub[k] for k in ("titulo", "descricao", "area")}})
+    return sorted(out, key=lambda p: p["nome"])
+
+
 def _niveis(passos: list[dict[str, Any]]) -> dict[int, int] | None:
     """Profundidade de cada passo (0 = início), ou None se a sequência tiver um ciclo."""
     niveis: dict[int, int] = {}

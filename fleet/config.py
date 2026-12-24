@@ -74,6 +74,8 @@ class AgentConfig(BaseModel):
     # Raciocínio do Gemini antes de responder: minimal | low | medium | high | auto.
     # Vazio: a omissão da plataforma (fleet/builder.py, raciocinio_de).
     raciocinio: str = ""
+    # Só num principal, e preenchido pela plataforma: os processos em produção da área (fleet/entradas.py).
+    processos: list[dict[str, str]] = Field(default_factory=list)
     server: ServerConfig = Field(default_factory=ServerConfig)
 
     @field_validator("name")

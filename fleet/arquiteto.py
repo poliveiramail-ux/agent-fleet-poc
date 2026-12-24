@@ -41,7 +41,9 @@ everything simulated: it pauses when a person has to approve, do or answer somet
 Pending. If a deadline passes, the area's substitute and then the process owner are called there too; nothing is ever
 approved for lack of an answer. The platform only works out deadlines such as "2 working days", "48 hours" or "1 week".
 When all its test cases went as expected, the approver of each area approves its new agents and skills on the page of the
-process; with the last approval everything goes to production at once. "Start a real request", on the same page, then runs it for real.
+process; with the last approval everything goes to production at once. From then on employees can ask for it in
+the chat or by email, or someone clicks "Start a real request" on the same page, and it runs for real. Replies to the emails a step sends come
+back to that request; attachments are not read.
 A change after that goes through accepting, testing and approving again, and the approved version keeps working meanwhile.
 There are no email notices: they are in the portal.
 AFTER A PROPOSAL IS ACCEPTED you can still change it: the person then has to accept it again. Agents and

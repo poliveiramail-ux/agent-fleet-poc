@@ -155,7 +155,14 @@ The approver of the area (approvers Sheet) types their name and clicks **Approve
 
 ### Real requests
 
-**Start a real request**, on the page of the process, runs the approved version. It works like a run in testing, with these differences:
+A request can start in three ways. All of them run the approved version:
+
+- **By chat or email.** The process is on the A2A card of the main agent of its owner area, so the reception finds the area by it. When someone clearly
+  asks for the process to be done, the main agent starts it and gives them its number (`proc-...`). With the number they can ask how it is going;
+  only the person who made the request gets an answer.
+- **In the portal**, with **Start a real request**, on the page of the process.
+
+It works like a run in testing, with these differences:
 
 - Only production agents answer, and what they write and send is real.
 - A step that changes data or sends emails is never tried again by itself once the request reached the agent, not even after a restart of the portal:
@@ -164,6 +171,19 @@ The approver of the area (approvers Sheet) types their name and clicks **Approve
 - Stopping a request doesn't undo anything. The platform asks, step by step, what was undone.
 
 There is no login: the names typed are not verified, so anyone who can open the portal can start a real request, decide a step or approve.
+
+### Emails of a request
+
+Emails sent by a step carry the number of the request, in the subject (new emails) or at the end of the text (replies). When the reply arrives in the HR inbox, it goes back to that request and
+answers the step that is waiting for it, instead of opening another one.
+
+- It only counts if it comes from the person who made the request, or from someone the request wrote to. Other emails with the number are handled as
+  new ones. The sender's address is what the email says: it isn't proof of who wrote it.
+- An automatic reply ("I'm on holiday"), or an email that no step is waiting for, is shown on the page of the request and in Pending for a person to read.
+- Attachments aren't read. The step gets their names, and the files stay in the inbox.
+- The inbox is only watched while some production agent has the `email_novo` trigger.
+
+The person who made the request isn't told when it ends, unless the process has a step for that.
 
 ### Changes
 
@@ -187,5 +207,5 @@ plus the agent the assistant found closest.
 
 One file per process, `processos/<name>.json`, with the proposal, who accepted it, the answers to the
 requirements, its history and the last 200 messages of the conversation. The folder is not in Git. The code is in `fleet/processos.py` (rules, requirements and files),
-`fleet/arquiteto.py` (assistant), `fleet/redator.py` (writes the definitions) and `fleet/construcao.py` (accept, requirements, move to testing, approve). The assistant only has read-only tools and the one
+`fleet/entradas.py` (requests and replies from chat and email, left in `entradas/` for the portal), `fleet/arquiteto.py` (assistant), `fleet/redator.py` (writes the definitions) and `fleet/construcao.py` (accept, requirements, move to testing, approve). The assistant only has read-only tools and the one
 that saves the proposal. It uses the creator's model (`FLEET_CRIADOR_MODEL`).
