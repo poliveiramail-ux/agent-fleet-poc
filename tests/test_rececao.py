@@ -126,7 +126,7 @@ def test_o_criador_nao_a_altera(lista):
 def test_so_encaminha_e_ninguem_a_encontra(lista, monkeypatch):
     areas.manter()
     fa = FleetAgent(rececao().dir, stage="teste")
-    assert {f.__name__ for f in fa.agent.tools} == {"call_agent", "areas_da_organizacao", "registar_sem_dono", "enviar_para_triagem"}
+    assert {f.__name__ for f in fa.agent.tools} == {"call_agent", "entregar_respostas", "areas_da_organizacao", "registar_sem_dono", "enviar_para_triagem"}
     card = fa.card_dict
     assert TAG_RECECAO in card["skills"][0]["tags"]
     assert not a2a_tools.visivel(card, "Jurídico") and not a2a_tools.visivel(card, "Receção de pedidos")
@@ -179,6 +179,9 @@ class Encaminha(BaseLlm):
             yield _call(self.lista, {})
         elif fr[0].name == self.lista:
             yield _call("call_agent", {"agent_name": fr[0].response[self.chave][0][self.campo], "message": "Que faltas são justificadas?"})
+        elif fr[0].name == "call_agent" and self.lista == "areas_da_organizacao":
+            assert fr[0].response["status"] == "ok"
+            yield _call("entregar_respostas", {"agentes": [fr[0].response["agent"]]})
         else:
             yield _text(str(fr[0].response.get("response") or fr[0].response))
 
@@ -206,6 +209,7 @@ async def test_um_email_vai_pela_rececao_ao_principal_e_a_resposta_segue(lista, 
         email = {"email_id": "m1", "de": "Ana <Ana@x.pt>", "assunto": "Faltas", "data": "", "texto": "Que faltas são justificadas?"}
         out = await gatilhos.entregar(plat, NOME, email)
         assert out["envio"]["status"] == "ok" and enviados[0][0] == "m1" and enviados[0][1] == out["resposta"]
+        assert "artigo 249" in out["resposta"]  # a receção não a escreveu: seguiu a da área, tal como veio
         for i in plat.instancias.values():
             i.fleet_agent.events.flush()
         eventos = (ciclo.agents_dir().parent / "events.csv").read_text(encoding="utf-8")

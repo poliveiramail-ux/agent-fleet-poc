@@ -32,6 +32,13 @@ This guide summarises what is already implemented.
   tool or permission), however the agent was created. If an agent in production is changed
   and the new version is missing something, the approved version keeps working and the new one waits.
 
+## Language of the replies
+
+Every reply, by email or in the chat, is only in the language of the question. It is a rule of the platform
+(`fleet/lingua.py`) for all agents and wins over an agent's own instructions, such as "always answer in two
+languages". The first agent says which language the person wrote in, and the platform passes it on with every
+A2A call, so it isn't lost when an agent rewords the request.
+
 ## Cross-area requests
 
 - Whoever receives a request that touches several areas **orchestrates**: splits it, passes
@@ -41,6 +48,7 @@ This guide summarises what is already implemented.
 - The answers reach the requester **word for word**: the main agent finishes with `entregar_respostas`, and
   the platform puts them together, each under its area when there are several. It only writes the reply
   itself when it has to ask something, a part has no answer, or the answers must become one result.
+  The chat and email receptions do the same with the area's answer (`entregar_resposta`).
 - If it isn't sure which area is the owner, it asks the requester; if it can't (e.g. it
   came by email), it uses `enviar_para_triagem`: a `triagem` pending item is left for a person.
 - If no area handles the request, it uses `registar_sem_dono`: a `sem_dono` pending item
@@ -74,7 +82,8 @@ This guide summarises what is already implemented.
   already in those questions or, failing that, the area's in the approvers Sheet. Until it is approved, it follows the template and those questions. If the area is not in the approvers Sheet, it stays as a draft.
 - It answers nothing itself. It picks the area that owns the request from the A2A cards in the
   registry and passes the email, with the sender's name and address, to that area's main agent. If the email mixes
-  areas, each one gets its part and the reply puts the answers together. The
+  areas, each one gets its part and the reply puts the answers together. Like a main agent, it gives the
+  answers word for word with `entregar_respostas`. The
   platform sends its answer as the reply, always to the address in From: a Reply-To is ignored,
   because the answer can have data of the person that From identifies. A request that no area handles, or with a doubtful owner, is
   logged for a person (`sem_dono`, `triagem`).

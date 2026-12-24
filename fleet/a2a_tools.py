@@ -23,7 +23,7 @@ from google.protobuf.struct_pb2 import Struct
 from . import caminhos, registry_client, relacoes
 from .agent_card import area_do_cartao, e_interno, e_principal, e_rececao
 from .events import get_event_logger
-from .process import PROCESS_ID_KEY, cadeia_de_chamadas, current_process_id, que_segue
+from .process import LINGUA_KEY, PROCESS_ID_KEY, cadeia_de_chamadas, current_process_id, lingua_valida, que_segue
 from .texto import normalize
 
 CALL_TIMEOUT = float(os.environ.get("FLEET_A2A_TIMEOUT", "120"))
@@ -116,11 +116,18 @@ def _chave_entrega(contexto: Any) -> str:
     return f"temp:fleet_entrega:{contexto.invocation_id}"
 
 
+def guardar_resposta(tool_context: ToolContext, de: str, area: str, texto: str) -> None:
+    """Guarda a resposta de um agente (ou de uma área) a este pedido, para entregar_respostas a poder dar."""
+    if texto.strip():
+        tool_context.state[_chave_resposta(tool_context, de)] = {"area": area, "texto": texto.strip()}
+
+
 def entregar_respostas(agentes: list[str], tool_context: ToolContext) -> dict[str, Any]:
     """Ends the request: the platform gives the requester the answers of these agents, word for word.
 
     Use it as soon as the answers you got with call_agent cover the request. Don't write the reply yourself then:
-    rewriting loses conditions, languages and figures.
+    rewriting loses conditions and figures. Do write it yourself if an answer is not only in the language of the
+    person's question.
 
     Args:
         agentes: names of the agents whose answers make up the reply, in the order they should come. With more than
@@ -204,7 +211,7 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
         _anotar(tool_context, "encontrados", encontrados)
         return {"status": "ok", "agents": agents}
 
-    async def call_agent(agent_name: str, message: str, tool_context: ToolContext) -> dict[str, Any]:
+    async def call_agent(agent_name: str, message: str, tool_context: ToolContext, language: str = "") -> dict[str, Any]:
         """Sends a request to another agent (over A2A) and returns its answer.
 
         Use find_agents first, to know which agents exist, unless you already know the
@@ -213,6 +220,7 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
         Args:
             agent_name: agent name, as returned by find_agents.
             message: the request, in natural language and with all the context needed.
+            language: always give it: the language the person wrote their question in, in English (e.g. "Portuguese").
 
         Returns:
             The other agent's text answer.
@@ -261,6 +269,8 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
             )}
         meta: dict[str, Any] = {CALLER_KEY: me, CADEIA_KEY: ",".join(cadeia),
                                 **que_segue(getattr(tool_context, "run_config", None), stage != PRODUCAO, encaminha)}
+        if not meta.get(LINGUA_KEY) and (lingua := lingua_valida(language)):
+            meta[LINGUA_KEY] = lingua
         if process_id:
             meta[PROCESS_ID_KEY] = process_id
         relacoes.registar(me, agent_name, stage, message)
@@ -283,8 +293,8 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
             # Próximas chamadas ao mesmo agente continuam a mesma conversa.
             tool_context.state[context_key] = context_id
         events.log("resposta_agente", f"{agent_name}: {answer}", process_id=process_id)
-        if encaminha and answer.strip():
-            tool_context.state[_chave_resposta(tool_context, agent_name)] = {"area": area_do_cartao(card_json), "texto": answer.strip()}
+        if encaminha:
+            guardar_resposta(tool_context, agent_name, area_do_cartao(card_json), answer)
         if ref and ref.get("nasceu_com") and answer.strip():
             caminhos.confirmar(me, stage, agent_name, card_json)
         # Só se guarda um caminho que este pedido descobriu por pesquisa e que respondeu.

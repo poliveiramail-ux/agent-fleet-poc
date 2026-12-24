@@ -31,19 +31,20 @@ from pathlib import Path
 from typing import Any
 
 from google.adk.agents import LlmAgent
-from google.adk.models import BaseLlm
+from google.adk.models import BaseLlm, LlmResponse
 from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.adk.tools import ToolContext
+from google.genai import types
 
-from . import areas, cartoes, registry_client
-from .a2a_tools import CALLER_KEY, enviar, pedido_a2a
+from . import areas, cartoes, lingua, registry_client
+from .a2a_tools import CALLER_KEY, entregar_respostas, enviar, guardar_resposta, pedido_a2a, resposta_a_entregar
 from .builder import LAST_ANSWER_KEY, config_raciocinio, resolve_model
 from .catalogo import STAGE_PRODUCAO
 from .events import get_event_logger
 from .identidade import email_de
 from .paths import home
-from .process import CANAL_KEY, PESSOA_KEY, PROCESS_ID_KEY, current_process_id, ensure_process_id
+from .process import CANAL_KEY, LINGUA_KEY, PESSOA_KEY, PROCESS_ID_KEY, current_process_id, ensure_process_id, lingua_valida
 from .texto import normalize
 
 logger = logging.getLogger(__name__)
@@ -65,14 +66,15 @@ How you work:
    talking to: don't ask for it or comment on it. If the request is about another person and gives only
    a name, ask for that person's work email.
 3. If the request mixes subjects from several areas, send it to the area that owns the main
-   action: that area's main agent asks the other areas itself. Do not split it.
+   action: that area's main agent asks the other areas itself, and its answer has every part. Do not split it, and don't
+   ask a second area for a part you already have, or the employee gets it twice.
 4. If you can't tell which area owns it, ask the employee ONE short question.
 5. If no area handles the subject, say so plainly and list what the areas do handle.
    Never make up an answer.
-6. Give the employee the area's answer faithfully, and say which area answered, for example
-   "(Labour law)". If it gives a request number (proc-...), always include it. Do not talk about agents, tools, tests or the platform.
-Reply in the language the employee writes in.
-""".strip()
+6. When the area has answered, finish with entregar_resposta: the employee gets the area's answer word for word.
+   Don't write it again yourself, because rewriting loses conditions and figures. When you do write
+   (rules 4 and 5, or an area that can't be reached), do not talk about agents, tools, tests or the platform.
+""".strip() + "\n" + lingua.INSTRUCAO
 
 
 # --- áreas em produção ---------------------------------------------------------------
@@ -173,9 +175,10 @@ class Chat:
             description=f"Reception of the {descricao_canal}: passes each request to the right area.",
             model=resolve_model(model),
             instruction=INSTRUCAO.replace("{canal}", descricao_canal),
-            tools=[self._ferramenta_areas(), self._ferramenta_perguntar()],
+            tools=[self._ferramenta_areas(), self._ferramenta_perguntar(), self._ferramenta_entregar()],
             generate_content_config=config_raciocinio(model, encaminha=True),
             before_agent_callback=self._antes,
+            before_model_callback=self._antes_modelo,
             after_model_callback=self._depois_modelo,
             after_tool_callback=self._depois_ferramenta,
             after_agent_callback=self._depois,
@@ -202,12 +205,13 @@ class Chat:
     def _ferramenta_perguntar(self):
         events, nome_rececao, descricao_canal, canal = self.events, self.nome, self.descricao_canal, self.canal
 
-        async def perguntar_area(area: str, pedido: str, tool_context: ToolContext) -> dict[str, Any]:
+        async def perguntar_area(area: str, pedido: str, tool_context: ToolContext, language: str = "") -> dict[str, Any]:
             """Passes the employee's request to an area and returns the area's answer.
 
             Args:
                 area: area name, as returned by areas_disponiveis.
                 pedido: the full request, with the context needed (the area doesn't see the chat).
+                language: always give it: the language the employee wrote the question in, in English (e.g. "Portuguese").
 
             Returns:
                 The area's answer.
@@ -229,6 +233,8 @@ class Chat:
             mensagem = f"Request from the employee {quem}, through the {descricao_canal}:\n{pedido}"
             process_id = current_process_id(tool_context)
             meta: dict[str, Any] = {CALLER_KEY: nome_rececao, PESSOA_KEY: quem, CANAL_KEY: canal}
+            if da_pessoa := lingua_valida(language):
+                meta[LINGUA_KEY] = da_pessoa
             if process_id:
                 meta[PROCESS_ID_KEY] = process_id
             chave = f"a2a_context:{principal}"
@@ -241,9 +247,27 @@ class Chat:
             if context_id:
                 tool_context.state[chave] = context_id  # a conversa com a área continua
             events.log("resposta_agente", f"{principal}: {resposta}", process_id=process_id)
+            guardar_resposta(tool_context, area, area, resposta)
             return {"status": "ok", "area": area, "response": resposta}
 
         return perguntar_area
+
+    @staticmethod
+    def _ferramenta_entregar():
+        def entregar_resposta(areas: list[str], tool_context: ToolContext) -> dict[str, Any]:
+            """Ends the request: the employee gets the answers of these areas, word for word.
+
+            Use it as soon as perguntar_area has answered. Don't write the reply yourself then.
+
+            Args:
+                areas: the areas whose answers make up the reply, named as in perguntar_area. Usually one.
+
+            Returns:
+                status. After ok there is nothing left to do.
+            """
+            return entregar_respostas(areas, tool_context)
+
+        return entregar_resposta
 
     # --- registo de eventos (como os outros agentes, com a entrada "chat") ---
     def _antes(self, callback_context):
@@ -252,6 +276,14 @@ class Chat:
         content = callback_context.user_content
         texto = " ".join(p.text for p in content.parts if p.text) if content and content.parts else ""
         self.events.log("pedido_recebido", f"via {self.canal}: {texto}", tool_context=callback_context)
+
+    @staticmethod
+    def _antes_modelo(callback_context, llm_request):
+        """Se a resposta da área já foi entregue, é ela a resposta: não se chama o modelo."""
+        if pronta := resposta_a_entregar(callback_context):
+            callback_context.state[LAST_ANSWER_KEY] = pronta
+            return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=pronta)]))
+        return None
 
     @staticmethod
     def _depois_modelo(callback_context, llm_response):

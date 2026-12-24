@@ -17,12 +17,12 @@ from google.adk.tools import ToolContext
 from google.adk.tools.skill_toolset import SkillToolset
 from google.genai import types
 
-from . import caminhos, cartoes, catalogo, entradas, execucao, identidade, registry_client, travao
+from . import caminhos, cartoes, catalogo, entradas, execucao, identidade, lingua, registry_client, travao
 from .a2a_tools import anotar_listados, entregar_respostas, make_a2a_tools, resposta_a_entregar
 from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
 from .events import get_event_logger
-from .process import CONSULTA_KEY, DO_PEDIDO, PASSO_KEY, PESSOA_KEY, PROCESS_ID_KEY, SIMULAR_KEY, caller_from_a2a_metadata, ensure_process_id, metadado
+from .process import CONSULTA_KEY, DO_PEDIDO, LINGUA_KEY, PASSO_KEY, PESSOA_KEY, PROCESS_ID_KEY, SIMULAR_KEY, caller_from_a2a_metadata, ensure_process_id, metadado
 from .skills import LoadedSkill, load_local_tools, load_skill
 from .telemetry import instrument_app, setup_tracing
 
@@ -35,7 +35,8 @@ You can ask other agents in the organisation for help:
 Your instructions say what your own job is. When a request also needs information or work that is not
 your job, don't refuse that part: ask the agent that handles it, and use its answer. Decline it only when
 no agent can help. This never lets you skip an authorisation or do another agent's work yourself.
-To the person, say what the colleague handles ("the vacation balances agent"), never its internal name.
+To the person, say what the colleague handles ("the vacation balances agent"), never its internal name. "Main agent" is
+internal too: if the person has to ask another area, name the area ("the Vacation area").
 From other areas you can only find each area's main agent: that is who you ask.
 If no agent fits, say so clearly instead of making up an answer.
 The platform remembers by itself the agents that helped you, and asks your owner about them
@@ -50,11 +51,11 @@ that main agent with call_agent. An area that is not in that list does not exist
 look for it with find_agents (use registar_sem_dono).
 Your reply is the final answer to the request: nothing happens after it. Never say that you will check
 something or pass it on: call the agents first. If one part needs something only the requester can give,
-still get the other parts answered in the same reply.
+still get the other parts answered in the same reply. Never tell the requester to contact a "main agent": name the area.
 When the answers cover the request, finish with entregar_respostas: the requester gets them word for word,
 so don't write them again. Write the reply yourself only when that doesn't work: you have to ask something,
-a part has no answer, or the answers must be combined into one result. Then keep every condition and
-language they came in, and don't add rules, legal articles, numbers or conclusions of your own.
+a part has no answer, or the answers must be combined into one result. Then keep every condition,
+and don't add rules, legal articles, numbers or conclusions of your own.
 """
 
 
@@ -358,7 +359,7 @@ class FleetAgent:
         tools += self._ferramentas_catalogo(cfg.ferramentas)
         if cfg.papel == "rececao":  # só passa pedidos aos principais das áreas que vê nos cartões
             _, call_agent, _ = make_a2a_tools(self.stage, cfg.area, True)
-            tools += [call_agent, self._ferramenta_areas(), *self._ferramentas_pendentes()]
+            tools += [call_agent, entregar_respostas, self._ferramenta_areas(), *self._ferramentas_pendentes()]
         elif self.calls_agents:
             tools += list(make_a2a_tools(self.stage, cfg.area, cfg.papel == "principal"))
         if cfg.papel == "principal":
@@ -388,6 +389,7 @@ class FleetAgent:
             instruction += "\n" + ENTRADA_INSTRUCTION
         if self.stage != catalogo.STAGE_PRODUCAO:
             instruction += "\n" + TEST_INSTRUCTION
+        instruction += "\n" + lingua.INSTRUCAO  # no fim: vale mais do que as instruções do agente
         return LlmAgent(
             name=cfg.name,
             description=cfg.description,
@@ -421,11 +423,13 @@ class FleetAgent:
     def _before_model(self, callback_context, llm_request):
         """Junta às instruções o que muda de pedido para pedido: quem pede e os caminhos já descobertos.
 
-        Se o principal já entregou as respostas dos outros agentes, são elas a resposta: não se chama o modelo."""
-        if self.config.papel == "principal" and (pronta := resposta_a_entregar(callback_context)):
+        Se o principal ou a receção já entregou as respostas dos outros agentes, são elas a resposta: não se chama o modelo."""
+        if self.config.encaminha and (pronta := resposta_a_entregar(callback_context)):
             callback_context.state[LAST_ANSWER_KEY] = pronta
             return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=pronta)]))
         if texto := identidade.de_quem_e(metadado(callback_context.run_config, PESSOA_KEY)):
+            llm_request.append_instructions([texto])
+        if texto := lingua.do_pedido(metadado(callback_context.run_config, LINGUA_KEY)):
             llm_request.append_instructions([texto])
         if self.calls_agents and (texto := caminhos.instrucao(self.config.name, self.stage)):
             llm_request.append_instructions([texto])
