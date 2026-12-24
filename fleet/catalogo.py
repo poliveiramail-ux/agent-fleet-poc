@@ -464,12 +464,14 @@ def responder_no_gmail(email_id: str, texto: str, simular: bool = False) -> dict
     msg.set_content(texto)
     try:
         _send(msg, original.get("threadId"))
-        _gmail().users().messages().modify(
-            userId="me", id=email_id, body={"removeLabelIds": ["UNREAD"]}
-        ).execute()
+        marcar_lido(email_id)
     except Exception as e:  # noqa: BLE001
         return {"status": "erro", "erro": str(e)}
     return {"status": "ok", **dados}
+
+
+def marcar_lido(email_id: str) -> None:
+    _gmail().users().messages().modify(userId="me", id=email_id, body={"removeLabelIds": ["UNREAD"]}).execute()
 
 
 def _build_email_responder(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[..., Any]]:
@@ -501,7 +503,7 @@ def _build_email_enviar(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[...
         """Sends a new email from the HR inbox.
 
         Args:
-            para: recipient's email address.
+            para: recipient's email address, exactly as the request or a tool gave it. Never guess one: without it, ask for it.
             assunto: email subject.
             texto: email body.
 
@@ -713,6 +715,22 @@ def altera_dados(funcao: str) -> bool:
     """Uma função, pelo nome que o modelo vê, altera dados ou envia emails?"""
     return any(re.fullmatch(re.escape(n).replace(r"\{fonte\}", ".+"), funcao)
                for t in CATALOGO.values() if t.altera for n in t.funcoes)
+
+
+def estado_da_resposta(r: Any) -> str:
+    """ok, simulado, erro... do que uma ferramenta devolveu, também quando a resposta vem do servidor MCP."""
+    if not isinstance(r, dict):
+        return "ok"
+    if r.get("isError"):
+        return "error"
+    dentro = r.get("structuredContent")
+    return str((dentro if isinstance(dentro, dict) else r).get("status", "ok"))
+
+
+def tem_funcao(cfgs: list[dict[str, Any]], funcao: str) -> bool:
+    """Alguma destas ferramentas (tipo e fonte) dá ao modelo a função com este nome?"""
+    return any(n.replace("{fonte}", c.get("fonte") or "") == funcao
+               for c in cfgs if (t := CATALOGO.get(c.get("tipo", ""))) for n in t.funcoes)
 
 
 def usa_agentes(cfgs: list[dict[str, Any]]) -> bool:
