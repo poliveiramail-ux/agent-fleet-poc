@@ -32,6 +32,13 @@ This guide summarises what is already implemented.
   tool or permission), however the agent was created. If an agent in production is changed
   and the new version is missing something, the approved version keeps working and the new one waits.
 
+## Language of the replies
+
+Every reply, by email or in the chat, is only in the language of the question. It is a rule of the platform
+(`fleet/lingua.py`) for all agents and wins over an agent's own instructions, such as "always answer in two
+languages". The first agent says which language the person wrote in, and the platform passes it on with every
+A2A call, so it isn't lost when an agent rewords the request.
+
 ## Cross-area requests
 
 - Whoever receives a request that touches several areas **orchestrates**: splits it, passes

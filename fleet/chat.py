@@ -36,14 +36,14 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.adk.tools import ToolContext
 
-from . import areas, cartoes, registry_client
+from . import areas, cartoes, lingua, registry_client
 from .a2a_tools import CALLER_KEY, enviar, pedido_a2a
 from .builder import LAST_ANSWER_KEY, config_raciocinio, resolve_model
 from .catalogo import STAGE_PRODUCAO
 from .events import get_event_logger
 from .identidade import email_de
 from .paths import home
-from .process import CANAL_KEY, PESSOA_KEY, PROCESS_ID_KEY, current_process_id, ensure_process_id
+from .process import CANAL_KEY, LINGUA_KEY, PESSOA_KEY, PROCESS_ID_KEY, current_process_id, ensure_process_id, lingua_valida
 from .texto import normalize
 
 logger = logging.getLogger(__name__)
@@ -71,8 +71,7 @@ How you work:
    Never make up an answer.
 6. Give the employee the area's answer faithfully, and say which area answered, for example
    "(Labour law)". If it gives a request number (proc-...), always include it. Do not talk about agents, tools, tests or the platform.
-Reply in the language the employee writes in.
-""".strip()
+""".strip() + "\n" + lingua.INSTRUCAO
 
 
 # --- áreas em produção ---------------------------------------------------------------
@@ -202,12 +201,13 @@ class Chat:
     def _ferramenta_perguntar(self):
         events, nome_rececao, descricao_canal, canal = self.events, self.nome, self.descricao_canal, self.canal
 
-        async def perguntar_area(area: str, pedido: str, tool_context: ToolContext) -> dict[str, Any]:
+        async def perguntar_area(area: str, pedido: str, tool_context: ToolContext, language: str = "") -> dict[str, Any]:
             """Passes the employee's request to an area and returns the area's answer.
 
             Args:
                 area: area name, as returned by areas_disponiveis.
                 pedido: the full request, with the context needed (the area doesn't see the chat).
+                language: always give it: the language the employee wrote the question in, in English (e.g. "Portuguese").
 
             Returns:
                 The area's answer.
@@ -229,6 +229,8 @@ class Chat:
             mensagem = f"Request from the employee {quem}, through the {descricao_canal}:\n{pedido}"
             process_id = current_process_id(tool_context)
             meta: dict[str, Any] = {CALLER_KEY: nome_rececao, PESSOA_KEY: quem, CANAL_KEY: canal}
+            if da_pessoa := lingua_valida(language):
+                meta[LINGUA_KEY] = da_pessoa
             if process_id:
                 meta[PROCESS_ID_KEY] = process_id
             chave = f"a2a_context:{principal}"
