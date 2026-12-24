@@ -95,6 +95,12 @@ def test_enquanto_nao_e_aprovada_acompanha_os_agentes_em_producao(lista):
     assert rececao().versao() == versao  # aprovada, já não muda sozinha
 
 
+def test_sem_endereco_nas_perguntas_usa_o_do_aprovador(lista):
+    lista[1]["email"] = "Pedro@x.pt"
+    areas.manter()
+    assert all(t["pergunta"].startswith("Email from pedro@x.pt\n") for t in rececao().testes)
+
+
 def test_sem_a_area_fica_em_rascunho(lista):
     linha = lista.pop()
     areas.manter()

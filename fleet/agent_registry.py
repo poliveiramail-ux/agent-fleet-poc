@@ -233,8 +233,47 @@ async def get_service(name: str, stage: str = PRODUCAO) -> dict[str, Any] | None
     return r.json()
 
 
+def _url(card: dict[str, Any]) -> str:
+    return next((str(i.get("url", "")) for i in card.get("supportedInterfaces") or []), "")
+
+
+async def _libertar_url(card: dict[str, Any]) -> list[str]:
+    """Tira do registo as outras cópias de teste que ainda lá estão com o endereço desta.
+
+    O Agent Registry recusa dois agentes com o mesmo endereço, e os das cópias de teste são dados por ordem de
+    arranque. Se dois trocarem, cada um fica à espera do outro para sempre, e quem chamasse um chegava ao outro.
+    Este processo já está a servir o endereço, por isso a outra entrada é antiga: a cópia, se ainda
+    correr, volta a registar-se com o endereço certo (registry_client.keep_registered)."""
+    out = []
+    for a in await _search_raw(""):
+        outro = (a.get("card") or {}).get("content") or {}
+        if not outro.get("name") or outro["name"] == card["name"] or stage_of(outro) != TESTE:
+            continue
+        # A pesquisa pode vir atrasada: confirma-se no próprio registo.
+        atual = ((await get_service(outro["name"], TESTE) or {}).get("agentSpec") or {}).get("content") or {}
+        if _url(atual) == _url(card):
+            logger.info("%s still had the address of %s: taken off the registry", outro["name"], card["name"])
+            await unregister(outro["name"], TESTE)
+            out.append(outro["name"])
+    return out
+
+
 async def register(card: dict[str, Any], stage: str = PRODUCAO) -> bool:
     """Cria ou atualiza o Service do agente. Não faz nada se o cartão não mudou."""
+    try:
+        try:
+            await _escrever(card, stage)
+        except RuntimeError as e:
+            if stage != TESTE or "already in use" not in str(e) or not await _libertar_url(card):
+                raise
+            await _escrever(card, stage)
+        return True
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Could not register '%s' in Agent Registry: %s", service_id(card["name"], stage), e)
+        return False
+
+
+async def _escrever(card: dict[str, Any], stage: str) -> None:
     content = card_for_stage(card, stage)
     body = {
         "displayName": (card["name"] if stage == PRODUCAO else f"{card['name']} (test)")[:63],
@@ -242,33 +281,25 @@ async def register(card: dict[str, Any], stage: str = PRODUCAO) -> bool:
         "agentSpec": {"type": "A2A_AGENT_CARD", "content": content},
     }
     sid = service_id(card["name"], stage)
-    try:
-        current = await get_service(card["name"], stage)
-        if current is None:
-            r = await _request(
-                "POST", f"{parent()}/services", params={"serviceId": sid}, json=body
-            )
-        elif (current.get("agentSpec") or {}).get("content") == content and current.get(
-            "description", ""
-        ) == body["description"]:
-            return True
-        else:
-            r = await _request(
-                "PATCH",
-                f"{parent()}/services/{sid}",
-                params={"updateMask": "displayName,description,agentSpec"},
-                json=body,
-            )
-        if r.status_code >= 400:
-            logger.warning("Agent Registry recusou %s: %s %s", sid, r.status_code, r.text[:300])
-            return False
-        limpar_cache()
-        await _wait_operation(r.json())
-        limpar_cache()
-        return True
-    except Exception as e:  # noqa: BLE001
-        logger.warning("Could not register '%s' in Agent Registry: %s", sid, e)
-        return False
+    current = await get_service(card["name"], stage)
+    if current is None:
+        r = await _request("POST", f"{parent()}/services", params={"serviceId": sid}, json=body)
+    elif (current.get("agentSpec") or {}).get("content") == content and current.get(
+        "description", ""
+    ) == body["description"]:
+        return
+    else:
+        r = await _request(
+            "PATCH",
+            f"{parent()}/services/{sid}",
+            params={"updateMask": "displayName,description,agentSpec"},
+            json=body,
+        )
+    if r.status_code >= 400:
+        raise RuntimeError(f"{r.status_code} {r.text[:300]}")
+    limpar_cache()
+    await _wait_operation(r.json())
+    limpar_cache()
 
 
 async def register_mcp_server(name: str, url: str, description: str, toolspec_json: str) -> bool:
