@@ -503,7 +503,7 @@ def _build_email_enviar(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[...
         """Sends a new email from the HR inbox.
 
         Args:
-            para: recipient's email address.
+            para: recipient's email address, exactly as the request or a tool gave it. Never guess one: without it, ask for it.
             assunto: email subject.
             texto: email body.
 
@@ -715,6 +715,16 @@ def altera_dados(funcao: str) -> bool:
     """Uma função, pelo nome que o modelo vê, altera dados ou envia emails?"""
     return any(re.fullmatch(re.escape(n).replace(r"\{fonte\}", ".+"), funcao)
                for t in CATALOGO.values() if t.altera for n in t.funcoes)
+
+
+def estado_da_resposta(r: Any) -> str:
+    """ok, simulado, erro... do que uma ferramenta devolveu, também quando a resposta vem do servidor MCP."""
+    if not isinstance(r, dict):
+        return "ok"
+    if r.get("isError"):
+        return "error"
+    dentro = r.get("structuredContent")
+    return str((dentro if isinstance(dentro, dict) else r).get("status", "ok"))
 
 
 def tem_funcao(cfgs: list[dict[str, Any]], funcao: str) -> bool:

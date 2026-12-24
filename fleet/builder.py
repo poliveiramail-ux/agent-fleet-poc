@@ -15,7 +15,7 @@ from google.adk.models import BaseLlm
 from google.adk.tools import ToolContext
 from google.adk.tools.skill_toolset import SkillToolset
 
-from . import caminhos, cartoes, catalogo, entradas, registry_client, travao
+from . import caminhos, cartoes, catalogo, entradas, execucao, registry_client, travao
 from .a2a_tools import anotar_listados, make_a2a_tools
 from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
@@ -434,7 +434,11 @@ class FleetAgent:
 
     def _after_tool(self, tool, args, tool_context, tool_response):
         """Regista cada ferramenta usada e o resultado (ok, erro, simulado)."""
-        status = tool_response.get("status", "ok") if isinstance(tool_response, dict) else "ok"
+        status = catalogo.estado_da_resposta(tool_response)
+        pedido = getattr(tool_context, "run_config", None)
+        if status in ("ok", "simulado") and catalogo.altera_dados(tool.name) and (passo := metadado(pedido, PASSO_KEY)):
+            with contextlib.suppress(LookupError):
+                execucao.marcar_acao(metadado(pedido, PROCESS_ID_KEY), int(passo))
         resumo = ", ".join(f"{k}={str(v)[:60]}" for k, v in (args or {}).items())
         self.events.log("ferramenta", f"{tool.name} [{status}] {resumo}", tool_context=tool_context)
         return None

@@ -52,6 +52,9 @@ def mundo(casa, monkeypatch):  # noqa: F811
         r = r.pop(0) if r else f"Feito o passo {n}.\nRESULT: DONE"
         if isinstance(r, Exception):
             raise r
+        if r.startswith("(sem usar ferramentas) "):
+            return r.split(") ", 1)[1], "ctx"
+        execucao.marcar_acao(meta["process_id"], n)
         return r, "ctx"
 
     monkeypatch.setattr(registry_client, "get_card", get_card)

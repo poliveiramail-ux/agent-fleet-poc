@@ -121,6 +121,9 @@ When a call to an agent fails, the platform tries up to 3 times in all; when the
 attempt tells the agent what happened and to check first what was already done. Then a person decides. An agent that is
 gone from the registry isn't tried again. To see this happen, choose **Simulate a failure in** when you start a run.
 
+An agent that says a step is done, or is waiting for a reply, when no tool changed or sent anything is asked once more. If it still did
+nothing, the step waits for a person to check. The platform goes by the tools that ran, not by what the agent says.
+
 ### Stopping halfway
 
 When a run is stopped, each step that was done or started asks if it was undone or stays as it is, and the process owner

@@ -124,3 +124,35 @@ def test_a_caixa_nao_responde_a_si_propria(monkeypatch):
 def test_a_funcao_e_da_ferramenta_e_da_fonte():
     assert catalogo.tem_funcao([{"tipo": "sheet_ler", "fonte": "ferias"}], "ler_ferias")
     assert not catalogo.tem_funcao([{"tipo": "sheet_ler", "fonte": "ferias"}], "ler_outra") and not catalogo.tem_funcao([{"tipo": "nova"}], "x")
+
+
+SEM = "(sem usar ferramentas) "
+
+
+async def test_dizer_que_enviou_nao_chega(a_serio):  # noqa: F811
+    com_ferramentas(p1=EMAIL)
+    a_serio.respostas[1] = [SEM + "Enviei o email.\nRESULT: WAITING FOR the candidate", "Agora sim.\nRESULT: WAITING FOR the candidate"]
+    ex = await assentar(id_ := execucao.comecar_a_serio(NOME, "Admitir a Maria", "Ana"))
+    assert ex["passos"][0]["estado"] == "resposta" and len(a_serio.pedidos) == 2 and "nothing was changed or sent" in a_serio.pedidos[1].texto
+    # Com a resposta de quem se esperava, o passo pode acabar sem enviar mais nada.
+    a_serio.respostas[1] = [SEM + "Tenho os dados.\nRESULT: DONE"]
+    await decidir(id_, 1, "responder", "os dados")
+    assert execucao.ler(id_)["passos"][0]["estado"] == "feito"
+
+    # Se insiste sem fazer nada, fica para uma pessoa.
+    a_serio.respostas[1] = [SEM + "Enviei.\nRESULT: DONE"] * 2
+    ex = await assentar(execucao.comecar_a_serio(NOME, "Admitir o Rui", "Ana"))
+    assert ex["passos"][0]["estado"] == "verificar" and "no tool changed or sent" in ex["passos"][0]["espera"]
+
+
+async def test_quem_marca_a_acao_e_a_plataforma(a_serio, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("FLEET_EVENTS_FILE", str(a_serio.casa / "events.csv"))
+    fa, id_ = FleetAgent(a_serio.casa / "agents" / "saldos_ferias"), "proc-000000000001"
+
+    def depois(nome, resposta):
+        fa._after_tool(SimpleNamespace(name=nome), {}, SimpleNamespace(state={}, run_config=pedido(passo="1", process_id=id_), agent_name="x"), resposta)
+        return execucao._agiu(id_, 1)
+
+    assert depois("enviar_email", {"status": "ok"}) and depois("enviar_email", {"structuredContent": {"status": "simulado"}, "isError": False})
+    assert not depois("ler_ferias", {"status": "ok"}) and not depois("enviar_email", {"status": "error"})
+    assert not depois("enviar_email", {"structuredContent": {"status": "erro"}}) and not depois("enviar_email", {"isError": True})
