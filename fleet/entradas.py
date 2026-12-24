@@ -141,6 +141,8 @@ PROCESSES of your area. Each one is a sequence of steps that the platform runs, 
   specialists. If they are only asking about it, or it is not clear, don't start it: answer or ask.
 - If they didn't say who or what it is for, ask before you start it. Never make data up.
 - Give the person the number you get and say that it was started, not that it is done.
+- When a specialist answers that the work is part of one of these processes, nothing was done: never say it was. Start the process if that is
+  what the person wants.
 - When the message is about a request that already has a number (proc-...), use estado_do_pedido. Don't start another one.
 """.strip()
 
@@ -190,7 +192,7 @@ def ferramentas(agente: str, area: str, lista: list[dict[str, str]], eventos: An
             numero: the number of the request (proc-...).
 
         Returns:
-            Its steps, and who it is waiting for.
+            Its steps, and who it is waiting for. Say it only in the language of the person, without these English words.
         """
         from . import execucao
 

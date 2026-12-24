@@ -464,12 +464,14 @@ def responder_no_gmail(email_id: str, texto: str, simular: bool = False) -> dict
     msg.set_content(texto)
     try:
         _send(msg, original.get("threadId"))
-        _gmail().users().messages().modify(
-            userId="me", id=email_id, body={"removeLabelIds": ["UNREAD"]}
-        ).execute()
+        marcar_lido(email_id)
     except Exception as e:  # noqa: BLE001
         return {"status": "erro", "erro": str(e)}
     return {"status": "ok", **dados}
+
+
+def marcar_lido(email_id: str) -> None:
+    _gmail().users().messages().modify(userId="me", id=email_id, body={"removeLabelIds": ["UNREAD"]}).execute()
 
 
 def _build_email_responder(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[..., Any]]:
@@ -713,6 +715,12 @@ def altera_dados(funcao: str) -> bool:
     """Uma função, pelo nome que o modelo vê, altera dados ou envia emails?"""
     return any(re.fullmatch(re.escape(n).replace(r"\{fonte\}", ".+"), funcao)
                for t in CATALOGO.values() if t.altera for n in t.funcoes)
+
+
+def tem_funcao(cfgs: list[dict[str, Any]], funcao: str) -> bool:
+    """Alguma destas ferramentas (tipo e fonte) dá ao modelo a função com este nome?"""
+    return any(n.replace("{fonte}", c.get("fonte") or "") == funcao
+               for c in cfgs if (t := CATALOGO.get(c.get("tipo", ""))) for n in t.funcoes)
 
 
 def usa_agentes(cfgs: list[dict[str, Any]]) -> bool:

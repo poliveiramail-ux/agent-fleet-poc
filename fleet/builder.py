@@ -15,12 +15,12 @@ from google.adk.models import BaseLlm
 from google.adk.tools import ToolContext
 from google.adk.tools.skill_toolset import SkillToolset
 
-from . import caminhos, cartoes, catalogo, entradas, registry_client
+from . import caminhos, cartoes, catalogo, entradas, registry_client, travao
 from .a2a_tools import anotar_listados, make_a2a_tools
 from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
 from .events import get_event_logger
-from .process import CONSULTA_KEY, PASSO_KEY, SIMULAR_KEY, caller_from_a2a_metadata, ensure_process_id, metadado
+from .process import CONSULTA_KEY, PASSO_KEY, PROCESS_ID_KEY, SIMULAR_KEY, caller_from_a2a_metadata, ensure_process_id, metadado
 from .skills import LoadedSkill, load_local_tools, load_skill
 from .telemetry import instrument_app, setup_tracing
 
@@ -405,8 +405,8 @@ class FleetAgent:
                 callback_context.state[LAST_ANSWER_KEY] = text.strip()
         return None
 
-    def _before_tool(self, tool, args, tool_context):
-        """Trava as alterações que este pedido não pode fazer (ver SIMULAR_KEY em fleet/process.py)."""
+    async def _before_tool(self, tool, args, tool_context):
+        """Trava as alterações que este pedido não pode fazer (ver SIMULAR_KEY em fleet/process.py e fleet/travao.py)."""
         if tool.name not in REGISTOS_DO_PRINCIPAL and not catalogo.altera_dados(tool.name):
             return None
         pedido = getattr(tool_context, "run_config", None)
@@ -414,9 +414,23 @@ class FleetAgent:
             return {"status": "error", "error": (
                 "This is a request for help from another agent of a process: you can answer it, but not change data. "
                 "The platform gives you that work when the step starts. Say so in your answer.")}
+        if tool.name not in REGISTOS_DO_PRINCIPAL and (motivo := await self._travao(pedido, tool.name, dict(args or {}))):
+            self.events.log("acao_travada", f"{tool.name}: {motivo}", tool_context=tool_context)
+            return {"status": "error", "error": motivo}
         if self.stage == catalogo.STAGE_PRODUCAO and metadado(pedido, SIMULAR_KEY):
             return self.ctx.simulado(tool_context, tool.name, dict(args or {}))
         return None
+
+    async def _travao(self, pedido, funcao: str, args: dict[str, Any]) -> str:
+        """Porque é que esta alteração não pode ser feita sem uma autorização, ou ""."""
+        simulado = self.stage != catalogo.STAGE_PRODUCAO or metadado(pedido, SIMULAR_KEY)
+        if not (passo := metadado(pedido, PASSO_KEY)):
+            return "" if simulado else travao.fora_de_um_passo(self.config.name, self.skills, self.config.ferramentas, funcao)
+        try:
+            return await travao.antes_da_hora(metadado(pedido, PROCESS_ID_KEY), int(passo), funcao, args, self.agent.canonical_model,
+                                              self.agent.generate_content_config)
+        except LookupError:
+            return "" if simulado else "Nothing was done: the platform can't find the request this step belongs to."
 
     def _after_tool(self, tool, args, tool_context, tool_response):
         """Regista cada ferramenta usada e o resultado (ok, erro, simulado)."""

@@ -76,10 +76,14 @@ async def entregar(plataforma: Plataforma, dono: str, email: dict[str, Any]) -> 
     """Trata um email novo: pela receção e pelo principal da área, ou pelo dono da caixa."""
     import uuid
 
-    from .catalogo import responder_no_gmail
+    from .catalogo import marcar_lido, responder_no_gmail
 
     if await asyncio.to_thread(entradas.e_resposta_de_um_processo, email):
         logger.info("Email %s belongs to a request already going on", email["email_id"])
+        try:
+            await asyncio.to_thread(marcar_lido, email["email_id"])
+        except Exception as e:  # noqa: BLE001
+            logger.warning("Email %s was used but stays unread: %s", email["email_id"], e)
         return {"processo": True}
     r = await rececao(plataforma)
     if r is None:
@@ -119,11 +123,16 @@ def novos_emails(maximo: int = 5) -> list[dict[str, Any]]:
     ids = gmail.users().messages().list(
         userId="me", q=f"in:inbox is:unread -label:{ETIQUETA}", maxResults=maximo
     ).execute().get("messages", [])
+    proprio = gmail.users().getProfile(userId="me").execute()["emailAddress"].lower() if ids else ""
     out = []
     for m in ids:
         msg = gmail.users().messages().get(userId="me", id=m["id"], format="full").execute()
         gmail.users().messages().modify(userId="me", id=m["id"], body={"addLabelIds": [label]}).execute()
-        out.append(resumo_email(msg))
+        email = resumo_email(msg)
+        if parseaddr(email["de"])[1].lower() == proprio:  # escrito pela plataforma: responder-lhe era falar sozinha, sem fim
+            logger.info("Email %s was sent from this inbox: ignored", m["id"])
+            continue
+        out.append(email)
     return out
 
 

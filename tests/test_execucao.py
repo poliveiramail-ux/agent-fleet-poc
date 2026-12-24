@@ -266,16 +266,16 @@ async def test_a_copia_de_producao_simula_e_quem_ajuda_nao_altera(casa, monkeypa
     assert not altera_dados("ler_ferias") and not altera_dados("find_agents")
     agente = FleetAgent(casa / "agents" / "saldos_ferias", stage="producao")
 
-    def usar(nome, **meta):
+    async def usar(nome, **meta):
         ctx = SimpleNamespace(state={}, run_config=pedido(**meta), agent_name="saldos_ferias")
-        return agente._before_tool(SimpleNamespace(name=nome), {"separador": "Saldos"}, ctx)
+        return await agente._before_tool(SimpleNamespace(name=nome), {"separador": "Saldos"}, ctx)
 
-    assert usar("acrescentar_linha_ferias") is None  # um pedido a sério, em produção
-    simulado = usar("acrescentar_linha_ferias", simular="1", passo="8")
+    assert await usar("acrescentar_linha_ferias") is None  # um pedido a sério, em produção
+    simulado = await usar("acrescentar_linha_ferias", simular="1", passo="8")
     assert simulado["status"] == "simulado" and "only simulated" in simulado["mensagem"]  # a de produção não tem outro aviso
-    assert usar("registar_sem_dono", simular="1")["status"] == "simulado"
-    assert usar("ler_ferias", simular="1", consulta="1") is None
-    r = usar("acrescentar_linha_ferias", simular="1", consulta="1")
+    assert (await usar("registar_sem_dono", simular="1"))["status"] == "simulado"
+    assert await usar("ler_ferias", simular="1", consulta="1") is None
+    r = await usar("acrescentar_linha_ferias", simular="1", consulta="1")
     assert r["status"] == "error" and "not change data" in r["error"]
     assert agente.agent.before_tool_callback == agente._before_tool
 
