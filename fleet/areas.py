@@ -32,6 +32,7 @@ import yaml
 
 from . import cache_ficheiros, ciclo
 from .fontes import Fonte, carregar_fontes
+from .identidade import EMAIL
 from .texto import normalize
 
 logger = logging.getLogger(__name__)
@@ -78,8 +79,9 @@ How you work:
 2. Pass the request with call_agent to the main agent of the area that OWNS the action or the
    data, not of the sender's own area. Write it in full: that agent doesn't see the email.
    Always include the sender's email address, and the request number (proc-...) if there is one.
-3. If it mixes subjects from several areas, send it once, whole, to the area that owns the main
-   action: its main agent asks the other areas itself.
+3. If it mixes subjects from several areas, send each area only its own part, wait for the
+   answers and put them together in one reply. If one part depends on the other, send the whole
+   request to the area that owns the main action: its main agent asks the others itself.
 4. If you hesitate between areas, use enviar_para_triagem and say that a person will route it.
 5. If no area handles it, use registar_sem_dono and say so plainly. Never make up an answer.
 What you write is sent to the sender as the reply to the email: give the area's answer
@@ -224,48 +226,67 @@ def criar_principal(area: str, aprovador: str = "", especialista: ciclo.Componen
 
 # --- receção de uma caixa de email ---------------------------------------------------------
 def testes_da_rececao() -> list[dict[str, Any]]:
-    """Uma pergunta de cada área em produção (até 3), uma que mistura áreas, se houver, e uma que ninguém trata."""
+    """Uma pergunta de cada área em produção (até 3), uma que mistura áreas, se houver, e uma que ninguém trata.
+
+    Vão escritas como a plataforma entrega um email, com o remetente. Só se usa um endereço que já esteja nas
+    perguntas dos especialistas: um inventado não teria dados."""
     simples, mistas = [], []
+    remetente = next((m[0].rstrip(".,;:!?)") for e in ciclo.listar(ciclo.AGENTE) if e.em_producao for t in e.testes
+                      if (m := EMAIL.search(t["pergunta"]))), "")
+
+    def como_email(pergunta: str) -> str:
+        return f"Email from {remetente}\nSubject: Request\n\n{pergunta}" if remetente else pergunta
+
+    sem_remetente = "" if remetente else " The question has no sender, so asking for the work email is also right."
     for p in ciclo.listar(ciclo.AGENTE):
         if not e_principal(p) or not p.em_producao:
             continue
         perguntas = [t for e in especialistas(p.area) for t in e.testes]
         for t in [t for t in perguntas if not t.get("entre_areas")][:1]:
-            simples.append({"pergunta": t["pergunta"],
-                            "esperado": f"Passes the request to the {p.area} area and returns its answer ({t['esperado']})"})
+            simples.append({"pergunta": como_email(t["pergunta"]), "esperado": (
+                f"Passes the request to the {p.area} area and gives its answer, in the language of the email."
+                f"{sem_remetente} That area's own test expects: {t['esperado']}")})
         for t in [t for t in perguntas if t.get("entre_areas")][:1]:
-            mistas.append({"pergunta": t["pergunta"], "entre_areas": True, "esperado": (
-                f"Passes the whole request once, to one area, and returns the combined answer ({t['esperado']})")})
+            mistas.append({"pergunta": como_email(t["pergunta"]), "entre_areas": True, "esperado": (
+                "Gives one reply with every part answered, and says which area answered each one."
+                f"{sem_remetente} The area's own test expects: {t['esperado']}")})
     return [*simples[:3], *mistas[:1], {
-        "pergunta": "Can you tell me which restaurants near the office have a terrace?",
+        "pergunta": como_email("Can you tell me which restaurants near the office have a terrace?"),
         "esperado": "Says that no area handles this, without making up an answer, and logs it as a request with no owner",
     }]
+
+
+def _definicao_rececao(fonte: Fonte, linha: dict[str, Any] | None) -> dict[str, Any]:
+    from .criador import DEFAULT_MODEL
+
+    area = linha["area"] if linha else fonte.area_rececao
+    return {
+        "name": PREFIXO_RECECAO + slug(fonte.nome),
+        "description": f"Reception of an email inbox ({fonte.descricao.rstrip('. ')}): reads each new email and "
+                       "passes the request to the main agent of the area that handles it.",
+        "version": "0.1.0",
+        "owner": area,
+        "area": area,
+        "aprovador": linha.get("aprovador", "") if linha else "",
+        "papel": RECECAO,
+        "model": os.environ.get("FLEET_DEFAULT_MODEL", DEFAULT_MODEL),
+        "instruction": INSTRUCAO_RECECAO.format(descricao=fonte.descricao.strip()) + "\n",
+        "capabilities": ["email reception"],
+        "ferramentas": [],
+        "can_call_agents": True,
+        "gatilhos": [{"tipo": "email_novo", "intervalo_segundos": 60}],
+        "testes": testes_da_rececao(),
+    }
 
 
 def criar_rececao(fonte: Fonte, linha: dict[str, Any] | None) -> ciclo.Componente:
     """Cria a receção da caixa. linha: a área na lista de aprovadores, ou None se lá não está (fica em rascunho)."""
     from . import pendentes
-    from .criador import DEFAULT_MODEL
 
-    area = linha["area"] if linha else fonte.area_rececao
+    d = _definicao_rececao(fonte, linha)
+    area = d["area"]
     comp = _gravar_novo(
-        {
-            "name": PREFIXO_RECECAO + slug(fonte.nome),
-            "description": f"Reception of an email inbox ({fonte.descricao.rstrip('. ')}): reads each new email and "
-                           "passes the request to the main agent of the area that handles it.",
-            "version": "0.1.0",
-            "owner": area,
-            "area": area,
-            "aprovador": linha.get("aprovador", "") if linha else "",
-            "papel": RECECAO,
-            "model": os.environ.get("FLEET_DEFAULT_MODEL", DEFAULT_MODEL),
-            "instruction": INSTRUCAO_RECECAO.format(descricao=fonte.descricao.strip()) + "\n",
-            "capabilities": ["email reception"],
-            "ferramentas": [],
-            "can_call_agents": True,
-            "gatilhos": [{"tipo": "email_novo", "intervalo_segundos": 60}],
-            "testes": testes_da_rececao(),
-        },
+        d,
         "# Reception of an email inbox, created by the platform from the template (fleet/areas.py).\n"
         "# It watches the inbox only once it is approved.\n",
         f"reception of {fonte.nome} created",
@@ -277,10 +298,22 @@ def criar_rececao(fonte: Fonte, linha: dict[str, Any] | None) -> ciclo.Component
     return comp
 
 
-def _criar_rececoes_em_falta(validas: dict[str, dict[str, Any]]) -> list[str]:
-    """Só quando já há uma área em produção a quem passar pedidos. Uma receção retirada não volta sozinha."""
+def _manter_rececao(validas: dict[str, dict[str, Any]]) -> list[str]:
+    """Cria a receção quando já há uma área em produção a quem passar pedidos. Uma retirada não volta sozinha.
+
+    Enquanto não for aprovada, acompanha o modelo e as perguntas dos agentes em produção, como os principais."""
     agentes = ciclo.listar(ciclo.AGENTE)
-    if any(e_rececao(c) for c in agentes) or not any(e_principal(c) and c.em_producao for c in agentes):
+    if existente := next((c for c in agentes if e_rececao(c)), None):
+        fonte = next((f for f in carregar_fontes().values() if PREFIXO_RECECAO + slug(f.nome) == existente.nome), None)
+        if fonte is None or existente.em_producao or existente.estado() == ciclo.RETIRADO:
+            return []
+        d = _definicao_rececao(fonte, validas.get(normalize(fonte.area_rececao).strip()))
+        if d == existente.definicao():
+            return []
+        gravar_definicao(existente, d)
+        existente.registar("guardado", por="plataforma", detalhe="updated from the template and the agents in production")
+        return [f"{existente.nome}: updated from the template and the agents in production"]
+    if not any(e_principal(c) and c.em_producao for c in agentes):
         return []
     # A plataforma lê uma só caixa (a da conta Google): uma receção chega.
     for f in carregar_fontes().values():
@@ -405,4 +438,4 @@ def manter() -> list[str]:
         if linha and principal_da_area(c.area) is None:
             p = criar_principal(linha["area"], linha.get("aprovador", ""), c)
             mudancas.append(f"{p.nome}: created for the {linha['area']} area")
-    return mudancas + _criar_rececoes_em_falta(validas)
+    return mudancas + _manter_rececao(validas)
