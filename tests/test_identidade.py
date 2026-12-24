@@ -1,0 +1,113 @@
+"""As pessoas são reconhecidas pelo email, nunca pelo nome."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+
+from fleet import catalogo, identidade
+from fleet.process import PESSOA_KEY
+
+from test_criador_ciclo import home  # noqa: F401
+
+SALDOS = [
+    {"Nome": "Ana Silva", "Email": "ana.m.silva@empresa.pt", "Dias": 15},
+    {"Nome": "Ana Silva", "Email": "ana.silva@empresa.pt", "Dias": 7},
+]
+
+
+class Folha:
+    def __init__(self, linhas):
+        self.linhas, self.novas, self.mudadas = linhas, [], []
+
+    def row_values(self, i):
+        return list(self.linhas[0])
+
+    def get_all_records(self):
+        return [dict(r) for r in self.linhas]
+
+    def append_row(self, row, value_input_option=None):
+        self.novas.append(row)
+
+    def update_cell(self, *a):
+        self.mudadas.append(a)
+
+
+@pytest.fixture
+def ferramentas(home, monkeypatch):  # noqa: F811
+    def abrir(linhas):
+        folha = Folha(linhas)
+        monkeypatch.setattr(catalogo, "_worksheet", lambda sheet_id, separador: folha)
+        fns = catalogo.construir([{"tipo": t, "fonte": "ferias"} for t in ("sheet_ler", "sheet_acrescentar", "sheet_atualizar")],
+                                 catalogo.Contexto("agente"))
+        return folha, *fns
+
+    return abrir
+
+
+CTX = SimpleNamespace(state={}, agent_name="agente", invocation_id="i", run_config=None)
+
+
+def test_o_saldo_de_alguem_com_o_mesmo_nome_nunca_aparece(ferramentas):
+    _, ler, *_ = ferramentas(SALDOS)
+    r = ler("Saldos", CTX, "Nome", "Ana Silva")
+    assert r["status"] == "erro" and "'Email'" in r["erro"]
+    for escrito in ("ana.silva@empresa.pt", "Ana Silva <Ana.Silva@empresa.pt>"):
+        assert ler("Saldos", CTX, "Email", escrito)["linhas"] == [SALDOS[1]]
+    assert ler("Saldos", CTX, "Email", "ana@empresa.pt")["linhas"] == []
+    # Sem filtrar por email vêm as linhas, mas sem nomes por onde escolher a errada.
+    for r in (ler("Saldos", CTX), ler("Saldos", CTX, "Dias", "7")):
+        assert r["linhas"] and all("Nome" not in x and x["Email"] for x in r["linhas"])
+
+
+def test_nao_se_escreve_na_linha_de_ninguem_pelo_nome(ferramentas):
+    folha, _, acrescentar, atualizar = ferramentas(SALDOS)
+    assert atualizar("Saldos", "Nome", "Ana Silva", {"Dias": 0}, CTX)["status"] == "erro"
+    assert acrescentar("Saldos", {"Nome": "Ana Silva", "Dias": 3}, CTX)["status"] == "erro"
+    assert not folha.novas and not folha.mudadas
+    assert atualizar("Saldos", "Email", "ana.silva@empresa.pt", {"Dias": 6}, CTX)["status"] == "ok"
+    assert folha.mudadas == [(3, 3, 6)]
+    assert acrescentar("Saldos", {"Nome": "Ana Silva", "Email": "ana.silva@empresa.pt", "Dias": 3}, CTX)["status"] == "ok"
+
+
+def test_so_conta_o_nome_de_uma_pessoa(ferramentas):
+    # Sem coluna de email, "Nome" pode ser o de um feriado; "Colaborador" só pode ser uma pessoa.
+    _, ler, *_ = ferramentas([{"Nome": "Natal", "Data": "2026-12-25"}])
+    assert ler("Feriados", CTX, "Nome", "natal")["total"] == 1
+    _, ler, *_ = ferramentas([{"Colaborador": "Ana Silva", "Dias": 7}])
+    assert "no email column" in ler("Saldos", CTX, "Colaborador", "Ana Silva")["erro"]
+    # Uma coluna "Colaborador" com emails é uma identificação válida.
+    _, ler, *_ = ferramentas([{"Colaborador": "ana@empresa.pt", "Dias": 7}])
+    assert ler("Saldos", CTX, "Colaborador", "ana@empresa.pt")["total"] == 1
+    assert identidade.colunas_de_nome(["ID", "Nº colaborador", "Nome do curso", "E-mail", "Nome do colaborador", "Name"]) == [
+        "Nome do colaborador", "Name"]
+
+
+def test_a_rececao_so_aceita_um_email():
+    from fleet.chat import chave_pessoa
+
+    assert chave_pessoa(" Ana.Silva@Empresa.pt ") == "ana.silva@empresa.pt"
+    for nome in ("Ana Silva", "", "ana@"):
+        with pytest.raises(ValueError):
+            chave_pessoa(nome)
+
+
+def test_cada_agente_recebe_da_plataforma_o_email_de_quem_pede(home, tmp_path):  # noqa: F811
+    from fleet.builder import FleetAgent
+    from test_criador_ciclo import AgenteFalso
+
+    d = tmp_path / "saldos"
+    d.mkdir()
+    (d / "agent.yaml").write_text("name: saldos\ndescription: Saldos\ninstruction: Diz o saldo.\n", encoding="utf-8")
+    agente = FleetAgent(d, model=AgenteFalso())
+    assert "NEVER by their name" in agente.agent.instruction
+
+    def instrucoes(pessoa):
+        juntas: list[str] = []
+        config = SimpleNamespace(custom_metadata={"a2a_metadata": {PESSOA_KEY: pessoa}})
+        agente.agent.before_model_callback(SimpleNamespace(run_config=config), SimpleNamespace(append_instructions=juntas.extend))
+        return " ".join(juntas)
+
+    assert "ana.silva@empresa.pt" in instrucoes("Ana Silva <ana.silva@empresa.pt>")
+    assert "Ana Silva" not in instrucoes("Ana Silva <ana.silva@empresa.pt>") and instrucoes("Ana Silva") == ""

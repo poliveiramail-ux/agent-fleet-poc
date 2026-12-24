@@ -164,6 +164,31 @@ def isolar(ficticio: bool) -> None:
         for n in nomes:
             if hasattr(alvo, n):
                 setattr(alvo, n, proibido)
+    if not ficticio:
+        # Each tab is read once per process (the Sheets quota is shared with the portal), and rows with an
+        # email outside the demo company are left out, so no real person's data reaches a model.
+        abrir, lidas = catalogo._worksheet, {}
+
+        class FolhaLida:
+            def __init__(self, sheet_id, separador):
+                ws = abrir(sheet_id, separador)
+                self.cabecalho = ws.row_values(1)
+                self.linhas = [r for r in ws.get_all_records() if all(
+                    d.lower().endswith(("demo.pt", "exemplo.pt", "example.com"))
+                    for v in r.values() for d in re.findall(r"@([\w.-]+\w)", str(v)))]
+
+            def row_values(self, i):
+                return list(self.cabecalho)
+
+            def get_all_records(self):
+                return [dict(r) for r in self.linhas]
+
+        def ler_uma_vez(sheet_id, separador):
+            if (sheet_id, separador) not in lidas:
+                lidas[sheet_id, separador] = FolhaLida(sheet_id, separador)
+            return lidas[sheet_id, separador]
+
+        catalogo._worksheet = ler_uma_vez
     if ficticio:
         aprovadores._ler = lambda: [dict(a) for a in org.AREAS]
         permissoes._ler = lambda: None
@@ -216,10 +241,23 @@ def nova_casa(base: Path | None, modelo: str) -> Path:
     return casa
 
 
+_proxima_porta = int(os.environ.get("COMPARAR_PORTA", "0"))
+
+
 def porta() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+    """A free port. COMPARAR_PORTA gives each parallel process its own range, so they never collide."""
+    global _proxima_porta
+    while True:
+        with socket.socket() as s:
+            try:
+                s.bind(("127.0.0.1", _proxima_porta))
+            except OSError:
+                _proxima_porta += 1
+                continue
+            livre = s.getsockname()[1]
+        if _proxima_porta:
+            _proxima_porta = livre + 1
+        return livre
 
 
 def plataforma(fabrica):
@@ -273,7 +311,9 @@ async def rotas(args, medidor: Medidor, gravar) -> None:
                 shutil.rmtree(casa / "caminhos", ignore_errors=True)  # cada pedido descobre de novo
                 limpa = len(medidor.chamadas)
                 t0 = time.monotonic()
-                r = await chat.pedido("ana.silva@exemplo.pt", "Ana Silva", q["pergunta"], uuid.uuid4().hex)
+                # Whoever writes their email in the question is that person.
+                dito = re.search(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", q["pergunta"])
+                r = await chat.pedido(dito[0] if dito else args.pessoa, "" if dito else args.nome, q["pergunta"], uuid.uuid4().hex)
                 segundos = round(time.monotonic() - t0, 1)
                 for inst in plat.instancias.values():
                     inst.fleet_agent.events.flush()
@@ -481,6 +521,8 @@ def main() -> None:
     p.add_argument("--esforco", default="low", help="effort for Claude models")
     p.add_argument("--raciocinio", help="creator only: thinking level for Gemini (default: the model's own, as in the platform)")
     p.add_argument("--base", type=Path, help="copy of the platform folder (rotas only)")
+    p.add_argument("--pessoa", default="ana.silva@exemplo.pt", help="rotas only: email of who asks; with --base, one that is in the Sheets")
+    p.add_argument("--nome", default="Ana Silva", help="rotas only: name of who asks")
     p.add_argument("--cenarios", nargs="*", help="creator scenarios to run (default: all)")
     p.add_argument("--repeticoes", type=int, default=1)
     p.add_argument("--turnos", type=int, default=12)

@@ -14,7 +14,8 @@ audience:
 
 ## How a message travels
 
-1. The person enters their name and work email (prototype: no login yet). Conversations are
+1. The person enters their name and work email (prototype: no login yet). The email is who they
+   are; the name is only how to address them. Without a valid email the chat refuses the message. Conversations are
    kept per email in `conversas/` (one file per person, not in Git). Each person only sees
    their own.
 2. Each message goes to the chat reception (`rececao_chat`). It answers nothing itself: it
@@ -29,6 +30,19 @@ question; if no area handles it, it says so and lists what the areas handle.
 
 Areas, specialists and anything still in testing never show up in the chat. An area appears
 only once its main agent is approved.
+
+## People are identified by email, never by name
+
+Two people can have the same name, so the platform (`fleet/identidade.py`) works only with the email:
+
+- the email of whoever asks travels with the request, and every agent on the way gets it from the
+  platform, whatever the other agents wrote;
+- the Google Sheet tools refuse to look up or change a person's row by name. When a tab is read without
+  filtering by email, the names are left out if the tab has an email column;
+- a request about somebody else needs that person's email: with only a name, the agent asks for it.
+
+So a tab with data about people needs a column with their email. Python tools of an agent (`tools.py`) are
+not checked: they must follow the same rule.
 
 ## Monitoring
 

@@ -234,10 +234,10 @@ def gravar_definicao(c: ciclo.Componente, d: dict[str, Any], corpo: str = "") ->
 
 
 def _usar_ferramentas_pedidas(c: ciclo.Componente) -> bool:
-    """Se a equipa técnica já pôs no catálogo todas as ferramentas que o agente pediu, passa a usá-las."""
+    """Se a equipa técnica já pôs no catálogo todas as ferramentas que o agente ou skill pediu, passa a usá-las."""
     from . import catalogo, permissoes
 
-    pedidas = [{k: v for k, v in f.items() if k != "descricao"} for f in c.definicao().get("ferramentas_pedidas") or []]
+    pedidas = [{k: v for k, v in f.items() if k != "descricao"} for f in c.ferramentas_pedidas]
     if not pedidas or any(catalogo.validar(f) for f in pedidas):
         return False
     usar_ferramentas(c, pedidas)
@@ -251,7 +251,7 @@ def manter() -> list[str]:
     """Chamado na sincronização do portal. Devolve o que mudou.
 
     - Requisitos em falta que já estão resolvidos (área na Sheet, ferramenta no catálogo,
-      permissão da área) fecham-se sozinhos; sem nenhum em falta, o agente entra em teste.
+      permissão da área) fecham-se sozinhos; sem nenhum em falta, o agente ou skill entra em teste.
     - Áreas com especialistas e sem principal (ex.: agentes de antes desta regra)
       ganham o principal, em teste.
     - As perguntas de teste de um principal ainda em teste acompanham as dos especialistas.
@@ -273,10 +273,11 @@ def manter() -> list[str]:
             mudancas.append(f"{c.nome}: the area {c.area} now exists")
     from . import permissoes
 
-    for c in agentes:
+    com_ferramentas = [*agentes, *ciclo.listar(ciclo.SKILL)]
+    for c in com_ferramentas:
         if any(p.get("tipo") == "ferramenta_em_falta" for p in c.pendencias()) and _usar_ferramentas_pedidas(c):
             mudancas.append(f"{c.nome}: the tools it was waiting for are in the catalogue")
-    for c in agentes:
+    for c in com_ferramentas:
         if any(p.get("tipo") == "permissao_em_falta" for p in c.pendencias()):
             if not permissoes.em_falta(c.area, c.ferramentas):
                 c.resolver_pendencia("permissao_em_falta", por="plataforma")

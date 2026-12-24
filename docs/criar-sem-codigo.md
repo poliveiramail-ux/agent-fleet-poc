@@ -86,6 +86,9 @@ No code is written: actions come from a **catalogue of ready-made tools**.
 | `dias_uteis` | working days between two dates, excluding weekends and public holidays | no |
 | `agentes_chamar` | looks up other agents and asks them for help (A2A) | no |
 
+People's rows are looked up by **email, never by name**: see
+[employee chat](chat-colaboradores.md#people-are-identified-by-email-never-by-name).
+
 Trigger: `email_novo` makes a production agent handle each new email in the HR inbox on
 its own (it checks every minute and tags the email with the `agentes-recebido` label).
 

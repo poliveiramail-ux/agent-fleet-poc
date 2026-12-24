@@ -14,12 +14,25 @@ def test_raciocinio_por_omissao(monkeypatch):
     assert raciocinio_de("gemini-3.5-flash", encaminha=True) == "minimal"
     assert raciocinio_de("gemini-3.5-flash", encaminha=False) == "low"
     assert raciocinio_de("gemini-3.5-flash", encaminha=False, escolhido="high") == "high"
-    # Outros modelos e "auto": não se mexe.
-    assert raciocinio_de("anthropic/claude-sonnet-5-5", encaminha=True) is None
+    # Modelos que não o aceitam e "auto": não se mexe.
+    for antigo in ("anthropic/claude-haiku-4-5-20251001", "claude-opus-4-20250514", "claude-3-5-sonnet-20241022", "outro"):
+        assert raciocinio_de(antigo, encaminha=True) is None and config_raciocinio(antigo, encaminha=True) is None
     assert raciocinio_de("gemini-3.5-flash", encaminha=False, escolhido="auto") is None
     monkeypatch.setenv("FLEET_RACIOCINIO", "medium")
     cfg = config_raciocinio("gemini-3.5-flash", encaminha=False)
     assert cfg.thinking_config.thinking_level.value == "MEDIUM"
+
+
+def test_esforco_do_claude(monkeypatch):
+    from fleet.builder import resolve_model
+
+    monkeypatch.delenv("FLEET_RACIOCINIO", raising=False)
+    monkeypatch.delenv("FLEET_RACIOCINIO_ENCAMINHAR", raising=False)
+    # O Claude não tem minimal: quem só encaminha pede low.
+    assert config_raciocinio("anthropic/claude-haiku-5-5", encaminha=True).effort == "low"
+    assert config_raciocinio("claude-sonnet-5", encaminha=False, escolhido="high").effort == "high"
+    assert config_raciocinio(resolve_model("anthropic/claude-haiku-5-5"), encaminha=False).effort == "low"
+    assert config_raciocinio("anthropic/claude-haiku-5-5", encaminha=True, escolhido="auto") is None
 
 
 async def test_limite_de_pesquisas_por_pedido(monkeypatch):

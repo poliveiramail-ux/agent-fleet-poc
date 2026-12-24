@@ -443,11 +443,11 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
         return await asyncio.to_thread(ver_pendentes)
 
     def agente_de_teste(comp: ciclo.Componente) -> str:
+        # Antes de tudo: o agente que aprende um skill em rascunho corre, mas sem ele.
+        if falta := [x["detalhe"] for x in comp.pendencias()]:
+            raise HTTPException(409, f"{comp.nome} doesn't run until its requirements are met: {' '.join(falta)}")
         alvo = comp.agente_de_teste
         if not alvo or (alvo, STAGE_TESTE) not in plataforma.instancias:
-            falta = [x["detalhe"] for x in comp.pendencias()]
-            if falta:
-                raise HTTPException(409, f"{comp.nome} doesn't run until its requirements are met: {' '.join(falta)}")
             erro = plataforma.erros.get((alvo or "", STAGE_TESTE), "")
             raise HTTPException(409, f"No test copy is running for {alvo or comp.nome}. {erro}".strip())
         return alvo
