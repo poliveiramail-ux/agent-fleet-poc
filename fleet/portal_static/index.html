@@ -580,8 +580,9 @@ function desenharEmProducao(el, r, nome) {
   el.innerHTML = `<h3 style="margin-top:0">In production</h3>
     <p class="muted">Approved by ${esc(r.publicado.por)}, ${esc(fmtHora(r.publicado.em))}.${r.estado === "producao" ? "" : " This approved version keeps taking requests until the new one is approved."}</p>
     <form style="display:grid;gap:10px;max-width:760px">
-      <div><label>Your name <input name="por" value="${esc(st.nome)}" style="width:200px"></label></div>
-      <label>A real request<textarea name="pedido" rows="3" style="width:100%" placeholder="Who it is for, and the data the first step needs"></textarea></label>
+      <div style="display:flex;gap:16px;flex-wrap:wrap"><label>Your name <input name="por" value="${esc(st.nome)}" style="width:200px"></label>
+        <label>Your email <input name="email" type="email" value="${esc(localStorage.getItem("fleet_email") || "")}" style="width:240px"></label></div>
+      <label>A real request<textarea name="pedido" rows="3" style="width:100%" placeholder="Who it is for, with their email, and the data the first step needs"></textarea></label>
       <p class="muted" style="margin:0">This is not a test: the agents write in the real systems and send real emails.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="prim">Start a real request</button><button type="button" class="nok" data-tirar>Take out of production</button></div></form>
     <div data-res role="status" style="margin-top:8px"></div><div data-pedidos></div>`;
@@ -593,7 +594,7 @@ function desenharEmProducao(el, r, nome) {
     try { const x = await api(url + caminho, { por: st.nome, ...corpo }); atualizarPendentes(); await depois(x); }
     catch (e) { res.className = "erro"; res.textContent = e.message; btn.disabled = false; }
   };
-  form.onsubmit = e => { e.preventDefault(); enviar(form.querySelector(".prim"), "/executar", { pedido: form.pedido.value, a_serio: true }, x => { location.hash = "#execucoes/" + x.id; }); };
+  form.onsubmit = e => { e.preventDefault(); localStorage.setItem("fleet_email", form.email.value.trim()); enviar(form.querySelector(".prim"), "/executar", { pedido: form.pedido.value, email: form.email.value, a_serio: true }, x => { location.hash = "#execucoes/" + x.id; }); };
   const tirar = el.querySelector("[data-tirar]");
   tirar.onclick = () => {
     const motivo = prompt("The process stops taking new requests. The ones already started go on, and its agents stay in production. Why?");

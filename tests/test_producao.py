@@ -172,7 +172,7 @@ def a_serio(mundo):  # noqa: F811
 
 
 async def ate_ao_diretor():
-    id_ = execucao.comecar_a_serio(NOME, "Admitir a Maria", "Pedro")
+    id_ = execucao.comecar_a_serio(NOME, "Admitir a Maria", "Pedro", email="Pedro@empresa.pt")
     return id_, await assentar(id_)
 
 
@@ -228,4 +228,4 @@ async def test_o_que_ja_estava_feito_nao_se_faz_duas_vezes(a_serio):
 
 def test_um_processo_por_aprovar_nao_recebe_pedidos(mundo):  # noqa: F811
     with pytest.raises(execucao.NaoPode, match="isn't in production"):
-        execucao.comecar_a_serio(NOME, "x", "Pedro")
+        execucao.comecar_a_serio(NOME, "x", "Pedro", email="Pedro@empresa.pt")

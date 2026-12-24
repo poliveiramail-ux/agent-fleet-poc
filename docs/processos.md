@@ -165,6 +165,9 @@ A request can start in three ways. All of them run the approved version:
   only the person who made the request gets an answer.
 - **In the portal**, with **Start a real request**, on the page of the process.
 
+People are recognised by their email, never by their name, because two people can have the same one. A real request needs the email of who makes it, and an agent that
+only has the name of someone asks for the email before it looks up or changes their data.
+
 It works like a run in testing, with these differences:
 
 - Only production agents answer, and what they write and send is real.
