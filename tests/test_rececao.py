@@ -75,6 +75,26 @@ def test_a_plataforma_cria_a_e_so_e_dona_depois_de_aprovada(lista):
     assert recursos.dono_da_fonte("caixa_rh") == "duvidas"
 
 
+def test_enquanto_nao_e_aprovada_acompanha_os_agentes_em_producao(lista):
+    areas.manter()
+    assert "no sender" in rececao().testes[0]["esperado"]  # nenhuma pergunta tem um endereço, e não se inventa um
+    d = ciclo.Componente(ciclo.AGENTE, "duvidas")
+    d.ficheiro.write_text(d.ficheiro.read_text(encoding="utf-8").replace("Pergunta de Jurídico?", "Sou a ana@x.pt. E então?"), encoding="utf-8")
+    cache_ficheiros.limpar()
+    d.publicar("Pedro")
+    assert any("updated from the template" in m for m in areas.manter()) and areas.manter() == []
+    [t, _] = rececao().testes
+    assert t["pergunta"].startswith("Email from ana@x.pt\n") and "no sender" not in t["esperado"]
+
+    rececao().publicar("Pedro")
+    versao = rececao().versao()
+    d.ficheiro.write_text(d.ficheiro.read_text(encoding="utf-8").replace("E então?", "Outra?"), encoding="utf-8")
+    cache_ficheiros.limpar()
+    d.publicar("Pedro")
+    areas.manter()
+    assert rececao().versao() == versao  # aprovada, já não muda sozinha
+
+
 def test_sem_a_area_fica_em_rascunho(lista):
     linha = lista.pop()
     areas.manter()
