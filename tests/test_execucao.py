@@ -33,6 +33,7 @@ def mundo(casa, monkeypatch):  # noqa: F811
     monkeypatch.setattr(execucao, "ESPERA_ENTRE_TENTATIVAS", (0, 0))
     m = SimpleNamespace(pedidos=[], respostas={}, porta=None, casa=casa)
     m.cards = {n: cartao(n) for n in ("admissao_colaboradores", "contratos_trabalho", "registo_salarial", "contas_acessos", "saldos_ferias")}
+    m.cards["saldos_ferias"]["skills"].append({"name": "saldo-inicial-ferias", "tags": ["x"]})
 
     async def get_card(nome, stages):
         assert stages == "teste,producao"
@@ -418,3 +419,58 @@ def test_o_registo_nao_leva_numeros_pessoais():
     assert f("NIF: 123 456 789; NISS 12345678901") == "NIF: [NIF]; NISS [NISS]"
     for igual in ("Telefone 912345678", "proc-123456789012", "Saldo de 22 dias em 2026-12-23", "FERIAS2026 TESTE"):
         assert f(igual) == igual
+
+
+async def test_o_passo_nao_vai_a_uma_copia_sem_o_skill_novo(mundo):
+    mundo.cards["saldos_ferias"]["skills"].pop()  # só a cópia de produção está no registo
+    id_, _ = await ate_ao_diretor()
+    r = await decidir(id_, 3, "aprovar")
+    assert estados(r)[8] == "falhou" and "doesn't have the skill saldo-inicial-ferias" in passo(r, 8)["como"]
+    assert not any(p.passo == 8 for p in mundo.pedidos)
+
+
+def test_um_skill_retirado_ja_nao_da_ferramentas_ao_agente(casa):  # noqa: F811
+    d = casa / "skills" / "antigo"
+    d.mkdir(parents=True)
+    (d / "SKILL.md").write_text("---\nname: antigo\ndescription: x\nmetadata:\n  fleet_agentes: [saldos_ferias]\n"
+                                "  fleet_ferramentas: [{tipo: sheet_acrescentar, fonte: ferias}]\n---\nx\n", encoding="utf-8")
+    agente, passo8 = ciclo.Componente(ciclo.AGENTE, "saldos_ferias"), next(p for p in admissao()["passos"] if p["numero"] == 8)
+    assert processos.ferramentas_que_faltam(agente, passo8) == []
+    ciclo.Componente(ciclo.SKILL, "antigo").retirar("Pedro", "teste")
+    assert [f["tipo"] for f in processos.ferramentas_que_faltam(agente, passo8)] == ["sheet_acrescentar"]
+
+
+def test_todas_as_skills_do_cartao_levam_etiquetas():
+    from fleet.agent_card import build_card_dict
+    from fleet.config import AgentConfig
+
+    cfg = AgentConfig.model_validate({"name": "agente_a", "description": "x", "instruction": "x"})
+    cartao_ = build_card_dict(cfg, [SimpleNamespace(name="nova", description="y", tags=[], examples=[])])
+    assert [s["tags"] for s in cartao_["skills"]] == [["agente_a"], ["nova"]]
+
+
+def test_a_sheet_recebe_os_eventos_juntos_e_repete_o_que_o_google_recusar(monkeypatch):
+    class Recusa(Exception):
+        code = 429
+
+    escritas, falhas = [], [Recusa(), Recusa()]
+
+    class Folha:
+        def row_values(self, n):
+            return events.HEADER
+
+        def append_rows(self, linhas, value_input_option):
+            if falhas:
+                raise falhas.pop()
+            escritas.append([x[5] for x in linhas])
+
+    monkeypatch.setenv("FLEET_EVENTS_BACKEND", "sheet")
+    monkeypatch.setattr(events, "open_worksheet", Folha)
+    fila = events.EscritaNaSheet()
+    fila.INTERVALO, fila.ESPERAS = 0.05, (0.05, 0.05)
+    monkeypatch.setattr(events, "_sheet", fila)
+    for i in range(20):
+        events.EventLogger(f"agente_{i % 3}").log("ferramenta", str(i), process_id="proc-1")
+    fila._executor.shutdown(wait=True)
+    assert [x for lote in escritas for x in lote] == [str(i) for i in range(20)]  # nada se perde, e pela ordem
+    assert len(escritas) <= 3
