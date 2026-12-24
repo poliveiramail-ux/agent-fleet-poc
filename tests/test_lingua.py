@@ -26,8 +26,10 @@ def _agente(tmp_path, papel):
 
 
 @pytest.mark.parametrize("papel", ["especialista", "principal", "rececao"])
-def test_a_regra_vem_no_fim_das_instrucoes_de_todos_os_agentes(home, tmp_path, papel):  # noqa: F811
-    assert _agente(tmp_path, papel).agent.instruction.endswith(lingua.INSTRUCAO)
+def test_as_regras_vem_no_fim_das_instrucoes_de_todos_os_agentes(home, tmp_path, papel):  # noqa: F811
+    from fleet.builder import RESPOSTA_INSTRUCTION
+
+    assert _agente(tmp_path, papel).agent.instruction.endswith(RESPOSTA_INSTRUCTION + "\n" + lingua.INSTRUCAO)
     assert chat.INSTRUCAO.endswith(lingua.INSTRUCAO)
 
 
