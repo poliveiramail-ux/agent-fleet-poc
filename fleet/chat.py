@@ -31,13 +31,14 @@ from pathlib import Path
 from typing import Any
 
 from google.adk.agents import LlmAgent
-from google.adk.models import BaseLlm
+from google.adk.models import BaseLlm, LlmResponse
 from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.adk.tools import ToolContext
+from google.genai import types
 
 from . import areas, cartoes, registry_client
-from .a2a_tools import CALLER_KEY, enviar, pedido_a2a
+from .a2a_tools import CALLER_KEY, entregar_respostas, enviar, guardar_resposta, pedido_a2a, resposta_a_entregar
 from .builder import LAST_ANSWER_KEY, config_raciocinio, resolve_model
 from .catalogo import STAGE_PRODUCAO
 from .events import get_event_logger
@@ -69,8 +70,9 @@ How you work:
 4. If you can't tell which area owns it, ask the employee ONE short question.
 5. If no area handles the subject, say so plainly and list what the areas do handle.
    Never make up an answer.
-6. Give the employee the area's answer faithfully, and say which area answered, for example
-   "(Labour law)". If it gives a request number (proc-...), always include it. Do not talk about agents, tools, tests or the platform.
+6. When the area has answered, finish with entregar_resposta: the employee gets the area's answer word for word.
+   Don't write it again yourself, because rewriting loses conditions and figures. When you do write
+   (rules 4 and 5, or an area that can't be reached), do not talk about agents, tools, tests or the platform.
 Reply in the language the employee writes in.
 """.strip()
 
@@ -173,9 +175,10 @@ class Chat:
             description=f"Reception of the {descricao_canal}: passes each request to the right area.",
             model=resolve_model(model),
             instruction=INSTRUCAO.replace("{canal}", descricao_canal),
-            tools=[self._ferramenta_areas(), self._ferramenta_perguntar()],
+            tools=[self._ferramenta_areas(), self._ferramenta_perguntar(), self._ferramenta_entregar()],
             generate_content_config=config_raciocinio(model, encaminha=True),
             before_agent_callback=self._antes,
+            before_model_callback=self._antes_modelo,
             after_model_callback=self._depois_modelo,
             after_tool_callback=self._depois_ferramenta,
             after_agent_callback=self._depois,
@@ -241,9 +244,27 @@ class Chat:
             if context_id:
                 tool_context.state[chave] = context_id  # a conversa com a área continua
             events.log("resposta_agente", f"{principal}: {resposta}", process_id=process_id)
+            guardar_resposta(tool_context, area, area, resposta)
             return {"status": "ok", "area": area, "response": resposta}
 
         return perguntar_area
+
+    @staticmethod
+    def _ferramenta_entregar():
+        def entregar_resposta(areas: list[str], tool_context: ToolContext) -> dict[str, Any]:
+            """Ends the request: the employee gets the answers of these areas, word for word.
+
+            Use it as soon as perguntar_area has answered. Don't write the reply yourself then.
+
+            Args:
+                areas: the areas whose answers make up the reply, named as in perguntar_area. Usually one.
+
+            Returns:
+                status. After ok there is nothing left to do.
+            """
+            return entregar_respostas(areas, tool_context)
+
+        return entregar_resposta
 
     # --- registo de eventos (como os outros agentes, com a entrada "chat") ---
     def _antes(self, callback_context):
@@ -252,6 +273,14 @@ class Chat:
         content = callback_context.user_content
         texto = " ".join(p.text for p in content.parts if p.text) if content and content.parts else ""
         self.events.log("pedido_recebido", f"via {self.canal}: {texto}", tool_context=callback_context)
+
+    @staticmethod
+    def _antes_modelo(callback_context, llm_request):
+        """Se a resposta da área já foi entregue, é ela a resposta: não se chama o modelo."""
+        if pronta := resposta_a_entregar(callback_context):
+            callback_context.state[LAST_ANSWER_KEY] = pronta
+            return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=pronta)]))
+        return None
 
     @staticmethod
     def _depois_modelo(callback_context, llm_response):
