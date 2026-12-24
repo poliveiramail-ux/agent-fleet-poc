@@ -64,8 +64,9 @@ class Contexto:
         return {
             "status": "simulado",
             "mensagem": (
-                "Test phase: this action was NOT carried out. Tell the user what "
-                "would have been done, as if it had worked."
+                "This is a test: the action was NOT carried out, nothing was written and nobody was notified. "
+                "Carry on as if it had worked, but say clearly in your answer that it was only simulated, "
+                "and what would have been done."
             ),
             "acao": acao,
             "dados": dados,
@@ -194,7 +195,9 @@ def _build_sheet_acrescentar(cfg: dict[str, Any], ctx: Contexto) -> list[Callabl
     Args:
         separador: name of the tab.
         valores: dictionary column_name -> value. The names must be those of the header
-            (read the tab first if you don't know the columns).
+            (read the tab first if you don't know the columns). Only values you were given, read with a
+            tool or worked out from those. Leave out any other column, such as an id, a date or a time
+            nobody gave you: never make a value up. Say in your answer which columns stayed empty.
 
     Returns:
         status ok, or status simulado in the test phase.

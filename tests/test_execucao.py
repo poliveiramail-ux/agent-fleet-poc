@@ -271,7 +271,8 @@ async def test_a_copia_de_producao_simula_e_quem_ajuda_nao_altera(casa, monkeypa
         return agente._before_tool(SimpleNamespace(name=nome), {"separador": "Saldos"}, ctx)
 
     assert usar("acrescentar_linha_ferias") is None  # um pedido a sério, em produção
-    assert usar("acrescentar_linha_ferias", simular="1", passo="8")["status"] == "simulado"
+    simulado = usar("acrescentar_linha_ferias", simular="1", passo="8")
+    assert simulado["status"] == "simulado" and "only simulated" in simulado["mensagem"]  # a de produção não tem outro aviso
     assert usar("registar_sem_dono", simular="1")["status"] == "simulado"
     assert usar("ler_ferias", simular="1", consulta="1") is None
     r = usar("acrescentar_linha_ferias", simular="1", consulta="1")
@@ -430,14 +431,17 @@ async def test_o_passo_nao_vai_a_uma_copia_sem_o_skill_novo(mundo):
 
 
 def test_um_skill_retirado_ja_nao_da_ferramentas_ao_agente(casa):  # noqa: F811
+    from fleet.plataforma import copia_atual
+
     d = casa / "skills" / "antigo"
     d.mkdir(parents=True)
     (d / "SKILL.md").write_text("---\nname: antigo\ndescription: x\nmetadata:\n  fleet_agentes: [saldos_ferias]\n"
                                 "  fleet_ferramentas: [{tipo: sheet_acrescentar, fonte: ferias}]\n---\nx\n", encoding="utf-8")
     agente, passo8 = ciclo.Componente(ciclo.AGENTE, "saldos_ferias"), next(p for p in admissao()["passos"] if p["numero"] == 8)
-    assert processos.ferramentas_que_faltam(agente, passo8) == []
+    assert processos.ferramentas_que_faltam(agente, passo8) == [] and copia_atual(agente)["extra"] == ["antigo"]
     ciclo.Componente(ciclo.SKILL, "antigo").retirar("Pedro", "teste")
     assert [f["tipo"] for f in processos.ferramentas_que_faltam(agente, passo8)] == ["sheet_acrescentar"]
+    assert copia_atual(agente)["extra"] == []  # nem volta à cópia de teste
 
 
 def test_todas_as_skills_do_cartao_levam_etiquetas():
