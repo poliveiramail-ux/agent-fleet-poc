@@ -17,6 +17,8 @@ EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
 # especialistas, que só se encontram dentro da sua área (fleet/areas.py).
 TAG_PRINCIPAL = "fleet-principal"
 TAG_INTERNO = "fleet-interno"
+# O agente que recebe uma caixa de email: distribui pedidos, por isso nenhum agente lhe passa um.
+TAG_RECECAO = "fleet-rececao"
 # Numa skill do cartão de um principal: é um processo em produção da área.
 TAG_PROCESSO = "fleet-processo"
 
@@ -40,6 +42,10 @@ def e_interno(card: dict[str, Any]) -> bool:
     return TAG_INTERNO in _tags(card)
 
 
+def e_rececao(card: dict[str, Any]) -> bool:
+    return TAG_RECECAO in _tags(card)
+
+
 def apresentacao(card: dict[str, Any]) -> list[str]:
     """O que o cartão diz que o agente faz, para comparar com um pedido: descrição, etiquetas e skills.
 
@@ -51,13 +57,15 @@ def apresentacao(card: dict[str, Any]) -> list[str]:
         if s.get("name") != card.get("name"):
             partes.append(str(s.get("name", "")))
         partes += [str(s.get("description", "")), *map(str, s.get("examples") or [])]
-        partes += [str(t) for t in s.get("tags") or [] if t not in (TAG_PRINCIPAL, TAG_INTERNO, TAG_PROCESSO)]
+        partes += [str(t) for t in s.get("tags") or [] if t not in (TAG_PRINCIPAL, TAG_INTERNO, TAG_RECECAO, TAG_PROCESSO)]
     return partes
 
 
 def etiquetas_de_papel(cfg: AgentConfig) -> list[str]:
     if cfg.papel == "principal":
         return [TAG_PRINCIPAL]
+    if cfg.papel == "rececao":
+        return [TAG_RECECAO]
     return [TAG_INTERNO] if cfg.area.strip() else []
 
 

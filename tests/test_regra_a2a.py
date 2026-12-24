@@ -78,6 +78,15 @@ async def _pela_rececao(casa):
     return await chat.areas_em_producao()
 
 
+async def _pela_rececao_da_caixa(casa):
+    d = {"name": "rececao_caixa", "description": "x", "area": "Receção", "papel": "rececao"}
+    pasta = casa.pasta / "fora" / "rececao_caixa"
+    pasta.mkdir(parents=True)
+    (pasta / "agent.yaml").write_text(yaml.safe_dump(d, allow_unicode=True), encoding="utf-8")
+    t = {f.__name__: f for f in FleetAgent(pasta, stage="producao").agent.tools}
+    return await t["areas_da_organizacao"](contexto())
+
+
 async def _pelo_criador(casa):
     t = {f.__name__: f for f in construir_ferramentas(None)}
     return [await t["procurar_agentes_parecidos"]("dias livres e minutas"),
@@ -88,14 +97,14 @@ async def _pelos_processos(casa):
     return await arquiteto.ver_cartoes()
 
 
-@pytest.mark.parametrize("procurar", [_pelos_principais, _pela_rececao, _pelo_criador, _pelos_processos])
+@pytest.mark.parametrize("procurar", [_pelos_principais, _pela_rececao, _pela_rececao_da_caixa, _pelo_criador, _pelos_processos])
 async def test_quem_procura_agentes_ve_o_cartao_do_registo(casa, procurar):
     visto = str(await procurar(casa))
     assert "Do cartão: saldos" in visto and "Do cartão: contratos" in visto
     assert "do ficheiro" not in visto.lower()
 
 
-@pytest.mark.parametrize("procurar", [_pelos_principais, _pela_rececao])
+@pytest.mark.parametrize("procurar", [_pelos_principais, _pela_rececao, _pela_rececao_da_caixa])
 async def test_quem_nao_esta_no_registo_nao_se_encontra_num_pedido(casa, procurar):
     casa.cards.clear()  # os ficheiros continuam lá
     visto = str(await procurar(casa))

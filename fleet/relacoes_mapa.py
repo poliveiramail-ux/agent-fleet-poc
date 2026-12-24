@@ -139,13 +139,27 @@ def mapa(comp: ciclo.Componente) -> dict[str, Any]:
             declaradas.add((de, comp.nome))
             liga(no(ciclo.AGENTE, de), centro, "approved link", "declarada")
 
+    # --- a receção da caixa de email passa os pedidos aos principais das áreas ---------
+    from . import areas
+
+    e_rececao = comp.tipo == ciclo.AGENTE and areas.e_rececao(comp)
+    if e_rececao:
+        principais = [a for a in agentes if areas.e_principal(a)]
+        for a in principais:
+            liga(centro, no(ciclo.AGENTE, a.nome, a.estado()), "passes requests", "declarada")
+        frases.append("Passes each email to the main agent of the area that handles it"
+                      + (f": {', '.join(a.nome for a in principais)}." if principais else "."))
+    elif comp.tipo == ciclo.AGENTE and areas.e_principal(comp):
+        for a in areas.rececoes():
+            liga(no(ciclo.AGENTE, a.nome, a.estado()), centro, "passes the emails", "declarada")
+            frases.append(f"Gets the area's emails from {a.nome}.")
+
     # --- prováveis (só agentes) -----------------------------------------------------
-    if comp.tipo == ciclo.AGENTE:
+    if comp.tipo == ciclo.AGENTE and not e_rececao:
+        agentes = [a for a in agentes if not areas.e_rececao(a)]  # ninguém lhe pede ajuda
         meu_texto = _texto_para_procurar(comp)
         minhas_caps = _capacidades(comp)
         if _chama_agentes(comp):
-            from . import areas
-
             alvos = []
             for a in agentes:
                 da_minha_area = areas.e_principal(comp) and areas.mesma_area(comp.area, a.area)
@@ -382,7 +396,7 @@ def _workflow_agente(comp: ciclo.Componente, destaque_skill: str | None = None) 
                              "sub": "each new email", "rotulo": "new email", "natureza": "declarada",
                              "porta_real": True})
     chamadores = ligs(para=centro)
-    principal = areas.principal_da_area(comp.area) if not areas.e_principal(comp) else None
+    principal = areas.principal_da_area(comp.area) if not areas.encaminha(comp) else None
     if principal is not None and principal.nome != comp.nome:
         # O principal da área encaminha os pedidos da área para os especialistas.
         chave = f"agente:{principal.nome}"
@@ -394,7 +408,8 @@ def _workflow_agente(comp: ciclo.Componente, destaque_skill: str | None = None) 
         c = ciclo.Componente(ciclo.AGENTE, nome)
         e_principal = c.existe and areas.e_principal(c)
         entradas.append({"id": "entrada:" + no_id, "tipo": "agente", "nome": nome,
-                         "sub": "Main agent of the area" if e_principal else "Agent · asks over A2A",
+                         "sub": "Main agent of the area" if e_principal
+                         else "Email reception" if c.existe and areas.e_rececao(c) else "Agent · asks over A2A",
                          "estado": estado(nome), "rotulo": rotulo, "natureza": natureza,
                          "por_aprovar": (nome, comp.nome) in por_aprovar,
                          "via_email": c.existe and _tem_email(c)})
@@ -404,6 +419,8 @@ def _workflow_agente(comp: ciclo.Componente, destaque_skill: str | None = None) 
     aviso = ""
     if any(e.get("porta_real") or e.get("via_email") for e in entradas):
         pass  # algum email já chega a este agente
+    elif principal is not None and areas.rececoes():
+        pass  # a receção da caixa passa os emails da área ao principal dela
     elif areas.e_principal(comp) and not _tem_email(comp):
         aviso = (f"{comp.nome} is the main agent of the area but has no email trigger yet: "
                  "for now requests only arrive through the portal's test chat.")

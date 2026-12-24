@@ -203,7 +203,7 @@ class FleetAgent:
     @property
     def calls_agents(self) -> bool:
         return (
-            self.config.papel == "principal"
+            self.config.encaminha
             or self.config.can_call_agents
             or catalogo.usa_agentes(self.config.ferramentas)
         )
@@ -339,7 +339,7 @@ class FleetAgent:
                 todas = await cartoes.areas_com_principal(stages)
             except Exception as e:  # noqa: BLE001
                 return {"status": "error", "error": f"Registry unavailable: {e}"}
-            lista = [a for a in todas if not areas.mesma_area(a["area"], minha)]
+            lista = [a for a in todas if self.config.papel == "rececao" or not areas.mesma_area(a["area"], minha)]
             anotar_listados(tool_context, [a["principal"] for a in lista])
             return {"status": "ok", "areas": lista}
 
@@ -350,7 +350,10 @@ class FleetAgent:
         cfg = self.config
         tools: list[Any] = load_local_tools(cfg.tools, self.dir)
         tools += self._ferramentas_catalogo(cfg.ferramentas)
-        if self.calls_agents:
+        if cfg.papel == "rececao":  # só passa pedidos aos principais das áreas que vê nos cartões
+            _, call_agent, _ = make_a2a_tools(self.stage, cfg.area, True)
+            tools += [call_agent, self._ferramenta_areas(), *self._ferramentas_pendentes()]
+        elif self.calls_agents:
             tools += list(make_a2a_tools(self.stage, cfg.area, cfg.papel == "principal"))
         if cfg.papel == "principal":
             tools.append(self._ferramenta_especialistas())
@@ -366,7 +369,7 @@ class FleetAgent:
                 )
             )
         instruction = cfg.instruction.strip() + "\n" + identidade.INSTRUCAO
-        if self.calls_agents and cfg.papel != "principal":
+        if self.calls_agents and not cfg.encaminha:
             instruction += "\n" + A2A_INSTRUCTION
         if cfg.papel == "principal":
             instruction += "\n" + PRINCIPAL_INSTRUCTION
@@ -374,7 +377,7 @@ class FleetAgent:
                 instruction += "\n" + entradas.instrucao(cfg.processos)
         if any(c.get("tipo") == "email_ler" for c in cfg.ferramentas):
             instruction += "\n" + EMAIL_INSTRUCTION
-        if cfg.gatilhos:
+        if cfg.gatilhos and not cfg.encaminha:
             instruction += "\n" + ENTRADA_INSTRUCTION
         if self.stage != catalogo.STAGE_PRODUCAO:
             instruction += "\n" + TEST_INSTRUCTION
@@ -384,7 +387,7 @@ class FleetAgent:
             model=resolve_model(model),
             instruction=instruction,
             tools=tools,
-            generate_content_config=config_raciocinio(model, cfg.papel == "principal", cfg.raciocinio),
+            generate_content_config=config_raciocinio(model, cfg.encaminha, cfg.raciocinio),
             before_agent_callback=self._before_agent,
             after_agent_callback=self._after_agent,
             before_model_callback=self._before_model,

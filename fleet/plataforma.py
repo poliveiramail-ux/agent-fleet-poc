@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 import uvicorn
+from google.adk.agents.run_config import RunConfig
 from google.adk.models import BaseLlm
 from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
@@ -335,16 +336,22 @@ class Plataforma:
 
     # --- conversar com uma cópia (sandbox do portal, gatilhos) --------------
     async def perguntar(
-        self, nome: str, stage: str, texto: str, sessao: str | None = None, user_id: str = "portal"
+        self, nome: str, stage: str, texto: str, sessao: str | None = None, user_id: str = "portal",
+        meta: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         inst = self.instancias.get((nome, stage))
         if inst is None:
             raise LookupError(f"The agent {nome} is not running in {stage}")
-        return await conversar(inst.runner, texto, sessao, user_id)
+        return await conversar(inst.runner, texto, sessao, user_id, meta)
 
 
-async def conversar(runner: Runner, texto: str, sessao: str | None, user_id: str) -> dict[str, Any]:
-    """Envia uma mensagem a um agente ADK e devolve a resposta e as ferramentas usadas."""
+async def conversar(
+    runner: Runner, texto: str, sessao: str | None, user_id: str, meta: dict[str, str] | None = None
+) -> dict[str, Any]:
+    """Envia uma mensagem a um agente ADK e devolve a resposta e as ferramentas usadas.
+
+    meta: o que iria nos metadados A2A se o pedido viesse de outro agente (ex.: quem o fez).
+    """
     service = runner.session_service
     sessao = sessao or uuid.uuid4().hex
     existing = await service.get_session(app_name=runner.app_name, user_id=user_id, session_id=sessao)
@@ -356,6 +363,7 @@ async def conversar(runner: Runner, texto: str, sessao: str | None, user_id: str
         user_id=user_id,
         session_id=sessao,
         new_message=types.Content(role="user", parts=[types.Part(text=texto)]),
+        run_config=RunConfig(custom_metadata={"a2a_metadata": meta}) if meta else None,
     ):
         if not event.content or not event.content.parts:
             continue

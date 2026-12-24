@@ -18,6 +18,8 @@ fontes:
   caixa_rh:
     tipo: gmail
     descricao: HR email inbox, where employees' requests arrive.
+    # The area of the inbox's reception agent. The platform creates that agent (fleet/areas.py).
+    area_rececao: Receção de pedidos
   registo_processos:
     tipo: sheet
     id: ${FLEET_EVENTS_SHEET_ID}

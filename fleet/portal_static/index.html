@@ -326,7 +326,7 @@ async function vistaComponente(tipo, nome) {
   const p = document.getElementById("principal");
   p.innerHTML = `
     <div style="display:flex;align-items:center;gap:10px"><h2 style="margin:0">${esc(c.nome)}</h2>${badgeDe(c)}
-      <span class="muted">${tipo === "skill" ? "skill" : (c.papel === "principal" ? "area main agent" : "agent")}${c.dono ? " · owner: " + esc(c.dono) : ""}${c.area ? " · area: " + esc(c.area) : ""}${(c.aprovadores_autorizados || []).length ? " · approver: " + esc(c.aprovadores_autorizados.join(" or ")) : ""}</span></div>
+      <span class="muted">${tipo === "skill" ? "skill" : (c.papel === "principal" ? "area main agent" : c.papel === "rececao" ? "email reception" : "agent")}${c.dono ? " · owner: " + esc(c.dono) : ""}${c.area ? " · area: " + esc(c.area) : ""}${(c.aprovadores_autorizados || []).length ? " · approver: " + esc(c.aprovadores_autorizados.join(" or ")) : ""}</span></div>
     <p class="muted" style="margin:6px 0 0">${esc(c.descricao)}</p>
     ${c.erro ? `<p class="erro">${esc(c.erro)}</p>` : ""}
     <div class="tabs">${tabs.map(([k, t]) => `<button class="tab ${st.separador === k ? "ativo" : ""}" data-k="${k}">${t}</button>`).join("")}</div>
@@ -342,6 +342,7 @@ async function vistaComponente(tipo, nome) {
         `<div class="banner teste"><b>Test phase.</b> ${tipo === "skill" ? `It is tested with the test copy of agent <b>${esc(alvo || "?")}</b>. ` : ""}Production agents can't find it yet, and writing to Sheets or sending emails is <b>simulated</b> (shown in orange).</div>`}
       ${erroTeste ? `<p class="erro">${esc(erroTeste)}</p>` : ""}
       ${c.papel === "principal" ? `<div class="banner teste"><b>Area main agent.</b> It is the entry point of the ${esc(c.area)} area: it routes each request to the right specialist or to another area. It is approved together with the area's first specialist.</div>` : ""}
+      ${c.papel === "rececao" ? `<div class="banner teste"><b>Email reception.</b> It passes each new email to the main agent of the area that handles it, and the area's answer is sent as the reply. It starts watching the inbox once it is approved.</div>` : ""}
       <div class="grid2">
         <div class="card"><h3 style="margin-top:0">Chat with ${esc(alvo || nome)} (test)</h3>
           ${testeAtivo ? chatHtml("sb-" + chave, "Ask a question the way an employee would…") : `<p class="muted">No test copy is running.${c.papel === "principal" && c.estado !== "producao" ? " A main agent starts when its area has a specialist ready to be tested." : ""}</p>`}</div>

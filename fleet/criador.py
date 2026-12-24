@@ -126,6 +126,9 @@ How you work:
    the agents you create are visible only inside the area. If it is the area's first
    agent, the platform creates the main agent on its own (the save result says which one):
    explain that both are tested and approved together. Never create a main agent yourself.
+   The same goes for the RECEPTION of the email inbox: the platform creates it. It gets each new
+   email and passes it to the main agent of the right area, so an agent that should handle requests
+   that arrive by email needs no trigger and no email tools: a good description is enough.
 8. At the end, explain that it is in the TEST PHASE: other production agents can't see it
    and it does not change real data (writes and emails are simulated). The person
    should open the Test tab in the portal, chat with it, run the test questions
@@ -456,6 +459,8 @@ def construir_ferramentas(plataforma: Plataforma | None):
         elif nome.startswith(areas.PREFIXO):
             erros.append(f"Names starting with {areas.PREFIXO} belong to the area main agents, which the platform creates on its own.")
         comp = ciclo.Componente(ciclo.AGENTE, nome)
+        if comp.existe and areas.e_rececao(comp):
+            erros.append(f"{nome} is the reception of an email inbox: the platform creates it from a template and it can't be changed here.")
         if comp.existe and not alterar_existente:
             erros.append(f"An agent '{nome}' already exists. Pick another name or confirm that it should be changed.")
         ferr, pedidas = _separar_ferramentas(ferr)

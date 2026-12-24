@@ -21,7 +21,7 @@ from google.adk.tools import ToolContext
 from google.protobuf.struct_pb2 import Struct
 
 from . import caminhos, registry_client, relacoes
-from .agent_card import area_do_cartao, e_interno, e_principal
+from .agent_card import area_do_cartao, e_interno, e_principal, e_rececao
 from .events import get_event_logger
 from .process import PROCESS_ID_KEY, cadeia_de_chamadas, current_process_id, que_segue
 from .texto import normalize
@@ -55,8 +55,11 @@ def visivel(card: dict[str, Any], area: str) -> bool:
     """Um agente de quem chama na área `area` consegue ver este?
 
     Principais e agentes sem área veem-se de todo o lado; os especialistas de uma
-    área (etiqueta fleet-interno) só dentro dela.
+    área (etiqueta fleet-interno) só dentro dela. A receção de uma caixa de email não se vê
+    de lado nenhum: distribui pedidos, e passar-lhe um era fazê-lo andar às voltas.
     """
+    if e_rececao(card):
+        return False
     if not e_interno(card) or e_principal(card):
         return True
     return bool(area.strip()) and normalize(area_do_cartao(card)).strip() == normalize(area).strip()

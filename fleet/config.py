@@ -62,7 +62,8 @@ class AgentConfig(BaseModel):
     # Quem aprova a passagem a produção (nome da pessoa) e as perguntas de teste.
     area: str = ""  # área da organização; o aprovador vem da lista de aprovadores
     aprovador: str = ""
-    # "especialista" (omissão) ou "principal": o ponto de entrada da área (fleet/areas.py).
+    # "especialista" (omissão), "principal": o ponto de entrada da área, ou "rececao": o dono de uma
+    # caixa de email, que passa cada pedido ao principal da área certa (fleet/areas.py).
     # Fora da área só se encontram principais.
     papel: str = "especialista"
     # Sem efeito: ligações escritas na criação, de versões anteriores. Um agente descobre
@@ -77,6 +78,11 @@ class AgentConfig(BaseModel):
     # Só num principal, e preenchido pela plataforma: os processos em produção da área (fleet/entradas.py).
     processos: list[dict[str, str]] = Field(default_factory=list)
     server: ServerConfig = Field(default_factory=ServerConfig)
+
+    @property
+    def encaminha(self) -> bool:
+        """Só passa pedidos a outros agentes; não os resolve."""
+        return self.papel in ("principal", "rececao")
 
     @field_validator("name")
     @classmethod

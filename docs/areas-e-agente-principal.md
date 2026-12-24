@@ -58,13 +58,29 @@ This guide summarises what is already implemented.
   to save and explains that it should ask the owner, which it finds by searching. If
   only the knowledge is needed, it is taught a skill of the owner.
 - An email inbox with an owner already has someone watching it: no other `email_novo`
-  trigger is added. The owner only watches the inbox: once an area has its main agent in
-  production, each new email goes to the **email reception** (`rececao_email`, like the
-  chat's reception). It picks the area that owns the request and passes it, with the
-  sender's name and email, to that area's main agent; the area's answer is sent as the
-  reply. Without areas in production, the owner gets the email and replies itself.
+  trigger is added. The owner of the inbox is its reception agent (next section).
   A reply to an email of a running process goes back to that request (see `processos.md`).
 - The creator shows the owners with `ver_donos_de_recursos`.
+
+## The reception of the email inbox
+
+- An inbox with `area_rececao` in `fontes.yaml` has a **reception agent**, for example
+  `rececao_caixa_rh`, in the area `Receção de pedidos`. The platform creates it from the template in
+  `fleet/areas.py` when it syncs, once some area has its main agent in production. Its test
+  questions come from the agents in production. If the area is not in the approvers Sheet, it stays as a draft.
+- It answers nothing itself. It picks the area that owns the request from the A2A cards in the
+  registry and passes the email, with the sender's name and address, to that area's main agent. The
+  platform sends its answer as the reply. A request that no area handles, or with a doubtful owner, is
+  logged for a person (`sem_dono`, `triagem`).
+- It is tested and approved in the portal like any agent, on its own. **It becomes the owner
+  of the inbox only when it is approved.** Until then the previous owner keeps watching, and the
+  internal `rececao_email` (like the chat's reception) routes the emails. From then on, only the
+  reception watches the inbox, even if another agent still has the `email_novo` trigger.
+- That other agent should then be changed, in the creator, to drop the trigger and the email tools. If the
+  reception is retired and no other agent in production has the trigger, nobody watches the inbox.
+  A retired reception is not created again.
+- No agent finds the reception (label `fleet-rececao` on its card): it only gives out requests.
+- A reply to an email of a running process doesn't go through it: it goes back to that request (see `processos.md`).
 
 ## Finding other agents, and the links that are kept
 
@@ -120,9 +136,10 @@ This guide summarises what is already implemented.
 
 | File | What |
 |---|---|
-| `fleet/areas.py` | main agent template, creation, `manter()` (requirements already met and missing main agents) |
+| `fleet/areas.py` | main agent and email reception templates, creation, `manter()` (requirements already met and missing main agents) |
 | `fleet/ciclo.py` | `rascunho` state, pending issues, joint approval |
-| `fleet/agent_card.py` | `fleet-principal` and `fleet-interno` labels |
+| `fleet/agent_card.py` | `fleet-principal`, `fleet-interno` and `fleet-rececao` labels |
+| `fleet/gatilhos.py` | which agent watches the inbox, and where each email goes |
 | `fleet/a2a_tools.py` | `visivel()`: filter for `find_agents` and `call_agent` |
 | `fleet/builder.py` | main agent tools: `especialistas_da_area`, `areas_da_organizacao` (from the cards, `fleet/cartoes.py`), `registar_sem_dono`, `enviar_para_triagem` |
 | `fleet/recursos.py` | owner of each source and the check at creation |
