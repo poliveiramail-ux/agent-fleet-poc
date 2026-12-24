@@ -67,9 +67,12 @@ def copias_da_area(area: str, stage: str, copias: dict[tuple[str, str], dict[str
 
 
 def copia_atual(comp: ciclo.Componente) -> dict[str, Any]:
-    """A versão atual de um agente, com as skills dele que não estão à espera de requisitos."""
-    ligadas = [s for s in comp.skills_ligadas()
-               if not (ciclo.Componente(ciclo.SKILL, s).existe and ciclo.Componente(ciclo.SKILL, s).pendencias())]
+    """A versão atual de um agente, com as skills dele que não estão retiradas nem à espera de requisitos."""
+    def serve(nome: str) -> bool:
+        skill = ciclo.Componente(ciclo.SKILL, nome)
+        return not skill.existe or not (skill.pendencias() or skill.estado() == ciclo.RETIRADO)
+
+    ligadas = [s for s in comp.skills_ligadas() if serve(s)]
     extra = [s for s in ligadas if s not in comp.skills]
     versoes = [comp.versao()] + [
         ciclo.Componente(ciclo.SKILL, s).versao() for s in ligadas if ciclo.Componente(ciclo.SKILL, s).existe
