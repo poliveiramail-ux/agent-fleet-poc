@@ -358,7 +358,7 @@ class FleetAgent:
         tools += self._ferramentas_catalogo(cfg.ferramentas)
         if cfg.papel == "rececao":  # só passa pedidos aos principais das áreas que vê nos cartões
             _, call_agent, _ = make_a2a_tools(self.stage, cfg.area, True)
-            tools += [call_agent, self._ferramenta_areas(), *self._ferramentas_pendentes()]
+            tools += [call_agent, entregar_respostas, self._ferramenta_areas(), *self._ferramentas_pendentes()]
         elif self.calls_agents:
             tools += list(make_a2a_tools(self.stage, cfg.area, cfg.papel == "principal"))
         if cfg.papel == "principal":
@@ -422,8 +422,8 @@ class FleetAgent:
     def _before_model(self, callback_context, llm_request):
         """Junta às instruções o que muda de pedido para pedido: quem pede e os caminhos já descobertos.
 
-        Se o principal já entregou as respostas dos outros agentes, são elas a resposta: não se chama o modelo."""
-        if self.config.papel == "principal" and (pronta := resposta_a_entregar(callback_context)):
+        Se o principal ou a receção já entregou as respostas dos outros agentes, são elas a resposta: não se chama o modelo."""
+        if self.config.encaminha and (pronta := resposta_a_entregar(callback_context)):
             callback_context.state[LAST_ANSWER_KEY] = pronta
             return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=pronta)]))
         if texto := identidade.de_quem_e(metadado(callback_context.run_config, PESSOA_KEY)):

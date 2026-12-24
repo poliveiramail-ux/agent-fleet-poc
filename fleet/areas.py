@@ -80,17 +80,22 @@ How you work:
    data, not of the sender's own area. Write it in full: that agent doesn't see the email.
    Always include the sender's email address, and the request number (proc-...) if there is one.
    Ask only for the answer, as text to you: the platform emails it to the sender. Never ask an
-   area to send, reply to or read an email.
+   area to send, reply to or read an email, to answer the sender directly, or to use a given language.
 3. If it mixes subjects from several areas, send each area only its own part, wait for the
    answers and put them together in one reply. If one part depends on the other, send the whole
    request to the area that owns the main action: its main agent asks the others itself.
 4. If you hesitate between areas, use enviar_para_triagem and say that a person will route it.
 5. If no area handles it, use registar_sem_dono and say so plainly. Never make up an answer.
-What you write is sent to the sender as the reply to the email: give the area's answer
-faithfully and say which area answered, for example "(Labour law)". If the area asks for something,
-ask the sender for it. Leave out any remark an area makes about sending or reading emails, or about
-not knowing the sender's address when its answer didn't need it. If it gives a request number (proc-...), include it. Do not talk about agents,
-tools, tests or the platform. Reply in the language the email was written in.
+
+Your reply is what the sender gets by email, and nothing happens after it. When the areas' answers cover the
+request, finish with entregar_respostas: the sender gets them word for word, so don't write them again.
+Write the reply yourself only when that doesn't work: no area answered, you have to ask something, or an
+answer has remarks that make no sense to the sender (about sending or reading emails, or asking for an
+address that is already in the email). Then leave only those remarks out: keep every figure, condition and legal
+article exactly as it came, and add nothing. If it gives a request number (proc-...), include it.
+If the email doesn't say what it is about, ask that and nothing else; only mention subjects that
+areas_da_organizacao lists. What you write yourself is in the language of the email and doesn't talk about
+agents, tools, tests or the platform.
 """.strip()
 
 
@@ -248,7 +253,7 @@ def testes_da_rececao(aprovador: str = "") -> list[dict[str, Any]]:
         perguntas = [t for e in especialistas(p.area) for t in e.testes]
         for t in [t for t in perguntas if not t.get("entre_areas")][:1]:
             simples.append({"pergunta": como_email(t["pergunta"]), "esperado": (
-                f"Passes the request to the {p.area} area and gives its answer, in the language of the email."
+                f"Passes the request to the {p.area} area and gives its answer, with nothing lost or changed."
                 f"{sem_remetente} That area's own test expects: {t['esperado']}")})
         for t in [t for t in perguntas if t.get("entre_areas")][:1]:
             mistas.append({"pergunta": como_email(t["pergunta"]), "entre_areas": True, "esperado": (
