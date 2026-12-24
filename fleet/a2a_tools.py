@@ -108,6 +108,44 @@ def anotar_listados(tool_context: ToolContext, nomes: list[str]) -> None:
     tool_context.state[chave] = {**dict(tool_context.state.get(chave) or {}), **dict.fromkeys(nomes, True)}
 
 
+def _chave_resposta(tool_context: Any, agente: str) -> str:
+    return f"temp:fleet_resposta:{tool_context.invocation_id}:{agente}"
+
+
+def _chave_entrega(contexto: Any) -> str:
+    return f"temp:fleet_entrega:{contexto.invocation_id}"
+
+
+def entregar_respostas(agentes: list[str], tool_context: ToolContext) -> dict[str, Any]:
+    """Ends the request: the platform gives the requester the answers of these agents, word for word.
+
+    Use it as soon as the answers you got with call_agent cover the request. Don't write the reply yourself then:
+    rewriting loses conditions, languages and figures.
+
+    Args:
+        agentes: names of the agents whose answers make up the reply, in the order they should come. With more than
+            one, each answer goes under the name of its area.
+
+    Returns:
+        status. After ok there is nothing left to do.
+    """
+    nomes = list(dict.fromkeys(agentes))
+    respostas = {n: r for n in nomes if (r := tool_context.state.get(_chave_resposta(tool_context, n)))}
+    if falta := [n for n in nomes if n not in respostas]:
+        return {"status": "error", "error": f"No answer from {', '.join(falta)} in this request: call them first."}
+    if not respostas:
+        return {"status": "error", "error": "Say which agents' answers to give."}
+    texto = (respostas[nomes[0]]["texto"] if len(nomes) == 1 else
+             "\n\n".join(f"**{r['area'] or n}**\n\n{r['texto']}" for n, r in respostas.items()))
+    tool_context.state[_chave_entrega(tool_context)] = texto
+    return {"status": "ok"}
+
+
+def resposta_a_entregar(callback_context: Any) -> str:
+    """A resposta que entregar_respostas deixou pronta neste pedido, ou ""."""
+    return str(callback_context.state.get(_chave_entrega(callback_context)) or "")
+
+
 def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = False):
     """find_agents, call_agent e forget_agent para um agente numa fase.
 
@@ -245,6 +283,8 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
             # Próximas chamadas ao mesmo agente continuam a mesma conversa.
             tool_context.state[context_key] = context_id
         events.log("resposta_agente", f"{agent_name}: {answer}", process_id=process_id)
+        if encaminha and answer.strip():
+            tool_context.state[_chave_resposta(tool_context, agent_name)] = {"area": area_do_cartao(card_json), "texto": answer.strip()}
         if ref and ref.get("nasceu_com") and answer.strip():
             caminhos.confirmar(me, stage, agent_name, card_json)
         # Só se guarda um caminho que este pedido descobriu por pesquisa e que respondeu.

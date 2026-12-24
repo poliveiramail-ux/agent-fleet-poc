@@ -38,6 +38,9 @@ This guide summarises what is already implemented.
   each part to the main agent of the area that owns the action or the data (not the
   requester's area), waits and combines the answers, saying which area gave each part. The
   process number follows every A2A call, so Monitoring shows the whole path.
+- The answers reach the requester **word for word**: the main agent finishes with `entregar_respostas`, and
+  the platform puts them together, each under its area when there are several. It only writes the reply
+  itself when it has to ask something, a part has no answer, or the answers must become one result.
 - If it isn't sure which area is the owner, it asks the requester; if it can't (e.g. it
   came by email), it uses `enviar_para_triagem`: a `triagem` pending item is left for a person.
 - If no area handles the request, it uses `registar_sem_dono`: a `sem_dono` pending item
