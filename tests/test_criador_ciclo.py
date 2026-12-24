@@ -1010,3 +1010,50 @@ def test_perguntas_do_principal_acompanham_os_especialistas_enquanto_esta_em_tes
     antes = p.testes
     asyncio.run(t["guardar_agente"](**dict(outro, testes=[{"pergunta": "outra", "esperado": "x"}], alterar_existente=True)))
     assert p.testes == antes
+
+
+def test_skill_com_ferramenta_em_falta_fica_em_rascunho(home, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from fleet import areas, pendentes
+    from fleet.criador import construir_ferramentas
+    from fleet.plataforma import copias_desejadas
+
+    t = {f.__name__: f for f in construir_ferramentas(None)}
+    assert asyncio.run(t["guardar_agente"](**dict(AGENTE_FALTAS, ferramentas=[{"tipo": "data_hoje"}])))["status"] == "ok"
+    agente = ciclo.Componente(ciclo.AGENTE, "justificacao_faltas")
+
+    def extra():
+        return copias_desejadas({})[("justificacao_faltas", "teste")]["extra"]
+
+    skill = dict(
+        nome="avisar-por-sms", descricao="Avisa por SMS.", instrucoes="Envia o SMS.", agentes=["justificacao_faltas"],
+        ferramentas=[{"tipo": "data_hoje"}, {"tipo": "sms_enviar", "descricao": "Sends an SMS"}, {"tipo": "sms_ler", "descricao": "Reads SMS"}],
+        testes=[{"pergunta": "avisa", "esperado": "avisa"}], area="Faltas e justificações", dono="RH",
+        palavras_chave=["sms"], exemplos=["avisa"], analise_sobreposicao="ok")
+    r = asyncio.run(t["guardar_skill"](**skill))
+    assert r["status"] == "ok" and r["estado"] == ciclo.RASCUNHO and "skill stays as a DRAFT" in r["aviso"], r
+    comp = ciclo.Componente(ciclo.SKILL, "avisar-por-sms")
+    assert comp.ferramentas == [{"tipo": "data_hoje"}] and [f["tipo"] for f in comp.ferramentas_pedidas] == ["sms_enviar", "sms_ler"]
+    # Não corre, não se aprova, e o que falta está no menu Pending. O agente continua em teste sem ela.
+    assert not comp.em_teste and agente.em_teste and extra() == []
+    assert any("sms_enviar" in m and "sms_ler" in m for m in comp.motivos_para_nao_aprovar("Pedro"))
+    [p] = pendentes.requisitos_em_falta()
+    assert p["responsavel"] == "Technical team" and p["ligacao"] == "#skill/avisar-por-sms"
+
+    from fastapi.testclient import TestClient
+
+    from fleet.portal import create_app
+    # O agente corre, mas sem o skill: testá-lo agora não provava nada.
+    plat = SimpleNamespace(instancias={("justificacao_faltas", "teste"): object()}, erros={})
+    r = TestClient(create_app(plat)).post("/api/sandbox/skill/avisar-por-sms", json={"texto": "avisa"})
+    assert r.status_code == 409 and "sms_enviar" in r.json()["detail"]
+
+    # Só entra em teste quando estiverem todas no catálogo.
+    monkeypatch.setitem(catalogo.CATALOGO, "sms_enviar", catalogo.CATALOGO["data_hoje"])
+    assert areas.manter() == [] and comp.estado() == ciclo.RASCUNHO
+    monkeypatch.setitem(catalogo.CATALOGO, "sms_ler", catalogo.CATALOGO["data_hoje"])
+    assert areas.manter() == ["avisar-por-sms: the tools it was waiting for are in the catalogue"]
+    assert comp.estado() == ciclo.TESTE and comp.ferramentas_pedidas == [] and extra() == ["avisar-por-sms"]
+    assert [f["tipo"] for f in comp.ferramentas] == ["data_hoje", "sms_enviar", "sms_ler"]

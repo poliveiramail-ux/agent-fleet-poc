@@ -171,6 +171,12 @@ class Componente:
         return list(m.get("ferramentas" if self.tipo == AGENTE else "fleet_ferramentas") or [])
 
     @property
+    def ferramentas_pedidas(self) -> list[dict[str, Any]]:
+        """As que ainda não estão no catálogo."""
+        m = self._meta()
+        return list(m.get("ferramentas_pedidas" if self.tipo == AGENTE else "fleet_ferramentas_pedidas") or [])
+
+    @property
     def skills(self) -> list[str]:
         return list(self.definicao().get("skills") or []) if self.tipo == AGENTE else []
 
