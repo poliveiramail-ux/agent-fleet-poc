@@ -108,6 +108,11 @@ class EscritaNaSheet:
 _sheet = EscritaNaSheet()
 
 
+# Cada agente escreve na sua thread, mas o ficheiro local é o mesmo: sem isto, duas escritas
+# ao mesmo tempo podem estragar ou apagar linhas.
+_ficheiro_lock = threading.Lock()
+
+
 class EventLogger:
     def __init__(self, agent_name: str):
         self.agent_name = agent_name
@@ -151,13 +156,14 @@ class EventLogger:
 
     def _write_csv(self, row: list[str]) -> None:
         path = Path(os.environ.get("FLEET_EVENTS_FILE", "process-events.csv"))
-        new_file = not path.exists()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a", newline="", encoding="utf-8") as f:
-            writer = csv.writer(f)
-            if new_file:
-                writer.writerow(HEADER)
-            writer.writerow(row)
+        with _ficheiro_lock:
+            new_file = not path.exists()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a", newline="", encoding="utf-8") as f:
+                writer = csv.writer(f)
+                if new_file:
+                    writer.writerow(HEADER)
+                writer.writerow(row)
 
 
 def open_worksheet():
