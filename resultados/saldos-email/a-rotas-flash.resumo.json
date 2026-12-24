@@ -1,0 +1,50 @@
+{
+ "casos": 14,
+ "com_erro": 0,
+ "verificacoes": {
+  "respondeu": "14/14",
+  "chegou_ao_dono": "14/14",
+  "consultou_outra_area": "2/2"
+ },
+ "usd_por_caso": 0.04022,
+ "segundos_mediana": 14.2,
+ "chamadas_por_caso": 10.1,
+ "gasto_total_usd": 0.563,
+ "por_agente": {
+  "rececao_chat (gemini-3.5-flash)": {
+   "chamadas": 43,
+   "entrada": 35061,
+   "cache": 0,
+   "saida": 5393,
+   "usd": 0.101128
+  },
+  "principal_juridico_laboral (gemini-3.5-flash)": {
+   "chamadas": 25,
+   "entrada": 43718,
+   "cache": 0,
+   "saida": 5025,
+   "usd": 0.110801
+  },
+  "duvidas_codigo_trabalho (gemini-3.5-flash)": {
+   "chamadas": 18,
+   "entrada": 52000,
+   "cache": 0,
+   "saida": 10620,
+   "usd": 0.17358
+  },
+  "principal_ferias_e_ausencias (gemini-3.5-flash)": {
+   "chamadas": 24,
+   "entrada": 38336,
+   "cache": 0,
+   "saida": 1900,
+   "usd": 0.074605
+  },
+  "saldos_ferias (gemini-3.5-flash)": {
+   "chamadas": 32,
+   "entrada": 40553,
+   "cache": 0,
+   "saida": 4677,
+   "usd": 0.102922
+  }
+ }
+}
