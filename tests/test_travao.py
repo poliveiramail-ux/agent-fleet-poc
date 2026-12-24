@@ -138,6 +138,7 @@ async def test_dizer_que_enviou_nao_chega(a_serio):  # noqa: F811
     a_serio.respostas[1] = [SEM + "Tenho os dados.\nRESULT: DONE"]
     await decidir(id_, 1, "responder", "os dados")
     assert execucao.ler(id_)["passos"][0]["estado"] == "feito"
+    assert "don't ask or send the same thing again" in a_serio.pedidos[2].texto and "same thing again" not in a_serio.pedidos[1].texto
 
     # Se insiste sem fazer nada, fica para uma pessoa.
     a_serio.respostas[1] = [SEM + "Enviei.\nRESULT: DONE"] * 2

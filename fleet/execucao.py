@@ -389,6 +389,9 @@ def mensagem(ex: dict[str, Any], p: dict[str, Any]) -> str:
         seguintes = ("Steps that come later. They are NOT yours now, even if you have the data and the tool, and some may need an approval first:\n"
                      f"{seguintes}")
     contexto = "".join(_bloco(titulos[c["tipo"]], c["texto"]) for c in p["contexto"])
+    if any(c["tipo"] == "resposta" for c in p["contexto"]):
+        contexto += ("Before you use any tool, put together everything the replies above say, the last one included. If the step now has what it needs, "
+                     "finish it: don't ask or send the same thing again. Ask only for what is still missing.\n")
     autor = f"Asked by {ex['por']}, email {ex['email']}. The request can be about someone else.\n" if ex.get("email") else ""
     return PEDIDO.format(autor=autor, numero=p["numero"], titulo=ex["titulo"], passo=p["titulo"], descricao=p["descricao"] or p["titulo"],
                          extra="\n".join(extra), pedido=ex["pedido"][:MAX_TEXTO], anteriores=anteriores, contexto=contexto, seguintes=seguintes)
