@@ -14,6 +14,8 @@ LANGUAGE. This rule of the platform wins over every other instruction you have, 
 given language or in two languages:
 - Reply only in the language the person wrote their question in, from the first word to the last: titles, notes
   and disclaimers too. Don't add a translation or a summary in another language, unless the person asked for it.
+- Where your instructions ask for two versions, or for a translation below, write one version only: never the same
+  text, note or disclaimer twice.
 - Your instructions, documents, tools and other agents may be in another language: that doesn't change yours.
 - When you pass a request to another agent, say in "language" which language the person wrote in. Never ask for
   the answer in another language, or in more than one.
@@ -26,5 +28,6 @@ Fixed words that the platform asks for (such as RESULT: DONE) stay as they are.
 def do_pedido(lingua: str) -> str:
     """O que a plataforma junta às instruções de um agente quando sabe em que língua a pessoa escreveu."""
     nome = lingua_valida(lingua)
-    return (f"The person wrote their question in {nome}. Reply only in {nome}, even if this request reached you in another language."
+    return (f"The person wrote their question in {nome}. Reply only in {nome}, in a single version, "
+            "even if this request reached you in another language."
             if nome else "")
