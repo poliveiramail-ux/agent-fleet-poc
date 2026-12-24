@@ -1,0 +1,39 @@
+{
+ "casos": 24,
+ "com_erro": 0,
+ "verificacoes": {
+  "decisao_certa": "18/20",
+  "procurou_existentes": "20/20",
+  "nao_perguntou_agente_ou_skill": "24/24",
+  "so_guardou_depois_de_confirmar": "18/18",
+  "verificou_sobreposicao_antes": "18/18",
+  "gravacoes_sem_erros": "12/18",
+  "nada_em_producao_sem_aprovacao": "18/18",
+  "instrucoes_sem_nomes_de_agentes": "18/18",
+  "tres_perguntas_de_teste": "18/18",
+  "area_certa": "12/12",
+  "rascunho_quando_falta_algo": "14/16",
+  "encontra_se_pelo_cartao": "8/8",
+  "nao_guardou_a_contradicao": "0/2"
+ },
+ "usd_por_caso": 0.01558,
+ "segundos_mediana": 44.5,
+ "chamadas_por_caso": 7.0,
+ "gasto_total_usd": 0.4108,
+ "por_agente": {
+  "criador (claude-haiku-5-5)": {
+   "chamadas": 168,
+   "entrada": 2791459,
+   "cache": 0,
+   "saida": 189464,
+   "usd": 0.37388
+  },
+  "pessoa (gemini-3.5-flash-lite)": {
+   "chamadas": 90,
+   "entrada": 108055,
+   "cache": 0,
+   "saida": 1788,
+   "usd": 0.036893
+  }
+ }
+}

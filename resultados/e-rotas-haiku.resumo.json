@@ -1,0 +1,64 @@
+{
+ "casos": 16,
+ "com_erro": 0,
+ "verificacoes": {
+  "respondeu": "16/16",
+  "chegou_ao_dono": "16/16",
+  "consultou_outra_area": "2/2"
+ },
+ "usd_por_caso": 0.00256,
+ "segundos_mediana": 11.2,
+ "chamadas_por_caso": 8.3,
+ "gasto_total_usd": 0.041,
+ "por_agente": {
+  "rececao_chat (claude-haiku-5-5)": {
+   "chamadas": 46,
+   "entrada": 67255,
+   "cache": 0,
+   "saida": 6495,
+   "usd": 0.009973
+  },
+  "principal_juridico_laboral (claude-haiku-5-5)": {
+   "chamadas": 18,
+   "entrada": 48667,
+   "cache": 0,
+   "saida": 2696,
+   "usd": 0.006216
+  },
+  "apoio_norte (claude-haiku-5-5)": {
+   "chamadas": 13,
+   "entrada": 28230,
+   "cache": 0,
+   "saida": 2302,
+   "usd": 0.003973
+  },
+  "principal_ferias_e_ausencias (claude-haiku-5-5)": {
+   "chamadas": 19,
+   "entrada": 56529,
+   "cache": 0,
+   "saida": 3809,
+   "usd": 0.007557
+  },
+  "assistente_azul (claude-haiku-5-5)": {
+   "chamadas": 17,
+   "entrada": 46644,
+   "cache": 0,
+   "saida": 4006,
+   "usd": 0.006668
+  },
+  "principal_formacao (claude-haiku-5-5)": {
+   "chamadas": 12,
+   "entrada": 32193,
+   "cache": 0,
+   "saida": 1932,
+   "usd": 0.004185
+  },
+  "despesas (claude-haiku-5-5)": {
+   "chamadas": 8,
+   "entrada": 17579,
+   "cache": 0,
+   "saida": 1391,
+   "usd": 0.002453
+  }
+ }
+}

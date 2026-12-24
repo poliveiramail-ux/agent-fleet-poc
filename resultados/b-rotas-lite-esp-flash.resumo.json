@@ -1,0 +1,64 @@
+{
+ "casos": 16,
+ "com_erro": 0,
+ "verificacoes": {
+  "respondeu": "16/16",
+  "chegou_ao_dono": "16/16",
+  "consultou_outra_area": "1/2"
+ },
+ "usd_por_caso": 0.01179,
+ "segundos_mediana": 9.4,
+ "chamadas_por_caso": 8.7,
+ "gasto_total_usd": 0.1886,
+ "por_agente": {
+  "rececao_chat (gemini-3.5-flash-lite)": {
+   "chamadas": 46,
+   "entrada": 28749,
+   "cache": 0,
+   "saida": 1988,
+   "usd": 0.013599
+  },
+  "principal_juridico_laboral (gemini-3.5-flash-lite)": {
+   "chamadas": 18,
+   "entrada": 24893,
+   "cache": 0,
+   "saida": 678,
+   "usd": 0.009161
+  },
+  "apoio_norte (gemini-3.5-flash)": {
+   "chamadas": 12,
+   "entrada": 11784,
+   "cache": 0,
+   "saida": 1264,
+   "usd": 0.029054
+  },
+  "principal_ferias_e_ausencias (gemini-3.5-flash-lite)": {
+   "chamadas": 18,
+   "entrada": 26202,
+   "cache": 0,
+   "saida": 1129,
+   "usd": 0.010682
+  },
+  "assistente_azul (gemini-3.5-flash)": {
+   "chamadas": 24,
+   "entrada": 35296,
+   "cache": 0,
+   "saida": 4268,
+   "usd": 0.091356
+  },
+  "principal_formacao (gemini-3.5-flash-lite)": {
+   "chamadas": 12,
+   "entrada": 16393,
+   "cache": 0,
+   "saida": 448,
+   "usd": 0.006036
+  },
+  "despesas (gemini-3.5-flash)": {
+   "chamadas": 9,
+   "entrada": 10065,
+   "cache": 0,
+   "saida": 1512,
+   "usd": 0.028705
+  }
+ }
+}
