@@ -31,7 +31,7 @@ from typing import Any, Callable
 
 from google.adk.tools import ToolContext
 
-from . import entradas, identidade
+from . import acesso, entradas, identidade
 from .events import get_event_logger
 from .fontes import Fonte, obter_fonte
 from .texto import normalize, tokens
@@ -136,6 +136,32 @@ def _worksheet(sheet_id: str, separador: str):
         raise ValueError(f"Tab '{separador}' does not exist. Tabs: {nomes}") from e
 
 
+RESPONSAVEIS_SEGUNDOS = 60
+_responsaveis_cache: dict[str, tuple[float, dict[str, set[str]]]] = {}
+
+
+def _responsaveis(sheet_id: str) -> dict[str, set[str]]:
+    """Quem é o responsável de cada pessoa, em todos os separadores da Sheet. Sem o conseguir ler, ninguém o é."""
+    lido = _responsaveis_cache.get(sheet_id)
+    if lido and time.time() - lido[0] < RESPONSAVEIS_SEGUNDOS:
+        return lido[1]
+    out: dict[str, set[str]] = {}
+    try:
+        for ws in _spreadsheet(sheet_id).worksheets():
+            if any(acesso.coluna_do_responsavel(c) for c in ws.row_values(1)):
+                for pessoa, chefes in acesso.responsaveis_em(ws.get_all_records()).items():
+                    out.setdefault(pessoa, set()).update(chefes)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Can't read who manages whom: %s", e)
+        return {}
+    _responsaveis_cache[sheet_id] = (time.time(), out)
+    return out
+
+
+def _acesso(fonte: Fonte, ctx: Contexto, tool_context: Any) -> acesso.Acesso:
+    return acesso.do_pedido(tool_context.state, ctx.simular, lambda: _responsaveis(_fonte_id(fonte)))
+
+
 def _same(a: Any, b: Any) -> bool:
     return normalize(str(a)).strip() == normalize(str(b)).strip()
 
@@ -156,15 +182,22 @@ def _build_sheet_ler(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[..., A
             return {"status": "erro", "erro": str(e)}
         cabecalho = list(linhas[0]) if linhas else []
         por_email = bool(coluna_filtro) and identidade.coluna_de_email(coluna_filtro)
+        pode = _acesso(fonte, ctx, tool_context)
         if coluna_filtro:
             if erro := identidade.erro_de_procura(cabecalho, coluna_filtro, valor_filtro):
                 return {"status": "erro", "erro": erro}
+        if erro := pode.erro_ao_ler(cabecalho, coluna_filtro, valor_filtro):
+            ctx.log(tool_context, "acesso_recusado", f"{fonte.nome}/{separador}")
+            return {"status": "erro", "erro": erro}
+        linhas, aviso = pode.filtrar(linhas, cabecalho)
+        if coluna_filtro:
             valor = (por_email and identidade.email_de(valor_filtro)) or valor_filtro
             linhas = [r for r in linhas if _same(r.get(coluna_filtro, ""), valor)]
         if not por_email:
             linhas = identidade.sem_nomes(linhas, cabecalho)
         ctx.log(tool_context, "sheet_lida", f"{fonte.nome}/{separador} ({len(linhas)} rows)")
-        return {"status": "ok", "separador": separador, "linhas": linhas[:200], "total": len(linhas)}
+        return {"status": "ok", "separador": separador, "linhas": linhas[:200], "total": len(linhas),
+                **({"aviso": aviso} if aviso and coluna_filtro != acesso.coluna_do_dono(cabecalho) else {})}
 
     doc = f"""Reads rows from the Google Sheet '{fonte.nome}': {fonte.descricao}
 
@@ -177,7 +210,8 @@ def _build_sheet_ler(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[..., A
 
     Returns:
         The rows as column -> value dictionaries (at most 200). People's names only come when you filter
-        by email; otherwise the email says whose row it is.
+        by email; otherwise the email says whose row it is. Rows about people are only those of whoever is
+        asking and of the people they are the manager of.
     """
     return [_named(fn, f"ler_{fonte.nome}", doc)]
 
@@ -200,6 +234,8 @@ def _build_sheet_acrescentar(cfg: dict[str, Any], ctx: Contexto) -> list[Callabl
                 identidade.email_de(valores.get(c)) for c in emails):
             return {"status": "erro", "erro": (
                 f"People are identified by email, never by name: fill in '{emails[0]}' too. If you don't have it, ask for it.")}
+        if erro := _acesso(fonte, ctx, tool_context).erro_ao_escrever(cabecalho, None, valores):
+            return {"status": "erro", "erro": erro}
         if ctx.simular:
             return ctx.simulado(tool_context, f"acrescentar_linha_{fonte.nome}", dados)
         ws.append_row([valores.get(c, "") for c in cabecalho], value_input_option="USER_ENTERED")
@@ -253,6 +289,9 @@ def _build_sheet_atualizar(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[
                 "status": "erro",
                 "erro": f"{len(encontradas)} rows with {coluna_chave}={valor_chave}; there must be exactly 1.",
             }
+        if erro := _acesso(fonte, ctx, tool_context).erro_ao_escrever(cabecalho, linhas[encontradas[0]], alteracoes):
+            ctx.log(tool_context, "acesso_recusado", f"{fonte.nome}/{separador}")
+            return {"status": "erro", "erro": erro}
         if ctx.simular:
             return ctx.simulado(tool_context, f"atualizar_linha_{fonte.nome}", dados)
         row = encontradas[0] + 2  # cabeçalho na linha 1, registos a partir da 2

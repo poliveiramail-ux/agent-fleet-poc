@@ -21,7 +21,7 @@ from .a2a_tools import anotar_listados, make_a2a_tools
 from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
 from .events import get_event_logger
-from .process import CONSULTA_KEY, PASSO_KEY, PESSOA_KEY, PROCESS_ID_KEY, SIMULAR_KEY, caller_from_a2a_metadata, ensure_process_id, metadado
+from .process import CONSULTA_KEY, DO_PEDIDO, PASSO_KEY, PESSOA_KEY, PROCESS_ID_KEY, SIMULAR_KEY, caller_from_a2a_metadata, ensure_process_id, metadado
 from .skills import LoadedSkill, load_local_tools, load_skill
 from .telemetry import instrument_app, setup_tracing
 
@@ -233,7 +233,7 @@ class FleetAgent:
             connection_params=StreamableHTTPConnectionParams(url=url, headers=cabecalhos, timeout=30),
             tool_filter=mw.nomes_para(uteis),
             header_provider=lambda ctx: {"X-Fleet-Processo": str(ctx.state.get(PROCESS_ID_KEY) or ""),
-                                         "X-Fleet-Passo": str(ctx.state.get(PASSO_KEY) or "")},
+                                         **{h: quote(str(ctx.state.get(k) or "")) for h, k in mw.H_DO_PEDIDO.items()}},
         )]
 
     # --- agente principal da área ---------------------------------------------
@@ -400,7 +400,8 @@ class FleetAgent:
         ensure_process_id(callback_context)
         callback_context.state[LAST_ANSWER_KEY] = ""
         # Em cada pedido: a mesma conversa pode ter servido para outra coisa.
-        callback_context.state[PASSO_KEY] = metadado(callback_context.run_config, PASSO_KEY)
+        for k in DO_PEDIDO:
+            callback_context.state[k] = metadado(callback_context.run_config, k)
         text = ""
         content = callback_context.user_content
         if content and content.parts:

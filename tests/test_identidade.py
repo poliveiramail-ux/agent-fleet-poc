@@ -46,7 +46,11 @@ def ferramentas(home, monkeypatch):  # noqa: F811
     return abrir
 
 
-CTX = SimpleNamespace(state={}, agent_name="agente", invocation_id="i", run_config=None)
+def pedido(**estado):
+    return SimpleNamespace(state=estado, agent_name="agente", invocation_id="i", run_config=None)
+
+
+CTX = pedido(passo="1")  # um passo de um processo: sem o limite de quem pode ver (test_acesso.py)
 
 
 def test_o_saldo_de_alguem_com_o_mesmo_nome_nunca_aparece(ferramentas):

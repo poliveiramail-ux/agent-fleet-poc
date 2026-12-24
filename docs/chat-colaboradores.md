@@ -44,6 +44,21 @@ Two people can have the same name, so the platform (`fleet/identidade.py`) works
 So a tab with data about people needs a column with their email. Python tools of an agent (`tools.py`) are
 not checked: they must follow the same rule.
 
+## Who can see a person's data
+
+Only that person and their manager. The platform decides (`fleet/acesso.py`), not the agent: the Google Sheet
+tools leave out the rows of other people before the agent sees them.
+
+- Whoever asks is the email the platform sends with the request, whatever the message says.
+- A row belongs to the person in the tab's email column. A tab about people with no email column is not shown.
+- The manager comes from a column such as `responsavel_email`, in any tab of the same Sheet. Without one, each
+  person sees only their own rows.
+- A row someone can't see, they can't change either. Adding a row about somebody else is still possible, but not
+  naming that person's manager.
+- A real request that doesn't say who is asking sees nobody's data. Tests that don't say it see everything.
+- Steps of a process are not limited: they often work on somebody else's data, such as a new employee's, and
+  the areas approved them.
+
 ## Monitoring
 
 Each chat message is a new process. In the portal's **Monitoring** it shows with the entry
