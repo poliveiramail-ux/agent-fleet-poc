@@ -90,7 +90,7 @@ class Medido(BaseLlm):
 
             c = llm_request.config
             llm_request.config = AnthropicGenerateContentConfig(
-                **{k: getattr(c, k) for k in c.model_fields_set if k != "thinking_config"}, effort=self.esforco)
+                **{k: getattr(c, k) for k in c.model_fields_set if k not in ("thinking_config", "effort")}, effort=self.esforco)
         elif self.nivel:
             llm_request.config.thinking_config = types.ThinkingConfig(thinking_level=self.nivel.upper())
         for tentativa in range(TENTATIVAS):
@@ -369,7 +369,7 @@ def _guardados(antes: dict[str, str]) -> list[dict[str, Any]]:
             "tipo": c.tipo, "nome": c.nome, "novo": f"{c.tipo}:{c.nome}" not in antes, "estado": c.estado(), "area": c.area,
             "descricao": c.descricao, "capacidades": d.get("capabilities") or meta.get("tags") or [],
             "instrucoes": d.get("instruction") or ciclo.ler_skill_md(c.ficheiro)[1] if c.tipo == ciclo.SKILL else d.get("instruction", ""),
-            "ferramentas": c.ferramentas, "pedidas": d.get("ferramentas_pedidas") or [], "agentes": c.agentes_alvo,
+            "ferramentas": c.ferramentas, "pedidas": c.ferramentas_pedidas, "agentes": c.agentes_alvo,
             "testes": c.testes, "pendencias": [p["tipo"] for p in c.pendencias()],
         })
     return out

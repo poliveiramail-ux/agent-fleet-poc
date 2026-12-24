@@ -27,6 +27,8 @@ PROCESS_ID_ATTRIBUTE = "fleet.process_id"
 SIMULAR_KEY, PASSO_KEY, CONSULTA_KEY = "simular", "passo", "consulta"
 # Quem fez o pedido ("Nome <email>") e por onde: postos pela receção, para um processo saber de quem é.
 PESSOA_KEY, CANAL_KEY = "pessoa", "canal"
+# Os que cada agente guarda no estado da sessão, em cada pedido, para as ferramentas saberem o que podem fazer.
+DO_PEDIDO = (PASSO_KEY, CONSULTA_KEY, SIMULAR_KEY, PESSOA_KEY)
 
 
 def new_process_id() -> str:

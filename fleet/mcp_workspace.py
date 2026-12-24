@@ -13,6 +13,7 @@ cabeçalhos HTTP:
     X-Fleet-Agente   nome do agente           X-Fleet-Area      área dele (codificada como num URL)
     X-Fleet-Fase     producao | teste         X-Fleet-Processo  número do processo
     X-Fleet-Passo    o passo, quando o agente está a fazer um passo de um processo
+    X-Fleet-Pessoa   quem fez o pedido        X-Fleet-Consulta, X-Fleet-Simular   ver fleet/process.py
 
 O servidor confirma em cada chamada que a área tem a ferramenta autorizada
 (fleet/permissoes.py) e, na fase de teste, simula as ações que alteram dados.
@@ -37,12 +38,14 @@ from typing import Any
 
 from . import catalogo, permissoes
 from .fontes import carregar_fontes
+from .process import DO_PEDIDO
 
 logger = logging.getLogger(__name__)
 
 NOME = "fleet-workspace"
 H_AGENTE, H_AREA, H_FASE = "x-fleet-agente", "x-fleet-area", "x-fleet-fase"
-H_PROCESSO, H_PASSO = "x-fleet-processo", "x-fleet-passo"
+H_PROCESSO = "x-fleet-processo"
+H_DO_PEDIDO = {f"x-fleet-{k}": k for k in DO_PEDIDO}
 
 
 @dataclass
@@ -143,7 +146,8 @@ def _chamar_factory(entrada: Entrada):
         fns = {_nome(entrada.cfg, f.__name__): f for f in catalogo.CATALOGO[entrada.cfg["tipo"]].build(entrada.cfg, contexto)}
         fn = fns[entrada.nome]
         if "tool_context" in inspect.signature(fn).parameters:
-            kwargs["tool_context"] = SimpleNamespace(state={"process_id": h.get(H_PROCESSO, ""), "passo": h.get(H_PASSO, "")}, agent_name=agente)
+            estado = {"process_id": h.get(H_PROCESSO, ""), **{k: unquote(h.get(c, "")) for c, k in H_DO_PEDIDO.items()}}
+            kwargs["tool_context"] = SimpleNamespace(state=estado, agent_name=agente)
         r = fn(**kwargs)
         return await r if inspect.isawaitable(r) else r
 
