@@ -22,13 +22,14 @@ As faltas são **justificadas** ou **injustificadas**. São justificadas:
 | Falecimento de cônjuge, unido de facto, familiar ou afim | ver tabela abaixo | 251.º |
 | Provas de avaliação (trabalhador-estudante) | dia da prova e véspera | 91.º |
 | Impossibilidade de trabalhar por facto não imputável ao trabalhador (doença, acidente, obrigação legal) | o tempo necessário | 249.º, n.º 2, d) |
-| Assistência inadiável e imprescindível a filho, neto ou membro do agregado familiar | ver limites | 49.º, 50.º, 252.º |
-| Deslocação à escola do filho menor (situação educativa) | até 4 horas por trimestre, por cada um | 249.º, n.º 2, f) |
-| Luto gestacional | 3 dias seguidos | 38.º-A |
-| Trabalhador eleito para estrutura de representação coletiva | nos termos da lei | 409.º |
-| Candidato a cargo público, durante a campanha | nos termos da lei eleitoral | 249.º, n.º 2, h) |
-| Faltas autorizadas ou aprovadas pelo empregador | o que for acordado | 249.º, n.º 2, i) |
-| Outras que a lei qualifique como justificadas | | 249.º, n.º 2, j) |
+| Assistência inadiável e imprescindível a filho, neto ou membro do agregado familiar | ver limites | 249.º, n.º 2, e); 49.º, 50.º, 252.º |
+| Acompanhamento de grávida que se desloque a hospital fora da ilha de residência, para o parto | o tempo necessário | 249.º, n.º 2, f) |
+| Deslocação à escola do filho menor (situação educativa) | até 4 horas por trimestre, por cada um | 249.º, n.º 2, g) |
+| Luto gestacional | 3 dias seguidos | 249.º, n.º 2, h); 38.º-A |
+| Trabalhador eleito para estrutura de representação coletiva | nos termos da lei | 249.º, n.º 2, i); 409.º |
+| Candidato a cargo público, durante a campanha | nos termos da lei eleitoral | 249.º, n.º 2, j) |
+| Faltas autorizadas ou aprovadas pelo empregador | o que for acordado | 249.º, n.º 2, k) |
+| Outras que a lei qualifique como justificadas | | 249.º, n.º 2, l) |
 
 Qualquer outra falta é **injustificada** (art. 249.º, n.º 3).
 
@@ -73,7 +74,7 @@ Qualquer outra falta é **injustificada** (art. 249.º, n.º 3).
 - **Perdem retribuição**, entre outras: faltas por doença com direito a subsídio da
   Segurança Social; por acidente de trabalho com direito a seguro; assistência a
   membro do agregado (art. 252.º); faltas autorizadas pelo empregador, salvo decisão
-  em contrário; e as previstas no art. 249.º, n.º 2, j), quando excedam 30 dias por
+  em contrário; e as previstas no art. 249.º, n.º 2, l), quando excedam 30 dias por
   ano.
 
 ## Efeitos das faltas injustificadas (art. 256.º)

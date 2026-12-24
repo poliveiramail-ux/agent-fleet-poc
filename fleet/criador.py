@@ -92,8 +92,8 @@ How you work:
      answer combines both parts, each with its own area.
    PEOPLE ARE IDENTIFIED BY EMAIL, never by name: two people can have the same name. The platform
    enforces it. A tab with data about people needs a column with their email (if it has none, say so);
-   never write instructions that look a person up by name. A test question about a person's data
-   includes their email.
+   never write instructions that look a person up by name. A test question about the
+   data of whoever asks has that person's work email in its email field, not in the text; ask for one that has data.
    If a tool is missing from the catalogue, include it anyway with a new type and a descricao of
    what it should do: the agent or skill stays as a DRAFT and the technical team has to add it. If the
    area is not yet authorised to use a catalogue tool, it also stays a draft until the area
@@ -192,6 +192,7 @@ class Teste(BaseModel):
     pergunta: str = Field(description="test question or request, as an employee would write it")
     esperado: str = Field(default="", description="what a good answer must contain or do")
     entre_areas: bool = Field(default=False, description="true if the question mixes this area with another")
+    email: str = Field(default="", description="work email of the employee who asks, when the answer needs that person's data; it goes with the question as in a real request")
 
 
 def _as_dicts(items: list[Any] | None) -> list[dict[str, Any]]:

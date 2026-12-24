@@ -396,7 +396,8 @@ def _build_kb_procurar(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[...,
 
     doc_procurar = f"""Searches the knowledge base '{fonte.nome}': {fonte.descricao}
 
-    Always use it before answering questions on these subjects, and cite the document.
+    Always use it before answering questions on these subjects, and cite the document. Cite an article or
+    paragraph only for what the document ties it to; if it gives none, cite the document and say so.
 
     Args:
         pergunta: the question or the keywords to search for.
@@ -410,7 +411,7 @@ def _build_kb_procurar(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[...,
         titulo: title (or part of the title) of the document.
 
     Returns:
-        The text of the document.
+        The text of the document. Cite an article or paragraph only for what it ties it to.
     """
     return [
         _named(procurar, f"procurar_{fonte.nome}", doc_procurar),

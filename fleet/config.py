@@ -34,6 +34,8 @@ class CasoTeste(BaseModel):
     esperado: str = ""
     # Pergunta que mistura esta área com outra (testa o encaminhamento entre áreas).
     entre_areas: bool = False
+    # Quem faz a pergunta: segue com ela como num pedido real (fleet/identidade.py).
+    email: str = ""
 
 
 class AgentConfig(BaseModel):
