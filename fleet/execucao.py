@@ -52,7 +52,7 @@ from .a2a_tools import CALLER_KEY, enviar, pedido_a2a
 from .catalogo import STAGE_PRODUCAO, STAGE_TESTE
 from .events import get_event_logger
 from .paths import home
-from .process import PASSO_KEY, PROCESS_ID_KEY, SIMULAR_KEY, new_process_id
+from .process import PASSO_KEY, PESSOA_KEY, PROCESS_ID_KEY, SIMULAR_KEY, new_process_id
 
 logger = logging.getLogger(__name__)
 
@@ -468,6 +468,7 @@ async def _tentar(id_: str, numero: int, versao: str) -> tuple[float, str] | Non
             _agiu(id_, numero)  # o que ficou de uma tentativa anterior não conta para esta
             resposta, _ = await enviar(card, pedido_a2a(texto, {
                 CALLER_KEY: ex["processo"], PROCESS_ID_KEY: id_, PASSO_KEY: str(numero),
+                **({PESSOA_KEY: f"{ex['por']} <{ex['email']}>"} if ex.get("email") else {}),
                 **({} if a_serio(ex) else {SIMULAR_KEY: "1"})}))
             eventos.log("resposta_agente", f"{quem}: {resposta}", process_id=id_)
             novo, detalhe, texto = interpretar(resposta)

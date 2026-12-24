@@ -198,12 +198,12 @@ async def test_um_ficheiro_estragado_nao_trava_os_outros(a_serio):  # noqa: F811
     await assentar("proc-000000000002")
 
 
-async def test_quem_pede_e_reconhecido_pelo_email(principal):
+async def test_quem_pede_e_reconhecido_pelo_email(principal, a_serio):  # noqa: F811
     r = ferramentas(agente(principal))["comecar_processo"](NOME, "Admitir a Maria", contexto(pessoa="Ana Silva"))
     assert r["status"] == "error" and "recognised by their email" in r["error"] and not entradas.pasta().is_dir()
     with pytest.raises(execucao.NaoPode, match="Enter your email"):
         execucao.comecar_a_serio(NOME, "Admitir a Maria", "Ana Silva")
     ex = await assentar(id_ := execucao.comecar_a_serio(NOME, "Admitir a Maria", "Ana Silva", email=ANA))
-    assert ex["email"] == "ana@empresa.pt"
+    assert ex["email"] == "ana@empresa.pt" and a_serio.pedidos[-1].meta["pessoa"] == "Ana Silva <ana@empresa.pt>"
     texto = execucao.mensagem(e := execucao.ler(id_), e["passos"][0])
     assert "Asked by Ana Silva, email ana@empresa.pt" in texto and "never pick someone by the name" in texto
