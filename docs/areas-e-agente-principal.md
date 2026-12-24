@@ -70,7 +70,8 @@ This guide summarises what is already implemented.
   questions come from the agents in production. If the area is not in the approvers Sheet, it stays as a draft.
 - It answers nothing itself. It picks the area that owns the request from the A2A cards in the
   registry and passes the email, with the sender's name and address, to that area's main agent. The
-  platform sends its answer as the reply. A request that no area handles, or with a doubtful owner, is
+  platform sends its answer as the reply, always to the address in From: a Reply-To is ignored,
+  because the answer can have data of the person that From identifies. A request that no area handles, or with a doubtful owner, is
   logged for a person (`sem_dono`, `triagem`).
 - It is tested and approved in the portal like any agent, on its own. **It becomes the owner
   of the inbox only when it is approved.** Until then the previous owner keeps watching, and the

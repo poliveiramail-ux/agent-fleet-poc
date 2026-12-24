@@ -461,11 +461,13 @@ def responder_no_gmail(email_id: str, texto: str, simular: bool = False) -> dict
     try:
         original = _gmail().users().messages().get(
             userId="me", id=email_id, format="metadata",
-            metadataHeaders=["From", "Reply-To", "Subject", "Message-ID", "References"],
+            metadataHeaders=["From", "Subject", "Message-ID", "References"],
         ).execute()
     except Exception as e:  # noqa: BLE001
         return {"status": "erro", "erro": f"Email {email_id} not found: {e}"}
-    para = _header(original, "Reply-To") or _header(original, "From")
+    # Só para o From: é por ele que se reconhece quem pede (fleet/identidade.py). Responder ao Reply-To
+    # entregava os dados dessa pessoa a outro endereço.
+    para = _header(original, "From")
     assunto = _header(original, "Subject")
     if not assunto.lower().startswith("re:"):
         assunto = f"Re: {assunto}"
