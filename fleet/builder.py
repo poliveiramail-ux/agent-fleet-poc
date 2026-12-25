@@ -23,7 +23,7 @@ from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
 from .events import get_event_logger
 from .process import CONSULTA_KEY, DO_PEDIDO, LINGUA_KEY, PARTE_KEY, PASSO_KEY, PESSOA_KEY, PROCESS_ID_KEY, SIMULAR_KEY, caller_from_a2a_metadata, ensure_process_id, metadado
-from .protocolo import PERGUNTA_KEY, app_a2a, pedir_informacao, pergunta_a_entregar
+from .protocolo import PERGUNTA_INSTRUCAO, RESPONDEU_INSTRUCAO, app_a2a, comecar_pedido, pedir_informacao, pergunta_a_entregar, respondeu
 from .skills import LoadedSkill, load_local_tools, load_skill
 from .telemetry import instrument_app, setup_tracing
 from .texto import texto_de
@@ -172,6 +172,25 @@ def config_raciocinio(model: str | BaseLlm, encaminha: bool, escolhido: str = ""
     return types.GenerateContentConfig(
         thinking_config=types.ThinkingConfig(thinking_level=nivel.upper())
     )
+
+
+def sem_raciocinio_antigo(llm_request) -> None:
+    """Tira da conversa o raciocínio dos pedidos anteriores. O do pedido atual fica: o modelo precisa dele entre ferramentas.
+
+    O Claude só aceita de volta o raciocínio feito com as mesmas instruções e ferramentas, e as nossas mudam de um pedido
+    para outro (língua, caminhos, uma versão nova do agente): sem isto, a API recusa o pedido seguinte com um erro 400."""
+    conteudos = llm_request.contents or []
+    atual = max((i for i, c in enumerate(conteudos)
+                 if c.role == "user" and any(not p.function_response for p in c.parts or [])), default=0)
+    novos = []
+    for i, c in enumerate(conteudos):
+        if i < atual and any(p.thought for p in c.parts or []):
+            partes = [p for p in c.parts if not p.thought]
+            if not partes:
+                continue
+            c = types.Content(role=c.role, parts=partes)
+        novos.append(c)
+    llm_request.contents = novos
 
 
 ENTRADA_INSTRUCTION = """
@@ -434,6 +453,8 @@ class FleetAgent:
             instruction += "\n" + ENTRADA_INSTRUCTION
         if self.stage != catalogo.STAGE_PRODUCAO:
             instruction += "\n" + TEST_INSTRUCTION
+        if cfg.papel != "rececao":
+            instruction += "\n" + PERGUNTA_INSTRUCAO
         instruction += "\n" + RESPOSTA_INSTRUCTION
         instruction += "\n" + lingua.INSTRUCAO  # no fim: vale mais do que as instruções do agente
         return LlmAgent(
@@ -454,7 +475,7 @@ class FleetAgent:
     def _before_agent(self, callback_context):
         ensure_process_id(callback_context)
         callback_context.state[LAST_ANSWER_KEY] = ""
-        callback_context.state[PERGUNTA_KEY] = False
+        comecar_pedido(callback_context)
         # Em cada pedido: a mesma conversa pode ter servido para outra coisa.
         for k in DO_PEDIDO:
             callback_context.state[k] = metadado(callback_context.run_config, k)
@@ -482,13 +503,25 @@ class FleetAgent:
                 pronta = f"{pronta}\n\n{nota}".strip()
             callback_context.state[LAST_ANSWER_KEY] = pronta
             return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=pronta)]))
-        if texto := identidade.de_quem_e(metadado(callback_context.run_config, PESSOA_KEY)):
-            llm_request.append_instructions([texto])
-        if texto := lingua.do_pedido(metadado(callback_context.run_config, LINGUA_KEY)):
-            llm_request.append_instructions([texto])
-        if self.calls_agents and (texto := caminhos.instrucao(self.config.name, self.stage)):
-            llm_request.append_instructions([texto])
+        if textos := self._do_pedido(callback_context):
+            llm_request.append_instructions(textos)
+        sem_raciocinio_antigo(llm_request)
         return None
+
+    def _do_pedido(self, callback_context) -> list[str]:
+        """O que se junta às instruções neste pedido. Decide-se uma vez: as instruções não podem mudar a meio do pedido
+        (por exemplo, por se ter aprendido um caminho), porque o Claude recusa o raciocínio feito com outras."""
+        chave_ = f"temp:fleet_instrucoes:{callback_context.invocation_id}"
+        textos = callback_context.state.get(chave_)
+        if textos is None:
+            textos = [t for t in (
+                identidade.de_quem_e(metadado(callback_context.run_config, PESSOA_KEY)),
+                RESPONDEU_INSTRUCAO if self.config.papel != "rececao" and respondeu(callback_context) else "",
+                lingua.do_pedido(metadado(callback_context.run_config, LINGUA_KEY)),
+                caminhos.instrucao(self.config.name, self.stage) if self.calls_agents else "",
+            ) if t]
+            callback_context.state[chave_] = textos
+        return textos
 
     async def _rever(self, texto: str, contexto: Any) -> str:
         """O principal revê o que a sua área responde: não leva temas de outras áreas (fleet/revisao.py)."""

@@ -43,6 +43,8 @@ def _sem_sobreposicoes(monkeypatch):
     async def pedir(instrucao, texto, esquema, modelo):
         if esquema is s.Contradicoes:
             return s.Contradicoes(contradicoes=[])
+        if esquema is s.Dependencia:
+            return s.Dependencia(depende=False, vai_acabar=False)
         return s.Comparacoes(comparacoes=[
             s.Comparacao(numero=c["number"], relacao=s.NADA) for c in json.loads(texto)["existing"]])
 
