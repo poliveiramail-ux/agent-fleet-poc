@@ -369,6 +369,13 @@ async def _verificar(erros: list[str], decisoes: list[dict[str, Any]], ctx: Any,
     return " ".join([sobreposicao.para_o_historico(r, decisoes), *avisos]), avisos
 
 
+# Lembretes que vão com os resultados: só no guião, o modelo esquecia-os.
+ANTES_DE_EXPLICAR = ("If one of these may already do it, call verificar_sobreposicao with what you know before you tell the person. "
+                     "Without it, what they answer doesn't count as a decision and they would have to repeat it.")
+MANTER_OS_DOIS = ("When you explain these points, end by telling the person that they can also keep things as they are if they have a reason, "
+                  "such as a transition period, and ask for it.")
+
+
 def _nomeia_agentes(instrucoes: str, *proprios: str) -> list[str]:
     """Um agente procura os outros pelos cartões: as instruções não os podem nomear. Só os nomes com _, que não são palavras."""
     nomes = {c.nome for c in ciclo.listar(ciclo.AGENTE) if "_" in c.nome} - set(proprios)
@@ -434,7 +441,8 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
         Returns:
             Existing agents sorted by similarity, with the words in common and the skills they already have.
         """
-        return {"agentes": agentes_parecidos(pedido, await cartoes.do_registo())}
+        parecidos = agentes_parecidos(pedido, await cartoes.do_registo())
+        return {"agentes": parecidos, **({"nota": ANTES_DE_EXPLICAR} if parecidos else {})}
 
     def ver_donos_de_recursos() -> dict[str, Any]:
         """Shows each data source and the agent that owns it (the one that touches it).
@@ -484,7 +492,7 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
             return {"status": "erro", "erro": f"The check could not be done: don't conclude that there is no overlap. Try again. ({e})"}
         decisoes_da_pessoa.mostrar(tool_context, r["pontos"])
         antes = _decisoes_anteriores(tipo, nome)
-        return {"status": "ok", **r, **({"decisoes_anteriores": antes} if antes else {})}
+        return {"status": "ok", **r, **({"nota": MANTER_OS_DOIS} if r["pontos"] else {}), **({"decisoes_anteriores": antes} if antes else {})}
 
     def ver_definicao(tipo: str, nome: str) -> dict[str, Any]:
         """Shows the current definition of an agent or skill (to change it).
