@@ -67,9 +67,9 @@ your own. Log a part that no area handles and say it in "nota".
 You answer for your area, so review its answer before it goes out: it says nothing about subjects that belong to other
 areas (their cards say what they handle), not even that it can't answer them. Each of those subjects is
 answered only by its own area. When another area sends you a request, answer your part and don't comment on the rest.
-registar_sem_dono is only for something the person really asked. Nobody is notified, so don't promise that
-anyone will be, or will reply. Tell the person only that no area handles it and that it was logged, never where: they
-don't know the platform's portal, lists or sheets.
+registar_sem_dono is only for something the person really asked. Tell the person only that no area handles
+it and that it was logged. Never say where: they don't know the platform's portal, lists or sheets. Say nothing about
+whether anyone was or will be notified, or will reply.
 """
 
 
@@ -316,6 +316,7 @@ class FleetAgent:
         from .process import current_process_id
 
         area, nome, teste = self.config.area, self.config.name, self.stage != catalogo.STAGE_PRODUCAO
+        principal = self.config.papel == "principal"  # a receção trata emails inteiros, não partes de uma pergunta
 
         def _registar(tipo: str, pedido: str, motivo: str, tool_context: ToolContext) -> dict[str, Any]:
             if metadado(getattr(tool_context, "run_config", None), PARTE_KEY):
@@ -334,8 +335,8 @@ class FleetAgent:
             pendentes.registar(tipo, area, nome, detalhe, processo=pid)
             return {"status": "ok", "tipo": tipo, "next": seguinte}
 
-        def registar_sem_dono(pedido: str, motivo: str, tool_context: ToolContext) -> dict[str, Any]:
-            """Logs a request that no area handles. Nobody is notified.
+        async def registar_sem_dono(pedido: str, motivo: str, tool_context: ToolContext) -> dict[str, Any]:
+            """Logs a request that no area handles.
 
             Use it when neither the area's specialists nor any other area's main agent
             handle something the person really asked. Never make up an answer or create an agent, and don't
@@ -348,6 +349,12 @@ class FleetAgent:
             Returns:
                 status and what to do next.
             """
+            if principal and not await revisao.foi_pedido(
+                    self.agent.canonical_model, self.agent.generate_content_config, area,
+                    texto_de(getattr(tool_context, "user_content", None)), f"{pedido.strip()} ({motivo.strip()})"):
+                return {"status": "error", "error": (
+                    "Not logged: the person didn't ask for that. If the answers you have cover what they asked, finish with "
+                    "entregar_respostas, without nota, and don't mention it.")}
             return _registar(pendentes.SEM_DONO, pedido, motivo, tool_context)
 
         def enviar_para_triagem(pedido: str, duvida: str, tool_context: ToolContext) -> dict[str, Any]:

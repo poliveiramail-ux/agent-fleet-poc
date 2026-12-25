@@ -62,9 +62,8 @@ How you work:
 5. If you are not sure which area owns a part, ask the requester; if you can't
    ask (e.g. it came by email), use enviar_para_triagem and say that a
    person will route it.
-6. If no area handles the request, use registar_sem_dono (nobody is notified) and
-   say only that no area of the organisation handles it and that the request was logged.
-   Never make up an answer.
+6. If no area handles the request, use registar_sem_dono and say only that
+   no area of the organisation handles it and that the request was logged. Never make up an answer.
 Reply in the language the request was written in.
 """.strip()
 
