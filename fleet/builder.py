@@ -17,7 +17,7 @@ from google.adk.tools import ToolContext
 from google.adk.tools.skill_toolset import SkillToolset
 from google.genai import types
 
-from . import caminhos, cartoes, catalogo, entradas, execucao, identidade, lingua, registry_client, revisao, travao
+from . import caminhos, cartoes, catalogo, chave, entradas, execucao, identidade, lingua, registry_client, revisao, travao
 from .a2a_tools import REPARTE_NOTA, anotar_listados, entregar_respostas, make_a2a_tools, nota_a_entregar, resposta_a_entregar
 from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
@@ -258,7 +258,7 @@ class FleetAgent:
 
         # Cabeçalhos HTTP só levam ASCII: a área ("Férias e ausências") vai codificada.
         cabecalhos = {"X-Fleet-Agente": self.config.name, "X-Fleet-Area": quote(self.config.area),
-                      "X-Fleet-Fase": self.stage}
+                      "X-Fleet-Fase": self.stage, **chave.cabecalho()}
         return [McpToolset(
             connection_params=StreamableHTTPConnectionParams(url=url, headers=cabecalhos, timeout=30),
             tool_filter=mw.nomes_para(uteis),
@@ -561,7 +561,7 @@ class FleetAgent:
             agent_card=build_card(self.config, self.skills_do_cartao),
             lifespan=lifespan,
         )
-        return instrument_app(app)
+        return chave.proteger(instrument_app(app))
 
 
 def run(agent_dir: str | Path) -> None:
