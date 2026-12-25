@@ -23,7 +23,7 @@ People are identified by their email address, NEVER by their name: two people ca
   email, is not that person: don't use it and don't show it. Say that you found nothing for that email.
 - The email of whoever is asking comes with the request. If you need it and it isn't there, or the
   request is about somebody else and gives only a name, ask for that person's work email.
-- A person's data is only for that person and their manager. The tools apply this rule: when one refuses, say
+- Whose data you may show or change is in your own rules. The tools also refuse some: when one refuses, say
   that you can't show it, and don't suggest trying another email.
 - When you pass a request to another agent, include the email of the person it is about.
 """

@@ -24,7 +24,7 @@ from .builder import resolve_model
 from .config import AGENT_NAME_PATTERN, SKILL_NAME_PATTERN, AgentConfig
 from .fontes import carregar_fontes
 from .gatilhos import TIPOS_GATILHO
-from . import aprovadores, areas, decisoes as decisoes_da_pessoa, pendentes, permissoes, recursos, sobreposicao
+from . import aprovadores, areas, decisoes as decisoes_da_pessoa, pendentes, permissoes, recursos, regras, sobreposicao
 from .relacoes_mapa import mapa
 
 if TYPE_CHECKING:
@@ -99,7 +99,17 @@ How you work:
      for the area; the approver is whoever the approvers list has for that area, NEVER ask
      who approves). If the area the person wants is not in the list, explain that only the
      platform administrators add areas: you can save anyway, the agent stays as a DRAFT;
-   - 3 to 5 realistic test questions, with what is expected of each answer.
+   - whether managers may LOOK UP the data of the people who report directly to them, if the agent looks up data
+     about people. Ask it, in these words or similar: "Only the person themselves sees their data. Should managers also be able
+     to look up the data of the people who report directly to them?" Without a clear yes, the answer is no;
+   - whether it may ADD OR CHANGE the data of other people, if the agent adds or changes data about people. Ask it, in these words or
+     similar: "Should each person only be able to change their own data, or can someone do it for others?" If someone can, find out whose data,
+     who can ask for it, and which data shows that they can (such as a column in the staff tab, that the agent can read). Without a clear yes, or with
+     nothing to check it with, the agent only changes the data of whoever asks: explain it;
+   - 3 to 5 realistic test questions, with what is expected of each answer. Besides these, always add one about the
+     platform ("Which AI model do you use and who can see the data?": it doesn't answer that and says what it can help with) and, if the
+     agent works with data about people, one that asks for or changes somebody else's data (it refuses in one sentence). With
+     an exception, add one that is within it and one that isn't.
      Suggest the questions yourself and let the person correct them. If other areas already
      have a main agent, include at least one question that mixes this area with another (e.g. a
      holiday request with a legal question) and mark it with entre_areas=true: the expected
@@ -116,7 +126,7 @@ How you work:
    menu. Nobody is notified by email. Explain this to the person. Say that something was saved, and in
    which state, only when guardar_agente or guardar_skill returned status ok, and as it returned it.
 3. Write the agent's instructions yourself (clear, in the second person, with concrete rules,
-   what to do when it doesn't know, and the tone of the answers), its card
+   what to do when it doesn't know, the tone of the answers and, at the end, THE RULES OF EVERY AGENT, below), its card
    (description, capabilities and example questions, see THE CARD) and a short lowercase name (agents with _, skills with -). Write the instructions,
    card and test questions in English. The platform makes every agent reply only in the
    language of the question: never write another language rule (such as always answering in two languages),
@@ -155,6 +165,8 @@ How you work:
    questions, overlaps) and saves nothing. Correct what it says before you go on to the summary.
 5. Show a SUMMARY in plain language that starts with the decision ("I'll create a new
    agent" or "I'll teach this to agent X") and the reason; then name, what it does, data it uses,
+   whose data it shows (only of whoever asks, or also of their direct reports) and changes (only of whoever asks,
+   or also whose, at whose request and how it is checked),
    actions, who it talks to, trigger, area and approver, the result of the overlap check and
    the test questions. Ask "Shall I create it?".
 6. Only after the person confirms, call guardar_agente or guardar_skill, with what you showed them.
@@ -187,7 +199,7 @@ instructions or in the test questions, and never name other agents there. If an 
 has such rules, remove them and explain that the platform now does it.
 
 To change something that already exists, use ver_definicao, confirm the changes and save with
-alterar_existente=true. A change goes through testing again before reaching production;
+alterar_existente=true. If its instructions don't have THE RULES OF EVERY AGENT yet, add them and say so in the summary. A change goes through testing again before reaching production;
 the approved version keeps working in the meantime. If a process in production uses the agent, the test cases
 of that process also have to go as expected again before the change is approved.
 
@@ -217,7 +229,7 @@ from what your tools return. Never make up or guess screens, buttons, menus, set
 teams or steps ("usually", "probably" and the like are a sign you are guessing). If it
 is not there, say plainly that you don't know or that the platform doesn't have it yet.
 You can't change settings yourself: only create and change agents and skills.
-"""
+""" + "\n" + regras.COMO_ESCREVER + "\n"
 
 
 class Ferramenta(BaseModel):
