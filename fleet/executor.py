@@ -35,7 +35,7 @@ from typing import Any
 from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 
-from . import chave, registry_client
+from . import chave, pendentes, registry_client
 from .agent_card import build_card
 from .builder import FleetAgent
 from .catalogo import STAGE_PRODUCAO
@@ -46,6 +46,8 @@ from .telemetry import instrument_app
 logger = logging.getLogger(__name__)
 
 PREFIXO = "/agentes/"
+# Os pendentes que não chegaram à Sheet (o limite da Google é por minuto) voltam a seguir de tempos a tempos, em segundos.
+ENVIAR_PENDENTES_A_CADA = 60
 # AGENT_PUBLIC_URL é lido ao construir: uma construção de cada vez.
 _construir_lock = threading.Lock()
 
@@ -202,12 +204,19 @@ class Executor:
                     await self._ativar(nome, spec, fa)
 
     async def _ciclo(self) -> None:
+        enviado = 0.0
         while True:
             await asyncio.sleep(self.sincronizar_a_cada)
             try:
                 await self.sincronizar()
             except Exception:  # noqa: BLE001
                 logger.exception("Falha ao sincronizar")
+            if time.monotonic() - enviado > ENVIAR_PENDENTES_A_CADA:
+                enviado = time.monotonic()
+                try:
+                    await asyncio.to_thread(pendentes.enviar_guardados)
+                except Exception:  # noqa: BLE001
+                    logger.exception("Falha ao enviar os pendentes guardados")
 
     async def iniciar(self) -> None:
         await self.sincronizar()

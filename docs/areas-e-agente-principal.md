@@ -25,7 +25,7 @@ This guide summarises what is already implemented.
   no approver), the agent is saved as a **draft**: it doesn't run, not even for testing. The
   missing area shows up in the portal's **Pending** menu for the platform administrators
   (and is logged in the `Pendentes` tab of the approvers Sheet, or in `pendentes.csv` if the
-  Sheet can't be reached). There is no default approver. When an administrator adds the
+  Sheet can't be reached; the executor sends those lines to the Sheet later). There is no default approver. When an administrator adds the
   area, the agent goes to testing and gets its main agent at the next sync, or right away with
   **Check now** in Pending.
 - **Nothing is tested with something missing.** The same goes for any missing requirement (area,
@@ -67,7 +67,8 @@ A2A call, so it isn't lost when an agent rewords the request.
   came by email), it uses `enviar_para_triagem`: a `triagem` pending item is left for a person.
 - If no area handles the request, it uses `registar_sem_dono`: a `sem_dono` pending item
   is left with the area that received it, for that area's approver to decide. An agent is
-  never created automatically because of it.
+  never created automatically because of it. Before logging, a model checks that the person really
+  asked for it.
 - In the test phase these two tools are simulated (they don't write to the pending list).
 - **Cross-area test questions.** When other areas already have a main agent in production,
   the creator only saves a new agent with at least one test question that mixes its area

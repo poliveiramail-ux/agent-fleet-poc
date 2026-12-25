@@ -6,7 +6,8 @@ sai dela assim que se resolve. O resto deste módulo guarda o registo do que foi
 
 Ficam no separador "Pendentes" da Sheet de aprovadores (ver fleet/definicoes.py), que os
 administradores da plataforma e os aprovadores veem. Se a Sheet não estiver
-configurada ou acessível, ficam em pendentes.csv na pasta da plataforma.
+configurada ou acessível, ficam em pendentes.csv na pasta da plataforma, e o executor
+volta a enviá-los para a Sheet (enviar_guardados).
 
 Colunas: em | tipo | area | agente | detalhe | estado | processo
 
@@ -29,6 +30,8 @@ from __future__ import annotations
 import csv
 import logging
 import os
+import time
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -53,12 +56,14 @@ def _separador():
     sheet_id = definicoes.aprovadores_sheet_id()
     if not sheet_id:
         return None
+    import gspread
+
     from .google_workspace import open_spreadsheet
 
     sh = open_spreadsheet(sheet_id)
     try:
         return sh.worksheet(SEPARADOR)
-    except Exception:  # noqa: BLE001
+    except gspread.WorksheetNotFound:
         ws = sh.add_worksheet(title=SEPARADOR, rows=200, cols=len(COLUNAS))
         ws.append_row(COLUNAS)
         return ws
@@ -75,15 +80,52 @@ def registar(tipo: str, area: str = "", agente: str = "", detalhe: str = "", pro
             return {**linha, "onde": "approvers Sheet, Pendentes tab"}
     except Exception as e:  # noqa: BLE001
         logger.warning("Pending item did not reach the Sheet (%s); kept in the local file", e)
+    _guardar([linha])
+    return {**linha, "onde": _ficheiro().name}
+
+
+def _guardar(linhas: list[dict[str, Any]]) -> None:
     path = _ficheiro()
-    novo = not path.is_file()
     path.parent.mkdir(parents=True, exist_ok=True)
+    novo = not path.is_file()
     with path.open("a", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=COLUNAS)
+        w = csv.DictWriter(f, fieldnames=COLUNAS, extrasaction="ignore")
         if novo:
             w.writeheader()
-        w.writerow(linha)
-    return {**linha, "onde": str(path.name)}
+        w.writerows(linhas)
+
+
+# Um envio interrompido (a plataforma parou a meio) recupera-se ao fim deste tempo, em segundos.
+ENVIO_PARADO = 600
+
+
+def enviar_guardados() -> int:
+    """Envia para a Sheet os pendentes que ficaram no CSV local. Devolve quantos seguiram; se não der, ficam para depois.
+
+    O ficheiro muda de nome antes do envio: assim dois processos não enviam as mesmas linhas, e o que se registar
+    entretanto vai para um ficheiro novo."""
+    path = _ficheiro()
+    for parado in path.parent.glob(f"{path.stem}.*.a-enviar"):
+        if time.time() - int(parado.suffixes[0][1:].split("-")[0]) > ENVIO_PARADO:
+            _guardar(_ler(parado))
+            parado.unlink()
+    if not path.is_file() or not definicoes.aprovadores_sheet_id():
+        return 0
+    a_enviar = path.with_name(f"{path.stem}.{int(time.time())}-{uuid.uuid4().hex[:8]}.a-enviar")
+    try:
+        path.rename(a_enviar)
+    except OSError:  # outro processo levou-o primeiro
+        return 0
+    linhas = _ler(a_enviar)
+    try:
+        if linhas:
+            _separador().append_rows([[linha.get(c) or "" for c in COLUNAS] for linha in linhas], value_input_option="RAW")
+    except Exception as e:  # noqa: BLE001
+        logger.warning("%d pending item(s) still didn't reach the Sheet: %s", len(linhas), e)
+        _guardar(linhas)
+        linhas = []
+    a_enviar.unlink()
+    return len(linhas)
 
 
 RESPONSAVEL = {
@@ -126,8 +168,11 @@ def requisitos_em_falta() -> list[dict[str, str]]:
 
 
 def listar_locais() -> list[dict[str, Any]]:
-    path = _ficheiro()
+    return _ler(_ficheiro())
+
+
+def _ler(path: Path) -> list[dict[str, Any]]:
     if not path.is_file():
         return []
-    with path.open(encoding="utf-8") as f:
+    with path.open(newline="", encoding="utf-8") as f:
         return list(csv.DictReader(f))

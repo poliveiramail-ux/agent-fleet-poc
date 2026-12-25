@@ -336,3 +336,11 @@ async def test_as_instrucoes_nao_nomeiam_outros_agentes(home, modelo):  # noqa: 
     assert r["status"] == "erro" and "saldos_ferias" in " ".join(r["erros"])
     r = await guardar(**{**NOVO, "instrucoes": "Pede o saldo de férias a quem o tiver."}, simular=True)
     assert r["status"] == "simulado"
+
+
+async def test_a_verificacao_lembra_que_se_podem_manter_os_dois(home, modelo):  # noqa: F811
+    _agente(home[0], **SALDOS)
+    args = {"descricao": "Diz o saldo.", "instrucoes": "", "capacidades": ["saldo"]}
+    assert "nota" not in await _t()["verificar_sobreposicao"](**args)
+    modelo.relacoes = {"holiday balance": s.IGUAL}
+    assert "keep things as they are" in (await _t()["verificar_sobreposicao"](**{**args, "descricao": "Diz os dias."}))["nota"]

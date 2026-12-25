@@ -55,6 +55,20 @@ async def test_o_que_nao_faz_falta_pode_sair_todo():
     assert await rever("DELETE: 1, 2", "Não sei. Contacte os RH.") == ""  # o principal pergunta então a outra área
 
 
+async def test_so_se_regista_sem_dono_o_que_a_pessoa_pediu():
+    async def pedido(diz, pergunta="Posso passar férias?"):
+        modelo = Revisor(diz=diz, pedidos=[])
+        r = await revisao.foi_pedido(modelo, None, "Férias", pergunta, "regras da empresa", ["Pode, até 30 de abril."])
+        if modelo.pedidos:  # vê também o que já foi respondido
+            assert "até 30 de abril" in modelo.pedidos[0].contents[0].parts[0].text
+        return r
+
+    assert not await pedido("VERDICT: NO")
+    for diz in ("VERDICT: YES", "erro", "não sei"):  # na dúvida, o pedido não se perde
+        assert await pedido(diz)
+    assert await pedido("VERDICT: NO", pergunta="")
+
+
 @pytest.mark.parametrize("diz", ["DELETE: none", "erro", "", "não sei", "DELETE: 3 e talvez 4"])
 async def test_em_caso_de_erro_nada_muda(diz):
     assert await rever(diz) == FERIAS

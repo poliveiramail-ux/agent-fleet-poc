@@ -118,6 +118,11 @@ def respostas_de(tool_context: ToolContext, de: str) -> list[dict[str, Any]]:
     return list({v["texto"]: v for v in _respostas(tool_context) if v["de"] == de}.values())
 
 
+def respostas_recebidas(tool_context: ToolContext) -> list[str]:
+    """O que os agentes já responderam a este pedido."""
+    return [r["texto"] for r in _respostas(tool_context)]
+
+
 def entregar(contexto: Any, texto: str) -> None:
     """Deixa pronta a resposta deste pedido: a pessoa recebe-a tal e qual, sem o modelo a escrever outra vez."""
     contexto.state[_chave_entrega(contexto)] = texto
