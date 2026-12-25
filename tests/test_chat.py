@@ -180,7 +180,8 @@ async def test_o_que_nenhuma_area_trata_fica_registado(tmp_path, monkeypatch):
     ctx.state[chat._ocupada(ctx)] = "Férias"
     assert (await tool("um portátil novo", ctx))["status"] == "error" and not pendentes.listar_locais()
     ctx.state[chat._ocupada(ctx)] = ""
-    r = [await tool("um portátil novo", ctx), await tool("um portátil novo", ctx)]
+    r = [await tool("um portátil novo", ctx, "Portuguese"), await tool("um portátil novo", ctx)]
+    assert "whole reply in Portuguese" in r[0]["next"]
     assert [x["status"] for x in r] == ["ok", "ok"] and "onde" not in r[0]
     assert [(l["tipo"], l["area"], l["agente"], l["detalhe"], l["processo"]) for l in pendentes.listar_locais()] == [
         ("sem_dono", "", "rececao_chat", "um portátil novo", "proc-1")]

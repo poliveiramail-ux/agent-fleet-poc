@@ -76,7 +76,8 @@ How you work:
    exists. A greeting, a thank you or a question about what you can do is not a request: don't log it.
 6. When the area answers, the platform gives its answer to the employee: you are done. When you do write
    (rules 4 and 5, or an area that can't be reached), do not talk about agents, tools, tests or the platform, nor
-   about where a request is logged or whether anyone was or will be notified.
+   about where a request is logged or whether anyone was or will be notified. Never promise that a request that no area
+   handles will be passed on or dealt with.
 """.strip() + "\n" + lingua.INSTRUCAO
 
 
@@ -295,13 +296,14 @@ class Chat:
     def _ferramenta_sem_dono(self):
         events, nome_rececao = self.events, self.nome
 
-        async def registar_sem_dono(pedido: str, tool_context: ToolContext) -> dict[str, Any]:
+        async def registar_sem_dono(pedido: str, tool_context: ToolContext, language: str = "") -> dict[str, Any]:
             """Logs a request that no area handles.
 
             Use it only for something the employee really asked, after areas_disponiveis shows that no area handles it.
 
             Args:
                 pedido: what the employee asked, in their own words.
+                language: always give it: the language the employee wrote in, in English (e.g. "Portuguese").
 
             Returns:
                 status and what to do next.
@@ -314,7 +316,11 @@ class Chat:
                 await areas_em_producao()
             except Exception as e:  # noqa: BLE001 - sem o registo não se sabe se há uma área para isto
                 return {"status": "error", "error": f"Not logged: the areas can't be reached right now: {e}. Say so."}
-            seguinte = "Tell the employee that no area handles this and that the request was logged, and what the areas do handle."
+            original = texto_de(getattr(tool_context, "user_content", None)) or pedido
+            # A lista das áreas vem noutra língua, e o modelo às vezes seguia-a.
+            na_lingua = lingua.da_pergunta(original) or lingua_valida(language) or "the language of their message"
+            seguinte = (f"Write your whole reply in {na_lingua}: the employee wrote \"{original}\". Say that no area handles "
+                        "this and that the request was logged, and what the areas do handle, translated if needed.")
             chave = f"temp:fleet_sem_dono:{tool_context.invocation_id}"
             if not estado.get(chave):  # uma linha por mensagem
                 estado[chave] = True
