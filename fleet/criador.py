@@ -119,7 +119,8 @@ How you work:
    "main agent" or to another agent: what isn't its job, it asks for itself, or it names the area.
 4. BEFORE the summary, for something new AND for every change to an agent or skill, call verificar_sobreposicao with
    exactly what you are going to save. It compares it with every existing agent and skill:
-   - corrigir_no_cartao: fix the card yourself and check again.
+   - corrigir_no_cartao: suggestions for the CARD only. Apply the ones that make it clearer which requests are for it, and
+     check again. Never delete a rule from the instructions because of them; amounts, limits and system names stay off the card.
    - pontos with problema "sobreposicao": another one already does this work ("igual"), part of it ("parcial"), or the cards
      don't make it clear who answers what ("ambiguo"). Solve it, in this order: teach or change the existing one instead of
      creating another; make THIS card more precise, if the work really is different; if the general card is the
