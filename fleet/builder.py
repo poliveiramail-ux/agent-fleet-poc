@@ -22,7 +22,7 @@ from .a2a_tools import anotar_listados, entregar_respostas, make_a2a_tools, resp
 from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
 from .events import get_event_logger
-from .process import CONSULTA_KEY, DO_PEDIDO, LINGUA_KEY, PASSO_KEY, PESSOA_KEY, PROCESS_ID_KEY, SIMULAR_KEY, caller_from_a2a_metadata, ensure_process_id, metadado
+from .process import CONSULTA_KEY, DO_PEDIDO, LINGUA_KEY, PASSO_KEY, PESSOA_KEY, PROCESS_ID_KEY, REPARTE_KEY, SIMULAR_KEY, caller_from_a2a_metadata, ensure_process_id, metadado
 from .skills import LoadedSkill, load_local_tools, load_skill
 from .telemetry import instrument_app, setup_tracing
 
@@ -71,6 +71,17 @@ YOUR ANSWER reaches the person word for word, even when another agent made the r
 - Never tell the person about a "main agent" ("agente principal") or any other agent, not even where your instructions
   tell you to point to one. If something belongs to another area, name only the area ("the Vacation area").
 - When the request is about the person who made it, speak to them directly ("you have 12 days"), not about them.
+"""
+
+
+# Só quando quem pede é um principal ou uma receção, que trata de obter o resto (REPARTE_KEY em fleet/process.py).
+REPARTE_INSTRUCTION = """
+This request may have parts that are not your job: other agents are answering those. This wins over your other
+instructions: answer your own part only. In the answer don't mention the other parts, don't say that you can't
+answer them and don't send the person to anyone for them. Instead, end with one extra line for each, in English:
+NOT COVERED: the part, in the person's words
+The platform removes that line before the person sees the answer. If everything asked is your job, don't write it.
+Not finding the answer to something that is your job is different: say so in the answer.
 """
 
 
@@ -447,6 +458,8 @@ class FleetAgent:
             llm_request.append_instructions([texto])
         if texto := lingua.do_pedido(metadado(callback_context.run_config, LINGUA_KEY)):
             llm_request.append_instructions([texto])
+        if not self.config.encaminha and metadado(callback_context.run_config, REPARTE_KEY):
+            llm_request.append_instructions([REPARTE_INSTRUCTION])
         if self.calls_agents and (texto := caminhos.instrucao(self.config.name, self.stage)):
             llm_request.append_instructions([texto])
         return None

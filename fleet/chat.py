@@ -160,6 +160,11 @@ def _acrescentar(pessoa: str, conversa_id: str | None, titulo: str, mensagens: l
 
 
 # --- receção ---------------------------------------------------------------------------
+def _ocupada(tool_context: ToolContext) -> str:
+    """Chave da área que está a tratar deste pedido."""
+    return f"temp:fleet_ocupada:{tool_context.invocation_id}"
+
+
 def _perguntadas(tool_context: ToolContext) -> str:
     """Chave das áreas a que a receção já perguntou neste pedido."""
     return f"temp:fleet_perguntadas:{tool_context.invocation_id}"
@@ -223,8 +228,20 @@ class Chat:
             Returns:
                 The area's answer.
             """
-            chave = _perguntadas(tool_context)
-            tool_context.state[chave] = [*(tool_context.state.get(chave) or []), area]
+            # Uma área de cada vez: o principal dela pede o resto às outras. Duas ao mesmo tempo repetiam a resposta.
+            estado, chave, ocupada = tool_context.state, _perguntadas(tool_context), _ocupada(tool_context)
+            if tratada := estado.get(ocupada):
+                return {"status": "error", "error": (
+                    f"The {tratada} area already has the employee's whole message and asks the other areas itself. "
+                    "Don't ask another one: when it answers, finish with entregar_resposta.")}
+            estado[ocupada] = area
+            r = await _perguntar(area, pedido, tool_context, language)
+            estado[chave] = [*(estado.get(chave) or []), area]
+            if r["status"] != "ok":
+                estado[ocupada] = ""  # falhou: pode-se perguntar a outra
+            return r
+
+        async def _perguntar(area: str, pedido: str, tool_context: ToolContext, language: str) -> dict[str, Any]:
             try:
                 disponiveis = await areas_em_producao()
             except Exception as e:  # noqa: BLE001
@@ -240,6 +257,11 @@ class Chat:
             email = tool_context.state.get(PESSOA_EMAIL, "")
             quem = f"{nome} <{email}>" if nome else email
             mensagem = f"Request from the employee {quem}, through the {descricao_canal}:\n{pedido}"
+            # A mensagem tal como foi escrita: a receção podia deixar uma parte de fora.
+            conteudo = getattr(tool_context, "user_content", None)
+            original = " ".join(p.text for p in (conteudo.parts if conteudo else None) or [] if p.text).strip()
+            if original and original not in pedido:
+                mensagem += f"\n\nThe employee's message, as they wrote it:\n{original}"
             process_id = current_process_id(tool_context)
             meta: dict[str, Any] = {CALLER_KEY: nome_rececao, PESSOA_KEY: quem, CANAL_KEY: canal}
             if da_pessoa := lingua_valida(language):
@@ -281,7 +303,10 @@ class Chat:
             # A área a que se perguntou pode já trazer a parte de outras: não se volta a perguntar a essas.
             # Uma a que se perguntou e que falhou fica na lista: entregar_respostas recusa e diz qual é.
             perguntadas = tool_context.state.get(_perguntadas(tool_context)) or []
-            return entregar_respostas([a for a in areas if a in perguntadas] or areas, tool_context, partes_sem_resposta)
+            r = entregar_respostas([a for a in areas if a in perguntadas] or areas, tool_context, partes_sem_resposta)
+            if r["status"] != "ok":
+                tool_context.state[_ocupada(tool_context)] = ""  # falta uma parte: já se pode perguntar a outra área
+            return r
 
         return entregar_resposta
 

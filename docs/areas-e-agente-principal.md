@@ -52,6 +52,10 @@ A2A call, so it isn't lost when an agent rewords the request.
 - A request can have **any number of parts**: several areas, several specialists of the same area, several skills of
   one agent. The main agent splits it, sends each agent only its part, gets first the answers that other parts depend
   on, and can't finish while a part has no answer (`partes_sem_resposta`).
+- A specialist that gets a part that isn't its job says so in a separate `NOT COVERED:` line. The platform takes it
+  out of the answer and tells the main agent, so the person never reads "contact HR" next to the right answer.
+- The chat reception asks **one area at a time**, with the employee's message as they wrote it: that area's main
+  agent asks the others. The platform refuses a second area unless the first failed or a part is still missing.
 - If it isn't sure which area is the owner, it asks the requester; if it can't (e.g. it
   came by email), it uses `enviar_para_triagem`: a `triagem` pending item is left for a person.
 - If no area handles the request, it uses `registar_sem_dono`: a `sem_dono` pending item

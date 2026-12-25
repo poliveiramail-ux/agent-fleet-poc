@@ -137,10 +137,84 @@ async def test_a_rececao_nao_esconde_uma_area_que_falhou(monkeypatch):
     monkeypatch.setattr(chat, "enviar", enviar)
     c, ctx = chat.Chat(model=RececaoQueResume()), _ctx()
     perguntar, entregar = c._ferramenta_perguntar(), c._ferramenta_entregar()
-    for area in ("Férias", "Salários"):
+    for area in ("Salários", "Férias"):
         await perguntar(area, "?", ctx)
     r = entregar(["Férias", "Salários"], ctx, [])
     assert r["status"] == "error" and "Salários" in r["error"]
+
+
+def test_o_que_um_especialista_nao_cobre_nao_chega_a_pessoa():
+    texto, falta = a2a_tools.separar_por_cobrir("Tem 4 dias.\n\n**NOT COVERED: passar dias para o ano seguinte**\nNOT COVERED: subsídio\n")
+    assert texto == "Tem 4 dias." and falta == ["passar dias para o ano seguinte", "subsídio"]
+    assert a2a_tools.separar_por_cobrir("Tem 4 dias.") == ("Tem 4 dias.", [])
+    ctx = _ctx()
+    a2a_tools.guardar_resposta(ctx, "saldos", "Férias", texto, falta)
+    r = a2a_tools.entregar_respostas(["saldos"], ctx, [])
+    assert r["status"] == "error" and "subsídio" in r["error"]
+    a2a_tools.guardar_resposta(ctx, "p_juridico", "Jurídico", "Até 30 de abril.")
+    assert a2a_tools.entregar_respostas(["saldos", "p_juridico"], ctx, [])["status"] == "ok"
+    assert "NOT COVERED" not in a2a_tools.resposta_a_entregar(ctx)
+
+
+async def test_o_principal_recebe_a_parte_o_que_falta(rede, monkeypatch, tmp_path):  # noqa: F811
+    monkeypatch.setitem(RESPOSTAS, "saldos_ferias", "Tem 4 dias.\nNOT COVERED: a lei")
+    r, modelo, _ = await pedir(rede, monkeypatch, tmp_path, ["saldos_ferias"], ["saldos_ferias"])
+    chamada = [p.function_response for p in modelo.pedidos[2].contents[-1].parts if p.function_response][0].response
+    assert chamada["response"] == "Tem 4 dias." and chamada["not_covered"] == ["a lei"]
+    assert r["resposta"].startswith("Resumo. Not finished")  # sem ninguém que trate da lei, não se entrega assim
+
+
+def test_so_um_especialista_a_quem_se_reparte_o_pedido_recebe_essa_regra(tmp_path):
+    from types import SimpleNamespace
+
+    from fleet.builder import REPARTE_INSTRUCTION
+
+    def regras(papel, meta):
+        d = tmp_path / f"{papel}{len(meta)}"
+        d.mkdir()
+        (d / "agent.yaml").write_text(yaml.safe_dump({"name": "agente", "description": "x", "area": "Férias", "papel": papel}))
+        postas = []
+        pedido = SimpleNamespace(append_instructions=postas.extend)
+        ctx = SimpleNamespace(run_config=SimpleNamespace(custom_metadata={"a2a_metadata": meta}), state={}, invocation_id="i")
+        FleetAgent(d, model=Passa()).agent.before_model_callback(ctx, pedido)
+        return postas
+
+    assert REPARTE_INSTRUCTION in regras("especialista", {"reparte": "1"})
+    assert REPARTE_INSTRUCTION not in regras("especialista", {})
+    assert REPARTE_INSTRUCTION not in regras("principal", {"reparte": "1"})
+
+
+async def test_a_rececao_pergunta_a_uma_area_de_cada_vez_e_leva_a_mensagem_original(monkeypatch):
+    import asyncio
+
+    from google.genai import types
+
+    from fleet import chat
+
+    enviados = []
+
+    async def areas_em_producao():
+        return [{"area": a, "principal": a, "trata": [], "palavras_chave": []} for a in ("Férias", "Jurídico")]
+
+    async def get_card(nome, stage):
+        return {**card(), "name": nome}
+
+    async def enviar(card_json, request):
+        enviados.append((card_json["name"], request.message.parts[0].text))
+        return "Tem 4 dias.", "ctx"
+
+    monkeypatch.setattr(chat, "areas_em_producao", areas_em_producao)
+    monkeypatch.setattr(chat.registry_client, "get_card", get_card)
+    monkeypatch.setattr(chat, "enviar", enviar)
+    c, ctx = chat.Chat(model=RececaoQueResume()), _ctx()
+    ctx.user_content = types.Content(role="user", parts=[types.Part(text="Quantos dias tenho e posso guardá-los?")])
+    perguntar, entregar = c._ferramenta_perguntar(), c._ferramenta_entregar()
+    a, b = await asyncio.gather(perguntar("Férias", "saldo", ctx), perguntar("Jurídico", "guardar dias", ctx))
+    assert a["status"] == "ok" and b["status"] == "error" and [n for n, _ in enviados] == ["Férias"]
+    assert "Quantos dias tenho e posso guardá-los?" in enviados[0][1]
+    # Se falta mesmo uma parte, a receção pode então perguntar à outra área.
+    assert entregar(["Férias"], ctx, ["guardar dias"])["status"] == "error"
+    assert (await perguntar("Jurídico", "guardar dias", ctx))["status"] == "ok"
 
 
 class RececaoQueResume(BaseLlm):
