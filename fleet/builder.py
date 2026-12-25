@@ -540,7 +540,7 @@ class FleetAgent:
     async def _na_lingua(self, texto: str, contexto: Any) -> str:
         """A resposta na língua da pergunta. As instruções nem sempre chegam: o modelo segue às vezes a língua da conversa."""
         certo = await lingua.corrigir(self.agent.canonical_model, self.agent.generate_content_config, texto,
-                                      metadado(contexto.run_config, LINGUA_KEY))
+                                      metadado(contexto.run_config, LINGUA_KEY), self.config.instruction)
         if certo != texto:
             self.events.log("resposta_traduzida", f"antes: {texto}", tool_context=contexto)
         return certo

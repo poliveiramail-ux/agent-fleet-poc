@@ -79,7 +79,7 @@ PT = "Sim, pode passar as férias para o ano seguinte, até 30 de abril, por aco
 EN = "Yes, you can carry the holidays over to the next year, until 30 April, by agreement (art. 240.º)."
 
 
-@pytest.mark.parametrize("traducao, fica", [(EN, EN), (EN.replace("30", "13"), PT), ("", PT), (PT, PT)])
+@pytest.mark.parametrize("traducao, fica", [(EN, EN), (f"<answer>\n{EN}\n</answer>", EN), (EN.replace("30", "13"), PT), ("", PT), (PT, PT)])
 async def test_uma_resposta_na_lingua_errada_e_traduzida(traducao, fica):
     """Só se troca se vier na língua certa e com os mesmos números."""
     from google.adk.models import LlmResponse
@@ -94,8 +94,8 @@ async def test_uma_resposta_na_lingua_errada_e_traduzida(traducao, fica):
             pedidos.append(pedido.contents[0].parts[0].text)
             yield LlmResponse(content=types.Content(role="model", parts=[types.Part(text=traducao)]))
 
-    assert await lingua.corrigir(Modelo(), None, PT, "English") == fica
-    assert len(pedidos) == 1 and PT in pedidos[0]
+    assert await lingua.corrigir(Modelo(), None, PT, "English", "Diz fall due.") == fica
+    assert len(pedidos) == 1 and PT in pedidos[0] and "Diz fall due." in pedidos[0]
     # Na língua certa, sem língua conhecida, ou numa que não se sabe reconhecer: não se chama o modelo.
     for texto, qual in ((PT, "Portuguese"), (PT, ""), (PT, "Dutch"), ("4 dias.", "English")):
         assert await lingua.corrigir(Modelo(), None, texto, qual) == texto
