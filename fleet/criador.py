@@ -10,6 +10,7 @@ starts in TEST: it only goes to production after being tested and approved in th
 from __future__ import annotations
 
 import os
+import re
 from typing import TYPE_CHECKING, Any
 
 import yaml
@@ -134,7 +135,10 @@ How you work:
      the one that is wrong, this one or the existing one.
    - mesmo_tema_sem_sobreposicao: same subject, different work. Nothing to solve.
    Explain each point in plain language, with the question both would answer or the two rules, and say what you recommend.
-   Tell them they can also keep things as they are, if they have a reason, such as a transition period.
+   ALWAYS end that explanation by saying that they can also keep both, if they have a reason, such as a transition period.
+   If you see a possible overlap before having everything (ver_agentes_e_skills, procurar_agentes_parecidos), call
+   verificar_sobreposicao with what you know BEFORE you explain it: otherwise what they answer doesn't count as a decision
+   and you would have to ask again.
    If they insist without a reason, ask for it once; if they give it later, quote that message too.
    After changing anything, check again. Saving repeats the check and is REFUSED while a point is open. Only when the person,
    having understood it, decides to go on with a point as it is, pass it in decisoes_sobreposicao, with their exact words in
@@ -143,9 +147,10 @@ How you work:
    settle a contradiction. decisoes_anteriores shows what was decided the last time: ask only whether it still stands.
    If a result has avisar_a_pessoa, a decision of theirs has a consequence they may not have seen, such as the new agent
    losing its data when the old one ends. Tell them in plain language just BEFORE the summary, with ALL the ways out it gives,
-   and ask which they prefer. It doesn't stop them. Say it ONCE in the conversation: when they give their reason, don't
+   ask which they prefer, and WAIT for the answer: the summary goes in the next message. It doesn't stop them. Say it ONCE in the conversation: when they give their reason, don't
    bring up this consequence yourself, wait for the result; and if a later result repeats it, don't tell them again.
    DATES: keep them as the person said them ("until March"). Never add a year, a day or a deadline they didn't give.
+   If an existing agent is going to end, only THAT one ends: the new one is not temporary. Never say it is, nor write an end date for it anywhere.
    Then call guardar_agente or guardar_skill with simular=true: it checks everything (owners of the sources, test
    questions, overlaps) and saves nothing. Correct what it says before you go on to the summary.
 5. Show a SUMMARY in plain language that starts with the decision ("I'll create a new
@@ -364,6 +369,14 @@ async def _verificar(erros: list[str], decisoes: list[dict[str, Any]], ctx: Any,
     return " ".join([sobreposicao.para_o_historico(r, decisoes), *avisos]), avisos
 
 
+def _nomeia_agentes(instrucoes: str, *proprios: str) -> list[str]:
+    """Um agente procura os outros pelos cartões: as instruções não os podem nomear. Só os nomes com _, que não são palavras."""
+    nomes = {c.nome for c in ciclo.listar(ciclo.AGENTE) if "_" in c.nome} - set(proprios)
+    usados = sorted(nomes & set(re.findall(r"\w+", instrucoes)))
+    return [f"The instructions name other agents ({', '.join(usados)}). Say only what to ask for: the platform finds who does it "
+            "by the cards."] if usados else []
+
+
 def _avisar(avisos: list[str]) -> dict[str, list[str]]:
     return {"avisar_a_pessoa": avisos} if avisos else {}
 
@@ -541,6 +554,7 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
             erros.append(f"An agent '{nome}' already exists. Pick another name or confirm that it should be changed.")
         ferr, pedidas = _separar_ferramentas(ferr)
         erros += _erros_ferramentas(ferr)
+        erros += _nomeia_agentes(instrucoes, nome)
         if not tests:
             erros.append("Test questions are missing.")
         area, aprovador, pendencia = _resolver_area(area, erros)
@@ -682,6 +696,7 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
             erros.append("Asking other agents for help is a tool of the agent, not of the skill.")
         ferr, pedidas = _separar_ferramentas(ferr)
         erros += _erros_ferramentas(ferr)
+        erros += _nomeia_agentes(instrucoes, *agentes)
         if not tests:
             erros.append("Test questions are missing.")
         area, aprovador, pendencia = _resolver_area(area, erros)
