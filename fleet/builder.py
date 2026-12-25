@@ -493,6 +493,7 @@ class FleetAgent:
 
         Se o principal ou a receção já entregou as respostas dos outros agentes, são elas a resposta: não se chama o modelo."""
         if pergunta := pergunta_a_entregar(callback_context):
+            pergunta = await self._na_lingua(pergunta, callback_context)
             callback_context.state[LAST_ANSWER_KEY] = pergunta
             return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=pergunta)]))
         if self.config.encaminha and (pronta := resposta_a_entregar(callback_context)):
@@ -536,6 +537,14 @@ class FleetAgent:
             self.events.log("resposta_revista", f"antes: {texto}", tool_context=contexto)
         return revisto
 
+    async def _na_lingua(self, texto: str, contexto: Any) -> str:
+        """A resposta na língua da pergunta. As instruções nem sempre chegam: o modelo segue às vezes a língua da conversa."""
+        certo = await lingua.corrigir(self.agent.canonical_model, self.agent.generate_content_config, texto,
+                                      metadado(contexto.run_config, LINGUA_KEY), self.config.instruction)
+        if certo != texto:
+            self.events.log("resposta_traduzida", f"antes: {texto}", tool_context=contexto)
+        return certo
+
     async def _after_model(self, callback_context, llm_response):
         """Guarda o último texto do modelo, para registar a resposta enviada.
 
@@ -552,6 +561,12 @@ class FleetAgent:
                     callback_context.state[LAST_ANSWER_KEY] = pronta
                     return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=pronta)]),
                                        usage_metadata=llm_response.usage_metadata)
+                if not getattr(llm_response, "partial", False) and not any(p.function_call for p in content.parts):
+                    escrito = "".join(p.text for p in content.parts if p.text and not getattr(p, "thought", False))
+                    if (certo := await self._na_lingua(escrito, callback_context)) != escrito:
+                        callback_context.state[LAST_ANSWER_KEY] = certo.strip()
+                        return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=certo)]),
+                                           usage_metadata=llm_response.usage_metadata)
         return None
 
     async def _before_tool(self, tool, args, tool_context):
@@ -591,7 +606,9 @@ class FleetAgent:
         if tool.name in ("comecar_processo", "estado_do_pedido"):
             marcar_por_dizer(tool_context)
         resumo = ", ".join(f"{k}={str(v)[:60]}" for k, v in (args or {}).items())
-        self.events.log("ferramenta", f"{tool.name} [{status}] {resumo}", tool_context=tool_context)
+        erro = tool_response.get("error") or tool_response.get("erro") if isinstance(tool_response, dict) else ""
+        self.events.log("ferramenta", f"{tool.name} [{status}] {resumo}" + (f" | {str(erro)[:200]}" if erro else ""),
+                        tool_context=tool_context)
         return None
 
     def _after_agent(self, callback_context):

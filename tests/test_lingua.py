@@ -73,3 +73,30 @@ async def test_a_lingua_da_primeira_pergunta_segue_em_todas_as_chamadas(home, mo
     assert await chamar(pedido(lingua="English"), language="Portuguese") == "English"  # daí em diante não muda
     assert await chamar(None, language="Portuguese and English, please") is None
     assert que_segue(pedido(lingua="English"), False, True) == {LINGUA_KEY: "English"}
+
+
+PT = "Sim, pode passar as férias para o ano seguinte, até 30 de abril, por acordo (art. 240.º)."
+EN = "Yes, you can carry the holidays over to the next year, until 30 April, by agreement (art. 240.º)."
+
+
+@pytest.mark.parametrize("traducao, fica", [(EN, EN), (f"<answer>\n{EN}\n</answer>", EN), (EN.replace("30", "13"), PT), ("", PT), (PT, PT)])
+async def test_uma_resposta_na_lingua_errada_e_traduzida(traducao, fica):
+    """Só se troca se vier na língua certa e com os mesmos números."""
+    from google.adk.models import LlmResponse
+    from google.genai import types
+
+    pedidos = []
+
+    class Modelo:
+        model = "m"
+
+        async def generate_content_async(self, pedido):
+            pedidos.append(pedido.contents[0].parts[0].text)
+            yield LlmResponse(content=types.Content(role="model", parts=[types.Part(text=traducao)]))
+
+    assert await lingua.corrigir(Modelo(), None, PT, "English", "Diz fall due.") == fica
+    assert len(pedidos) == 1 and PT in pedidos[0] and "Diz fall due." in pedidos[0]
+    # Na língua certa, sem língua conhecida, ou numa que não se sabe reconhecer: não se chama o modelo.
+    for texto, qual in ((PT, "Portuguese"), (PT, ""), (PT, "Dutch"), ("4 dias.", "English")):
+        assert await lingua.corrigir(Modelo(), None, texto, qual) == texto
+    assert len(pedidos) == 1

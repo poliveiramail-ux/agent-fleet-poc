@@ -290,6 +290,28 @@ async def test_o_raciocinio_nunca_volta_com_outras_instrucoes(servidores, tmp_pa
     assert (p1, p2, p3, p4) == ([], ["penso 1"], [], ["penso 3"])
 
 
+class Teimoso(BaseLlm):
+    """Responde ou pergunta em português, mesmo quando a língua é outra, e sabe traduzir."""
+
+    model: str = "teimoso"
+    pergunta: bool = False
+
+    async def generate_content_async(self, llm_request, stream=False):
+        if "<answer>" in llm_request.contents[-1].parts[0].text:
+            yield texto("What was the reason for the absence of 3 days?")
+        elif self.pergunta:
+            yield chama("pedir_informacao", resposta="Qual foi o motivo da falta de 3 dias no seu caso?")
+        else:
+            yield texto("Qual foi o motivo da falta de 3 dias no seu caso?")
+
+
+@pytest.mark.parametrize("pergunta", [False, True])
+async def test_a_resposta_e_a_pergunta_seguem_na_lingua_da_pessoa(servidores, tmp_path, pergunta):
+    card, *_ = await agente(servidores, tmp_path, Teimoso(pergunta=pergunta))
+    r = await enviar(card, pedido_a2a("hello", {"lingua": "English"}))
+    assert r.texto == "What was the reason for the absence of 3 days?" and bool(r.pergunta) == pergunta
+
+
 # --- o cartão -----------------------------------------------------------------------
 def test_a_versao_do_cartao_muda_com_o_agente():
     def v(**mudar):

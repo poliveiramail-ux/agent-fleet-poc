@@ -164,7 +164,7 @@ def _ambito(a: dict[str, Any]) -> str:
     return f"- {a['area']}: {faz}{exemplos}"
 
 
-async def _perguntar(modelo: Any, config: Any, area: str, texto: str) -> str:
+async def perguntar(modelo: Any, config: Any, area: str, texto: str) -> str:
     """O que o modelo responde, ou "" se falhar: quem chama deixa então tudo como estava."""
     from google.adk.models import LlmRequest
     from google.genai import types
@@ -177,7 +177,7 @@ async def _perguntar(modelo: Any, config: Any, area: str, texto: str) -> str:
             if r.content and r.content.parts and not r.partial:
                 resposta += "".join(p.text for p in r.content.parts if p.text and not p.thought)
     except Exception as e:  # noqa: BLE001
-        logger.warning("%s couldn't review its answer: %s", area, e)
+        logger.warning("%s: couldn't review the answer: %s", area, e)
         return ""
     return resposta
 
@@ -187,7 +187,7 @@ async def rever(modelo: Any, config: Any, area: str, todas: list[dict[str, Any]]
     frases = numerar(texto)
     if len(frases) < 2:
         return texto
-    linhas = _VEREDITO.findall(await _perguntar(modelo, config, area, PERGUNTA.format(
+    linhas = _VEREDITO.findall(await perguntar(modelo, config, area, PERGUNTA.format(
         area=area, pergunta=pergunta.strip(),
         minha="\n".join(_ambito(a) for a in todas if areas.mesma_area(a["area"], area)) or f"- {area}",
         outras="\n".join(_ambito(a) for a in todas if not areas.mesma_area(a["area"], area)) or "- none",
@@ -199,7 +199,7 @@ async def rever(modelo: Any, config: Any, area: str, todas: list[dict[str, Any]]
 
 async def rever_nota(modelo: Any, config: Any, area: str, pergunta: str, nota: str) -> str:
     """A frase que o principal junta no fim, ou "" se fala de uma coisa que a pessoa não pediu."""
-    r = await _perguntar(modelo, config, area, PERGUNTA_NOTA.format(area=area, pergunta=pergunta.strip(), nota=nota))
+    r = await perguntar(modelo, config, area, PERGUNTA_NOTA.format(area=area, pergunta=pergunta.strip(), nota=nota))
     return "" if re.findall(r"VERDICT:[\s*]*(KEEP|DELETE)", r)[-1:] == ["DELETE"] else nota
 
 
@@ -209,6 +209,6 @@ async def foi_pedido(modelo: Any, config: Any, area: str, pergunta: str, registo
     Na dúvida, sim: um pedido não se perde."""
     if not pergunta.strip():
         return True
-    r = await _perguntar(modelo, config, area, PERGUNTA_REGISTO.format(area=area, pergunta=pergunta.strip(), registo=registo,
+    r = await perguntar(modelo, config, area, PERGUNTA_REGISTO.format(area=area, pergunta=pergunta.strip(), registo=registo,
                                                                           respostas="\n\n".join(respostas) or "(none)"))
     return re.findall(r"VERDICT:[\s*]*(YES|NO)\b", r)[-1:] != ["NO"]
