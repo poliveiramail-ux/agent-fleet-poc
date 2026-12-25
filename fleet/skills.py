@@ -7,12 +7,12 @@ Formato de uma skill (norma Agent Skills, suportada nativamente pelo ADK):
       tools.py     funções Python que a skill disponibiliza (opcional)
       references/  documentos de apoio (opcional)
 
-As funções de tools.py só ficam visíveis ao modelo depois de ele carregar a skill
-(load_skill); a lista está em metadata.adk_additional_tools no SKILL.md.
+A lista das funções de tools.py está em metadata.adk_additional_tools no SKILL.md. Uma skill feita sem código usa
+ferramentas do catálogo (fleet/catalogo.py) em metadata.fleet_ferramentas, no mesmo formato do agent.yaml.
 
-Uma skill feita sem código usa ferramentas do catálogo (fleet/catalogo.py) em
-metadata.fleet_ferramentas, no mesmo formato do agent.yaml; os nomes dessas
-funções são acrescentados sozinhos a adk_additional_tools.
+O agente tem as ferramentas das suas skills desde o início de cada pedido (fleet/builder.py), e não só depois de
+carregar a skill (load_skill), como o ADK faz: se a lista de ferramentas mudar a meio de um pedido, o Claude recusa o
+raciocínio que já tinha feito e o pedido falha com um erro 400.
 """
 
 from __future__ import annotations
@@ -41,6 +41,11 @@ class LoadedSkill:
     @property
     def description(self) -> str:
         return self.skill.description
+
+    @property
+    def ferramentas(self) -> list[dict[str, Any]]:
+        """As do catálogo."""
+        return list(self.skill.frontmatter.metadata.get("fleet_ferramentas") or [])
 
     @property
     def tags(self) -> list[str]:
@@ -85,25 +90,14 @@ def load_module(path: Path, module_name: str):
 def load_skill(
     name: str,
     agent_dir: Path,
-    ctx: Any = None,
     search_path: list[Path] | None = None,
 ) -> LoadedSkill:
-    """Carrega uma skill. ctx (catalogo.Contexto) diz em que fase correm as ferramentas do catálogo."""
-    from . import catalogo
-
+    """Carrega uma skill e as funções do tools.py dela. As do catálogo são construídas com as do agente."""
     skill_dir = find_skill_dir(name, agent_dir, search_path)
     skill = load_skill_from_dir(skill_dir)
     metadata = skill.frontmatter.metadata
-    wanted = list(metadata.get("adk_additional_tools", []) or [])
+    wanted = list(metadata.pop("adk_additional_tools", None) or [])
     tools: list[Callable[..., Any]] = []
-    catalog_cfgs = metadata.get("fleet_ferramentas") or []
-    if catalog_cfgs:
-        ctx = ctx or catalogo.Contexto(agent_name=agent_dir.name)
-        catalog_tools = catalogo.construir(catalog_cfgs, ctx)
-        tools += catalog_tools
-        metadata["adk_additional_tools"] = list(
-            dict.fromkeys([*wanted, *(t.__name__ for t in catalog_tools)])
-        )
     tools_file = skill_dir / "tools.py"
     if wanted:
         if not tools_file.is_file():

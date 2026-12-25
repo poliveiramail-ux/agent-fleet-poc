@@ -1,4 +1,4 @@
-"""A skill do template carrega e as suas ferramentas ficam disponíveis ao agente."""
+"""A skill do template carrega e as ferramentas das skills ficam disponíveis ao agente."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ class SkillUserModel(BaseLlm):
         yield LlmResponse(content=types.Content(role="model", parts=[types.Part(function_call=call)]))
 
 
-async def test_skill_tools_available_after_load(tmp_path, monkeypatch):
+async def test_as_ferramentas_da_skill_nao_mudam_a_meio_do_pedido(tmp_path, monkeypatch):
     monkeypatch.setenv("FLEET_EVENTS_BACKEND", "local")
     monkeypatch.setenv("FLEET_EVENTS_FILE", str(tmp_path / "events.csv"))
     agent_dir = tmp_path / "agente_skill"
@@ -64,10 +64,38 @@ async def test_skill_tools_available_after_load(tmp_path, monkeypatch):
         if event.content and event.content.parts and event.content.parts[0].text:
             final = event.content.parts[0].text
 
-    assert "converter_moeda" not in model.seen_tools[0]  # só aparece depois de carregar a skill
-    assert "converter_moeda" in model.seen_tools[1]
+    # Se a lista mudasse depois de carregar a skill, o Claude recusava o raciocínio já feito.
+    assert "converter_moeda" in model.seen_tools[0] and len(model.seen_tools) == 3
+    assert model.seen_tools[0] == model.seen_tools[1] == model.seen_tools[2]
     assert "'status': 'ok'" in final
     session = await runner.session_service.get_session(
         app_name="teste", user_id="u", session_id=session.id
     )
     assert session.state["process_id"].startswith("proc-")
+
+
+async def test_as_ferramentas_do_catalogo_de_uma_skill_juntam_se_as_do_agente(tmp_path, monkeypatch):
+    from fleet import FleetAgent, mcp_workspace
+
+    monkeypatch.setenv("FLEET_EVENTS_BACKEND", "local")
+    monkeypatch.setenv("FLEET_EVENTS_FILE", str(tmp_path / "events.csv"))
+    monkeypatch.delenv("FLEET_MCP_URL", raising=False)
+    d = tmp_path / "agente_skill"
+    (d / "skills" / "avisar").mkdir(parents=True)
+    (d / "agent.yaml").write_text(yaml.safe_dump({
+        "name": "agente_skill", "description": "x", "instruction": "x", "skills": ["avisar"],
+        "ferramentas": [{"tipo": "data_hoje"}]}), encoding="utf-8")
+    (d / "skills" / "avisar" / "SKILL.md").write_text(
+        "---\nname: avisar\ndescription: x\nmetadata:\n  fleet_ferramentas: [{tipo: data_hoje}, {tipo: email_enviar}]\n---\nx\n",
+        encoding="utf-8")
+
+    a = FleetAgent(d, model=SkillUserModel())
+    nomes = [t.name for t in await a.agent.canonical_tools()]
+    assert "enviar_email" in nomes and len(nomes) == len(set(nomes))  # a que os dois têm entra uma vez
+
+    # Com o servidor MCP também passam por ele, onde estão as permissões de cada área.
+    monkeypatch.setenv("FLEET_MCP_URL", "http://mcp.invalid/mcp")
+    pedidas = []
+    monkeypatch.setattr(mcp_workspace, "nomes_para", lambda cfgs: pedidas.append([c["tipo"] for c in cfgs]) or [])
+    FleetAgent(d, model=SkillUserModel())
+    assert pedidas == [["data_hoje", "email_enviar"]]

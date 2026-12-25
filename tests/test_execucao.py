@@ -128,6 +128,18 @@ async def test_uma_recusa_volta_ao_passo_combinado_com_o_motivo(mundo):
         execucao.decidir(id_, 3, "aprovar", "Ana", "", antiga)
 
 
+async def test_uma_recusa_nao_perde_o_que_ja_se_respondeu(mundo):
+    mundo.respostas[2] = ["RESULT: WAITING FOR the start date"]
+    id_, r = await ate_ao_diretor()
+    assert estados(r)[2] == "resposta"
+    r = await decidir(id_, 2, "responder", "começa a 4 de janeiro")
+    for motivo in ("o salário está errado", "falta o horário"):  # também à segunda
+        r = await decidir(id_, 3, "recusar", motivo)
+        pedido = mundo.pedidos[-1]
+        assert pedido.passo == 2 and motivo in pedido.texto and pedido.texto.count("começa a 4 de janeiro") == 1
+        assert "don't ask for it again" in pedido.texto and estados(r)[3] == "pessoa"
+
+
 async def test_uma_recusa_sem_caminho_fica_para_o_dono(mundo):
     p = processos.ler(NOME)
     _muda_passo(3, se_recusar_volta_a=0, se_recusar="Termina e avisa o candidato")(p)

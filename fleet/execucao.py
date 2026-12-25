@@ -379,6 +379,8 @@ def mensagem(ex: dict[str, Any], p: dict[str, Any]) -> str:
         anteriores += _bloco(f"Step {n}, {a['titulo']}, done by {a['quem']}:", a["resultado"] or "Done.")
     titulos = {
         "agente": "Your earlier answer in this step:", "resposta": "The reply to what you were waiting for:",
+        "resposta_antes": "An answer you already got in this step, before it was repeated. It still counts, unless something below says "
+                          "otherwise: don't ask for it again.",
         "recusa": "Your result was refused, so the step is being repeated. Reason:",
         "pedido": "The step is being repeated. What the person asked:",
         "sem_acao": "What the platform saw in that answer:",
@@ -591,11 +593,13 @@ def _recomecar(ex: dict[str, Any], numero: int, contexto: dict[str, str], por: s
         if p["numero"] != numero and numero not in antes_de(ex, p["numero"]):
             continue
         p["falhas"], p["agiu"] = 0, False
+        # O que alguém já respondeu a este passo continua a valer: não se pergunta outra vez.
+        respostas = [{"tipo": "resposta_antes", "texto": c["texto"]} for c in p["contexto"] if c["tipo"] in ("resposta", "resposta_antes")]
         if p["numero"] == numero:
-            p["contexto"] = [*([{"tipo": "agente", "texto": p["resultado"]}] if p["resultado"] else []), contexto]
+            p["contexto"] = [*respostas, *([{"tipo": "agente", "texto": p["resultado"]}] if p["resultado"] else []), contexto]
         elif p["estado"] != ESPERA:
             feito = p["estado"] == FEITO and p["tipo"] != processos.TIPO_PESSOA and p.get("altera")
-            p["contexto"] = [{"tipo": "repetido", "texto": p["resultado"] or "Done."}] if feito else []
+            p["contexto"] = respostas + ([{"tipo": "repetido", "texto": p["resultado"] or "Done."}] if feito else [])
         if p["estado"] != ESPERA or p["numero"] == numero:
             _mudar(ex, p, ESPERA, detalhe if p["numero"] == numero else f"step {numero} is being repeated", por)
         p["resultado"], p["espera"] = "", ""

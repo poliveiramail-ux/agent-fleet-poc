@@ -200,6 +200,12 @@ right area and pass it on with call_agent; reply to the requester with its answe
 """
 
 
+SKILLS_INSTRUCTION = """
+Some of your tools belong to your skills. Before you do work that one of your skills covers, load it with load_skill and
+follow its instructions; don't use its tools without them.
+"""
+
+
 TEST_INSTRUCTION = """
 WARNING: you are running in the TEST PHASE. Tools that change data or send
 emails do not run and return status "simulado". Answer as if they had
@@ -241,7 +247,7 @@ class FleetAgent:
         setup_tracing(self.config.name)
         self.ctx = catalogo.Contexto(agent_name=self.config.name, stage=stage)
         self.skills: list[LoadedSkill] = [
-            load_skill(s, self.dir, ctx=self.ctx, search_path=skills_path)
+            load_skill(s, self.dir, search_path=skills_path)
             for s in dict.fromkeys([*self.config.skills, *(extra_skills or [])])
         ]
         self.events = get_event_logger(self.ctx.logger_name)
@@ -286,6 +292,13 @@ class FleetAgent:
             header_provider=lambda ctx: {"X-Fleet-Processo": str(ctx.state.get(PROCESS_ID_KEY) or ""),
                                          **{h: quote(str(ctx.state.get(k) or "")) for h, k in mw.H_DO_PEDIDO.items()}},
         )]
+
+    def _ferramentas_com_as_das_skills(self) -> list[dict[str, Any]]:
+        """As do agente e as que só vêm das skills, cada uma uma vez."""
+        out: dict[tuple[str, str], dict[str, Any]] = {}
+        for c in [*self.config.ferramentas, *(f for s in self.skills for f in s.ferramentas)]:
+            out.setdefault((c.get("tipo", ""), c.get("fonte") or ""), c)
+        return list(out.values())
 
     # --- agente principal da área ---------------------------------------------
     def _juntar_especialistas_ao_cartao(self) -> None:
@@ -416,8 +429,10 @@ class FleetAgent:
     # --- agente ADK ----------------------------------------------------------
     def _build_agent(self, model: str | BaseLlm) -> LlmAgent:
         cfg = self.config
-        tools: list[Any] = load_local_tools(cfg.tools, self.dir)
-        tools += self._ferramentas_catalogo(cfg.ferramentas)
+        # As das skills entram já aqui, e não quando a skill é carregada: a lista não pode mudar a meio de um pedido (fleet/skills.py).
+        locais = {f.__name__: f for f in [*load_local_tools(cfg.tools, self.dir), *(t for s in self.skills for t in s.tools)]}
+        tools: list[Any] = list(locais.values())
+        tools += self._ferramentas_catalogo(self._ferramentas_com_as_das_skills())
         if cfg.papel == "rececao":  # só passa pedidos aos principais das áreas que vê nos cartões
             _, call_agent, _ = make_a2a_tools(self.stage, cfg.area, True)
             tools += [call_agent, entregar_respostas, self._ferramenta_areas(), *self._ferramentas_pendentes()]
@@ -434,12 +449,7 @@ class FleetAgent:
         if cfg.papel != "rececao":
             tools.append(pedir_informacao)
         if self.skills:
-            tools.append(
-                SkillToolset(
-                    skills=[s.skill for s in self.skills],
-                    additional_tools=[t for s in self.skills for t in s.tools],
-                )
-            )
+            tools.append(SkillToolset(skills=[s.skill for s in self.skills]))
         instruction = cfg.instruction.strip() + "\n" + identidade.INSTRUCAO
         if self.calls_agents and not cfg.encaminha:
             instruction += "\n" + A2A_INSTRUCTION
@@ -451,6 +461,8 @@ class FleetAgent:
             instruction += "\n" + EMAIL_INSTRUCTION
         if cfg.gatilhos and not cfg.encaminha:
             instruction += "\n" + ENTRADA_INSTRUCTION
+        if self.skills:
+            instruction += "\n" + SKILLS_INSTRUCTION
         if self.stage != catalogo.STAGE_PRODUCAO:
             instruction += "\n" + TEST_INSTRUCTION
         if cfg.papel != "rececao":

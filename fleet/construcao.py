@@ -144,6 +144,14 @@ def _trabalho(p: dict[str, Any], tipo: str, nome: str) -> str:
     return "\n".join(f"- {x['titulo']}: {x['descricao']}" for x in redator.do_item(p, tipo, nome))
 
 
+def _de_fora(p: dict[str, Any]) -> list[tuple[str, str]]:
+    """O que este processo criou, já não está na proposta e é retirado com ela: não conta como sobreposição."""
+    atuais = {(tipo, item["nome"]) for tipo, item in _itens(p)}
+    return [(tipo, n) for tipo, nomes in (p.get("criados") or {}).items() for n in nomes
+            if (tipo, n) not in atuais and (c := ciclo.Componente(tipo, n)).existe and c.processo == p["nome"]
+            and not [x for x in processos.que_usam(tipo, n) if x["nome"] != p["nome"]]]
+
+
 async def sobreposicoes(p: dict[str, Any], model: Any = None, textos: dict[tuple[str, str], str] | None = None) -> dict[str, Any]:
     """Compara cada agente e skill por criar com todos os que existem e com os outros da mesma proposta, como o criador.
 
@@ -161,6 +169,7 @@ async def sobreposicoes(p: dict[str, Any], model: Any = None, textos: dict[tuple
             item.get("exemplos") or [], [item["agente"]] if tipo == ciclo.SKILL else [], regras or "")
 
     vagas = asyncio.Semaphore(EM_PARALELO)
+    de_fora = _de_fora(p)
     propostos = [proposto(t, i) for t, i in por_escrever]
 
     async def um(n: int) -> dict[str, Any]:
@@ -170,7 +179,7 @@ async def sobreposicoes(p: dict[str, Any], model: Any = None, textos: dict[tuple
             return await sobreposicao.verificar(
                 item["descricao"], (textos or {}).get(chaves[n], ""), item.get("capacidades") or [], item.get("exemplos") or [], modelo,
                 alvos=[item["agente"]] if tipo == ciclo.SKILL else [], excluir=chaves[n],
-                propostos=propostos[:n], sem=chaves[n + 1:], trabalho=_trabalho(p, tipo, item["nome"]))
+                propostos=propostos[:n], sem=[*chaves[n + 1:], *de_fora], trabalho=_trabalho(p, tipo, item["nome"]))
 
     resultados = await asyncio.gather(*(um(n) for n in range(len(por_escrever))))
     pontos, corrigir, historico = [], {}, {}

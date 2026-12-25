@@ -267,6 +267,19 @@ def test_um_agente_que_existe_so_ganha_ferramentas_por_uma_skill(casa):  # noqa:
     assert processos.validar(completa(p)) == []
 
 
+def test_o_email_de_um_passo_tambem_vem_na_skill(casa):  # noqa: F811
+    p = admissao()
+    _muda_passo(8, ferramentas=[ferramenta("sheet_acrescentar", "ferias"), ferramenta("email_enviar")])(p)
+    p = completa(p)
+    assert processos.validar(p) == []
+    existem, faltam = construcao._ferramentas(p, ciclo.SKILL, p["skills"][0])
+    assert [f["tipo"] for f in existem] == ["sheet_acrescentar", "email_enviar"] and faltam == []
+    # Sem skill, o agente não tinha com que enviar.
+    p = admissao(skills=[])
+    _muda_passo(8, skill="", ferramentas=[ferramenta("email_enviar")])(p)
+    assert any("doesn't have email_enviar" in e for e in processos.validar(completa(p)))
+
+
 def test_faltam_casos_de_teste_com_recusa(casa):  # noqa: F811
     p = completa(admissao(casos_de_teste=[]))
     assert "Test cases for the whole process, with the expected result" in {r["detalhe"] for r in processos.requisitos(p)}
@@ -376,6 +389,21 @@ def test_aceitar_compara_os_novos_com_os_que_existem_e_entre_si(portal, modelo, 
     fazer(portal, "/aceitar")
     assert all(agente(n).existe for n in NOVOS) and "recusado" not in processos.ler(NOME)
     assert any("são sistemas diferentes" in h["detalhe"] for h in agente("contas_acessos").ler_ciclo()["historico"])
+
+
+def test_o_que_a_versao_nova_deixou_de_usar_nao_impede_de_aceitar(portal, modelo, cartoes_parecidos):
+    propor(portal, modelo)
+    fazer(portal, "/aceitar")
+    # Um agente novo faz o que fazia a skill, que sai da proposta e é retirada quando esta for aceite.
+    novo = admissao(skills=[])
+    _muda_passo(8, quem="abertura_saldos", skill="")(novo)
+    novo["agentes"].append({"nome": "abertura_saldos", "descricao": "Regista o saldo inicial.",
+                            "capacidades": ["saldo inicial"], "porque_novo": "Nenhum o faz."})
+    _muda_passo(8, ferramentas=[])(novo)
+    propor(portal, modelo, NOME, **novo)
+    cartoes_parecidos.pares.append(("Regista o saldo inicial", "Abre o saldo", "igual"))
+    fazer(portal, "/aceitar")
+    assert agente("abertura_saldos").existe and ciclo.Componente(ciclo.SKILL, SKILL).estado() == ciclo.RETIRADO
 
 
 def test_aceitar_tambem_ve_se_as_regras_dos_novos_se_contradizem(portal, modelo, cartoes_parecidos):

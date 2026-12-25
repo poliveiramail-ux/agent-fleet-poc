@@ -32,6 +32,8 @@ what it does, with which of its tools, what it returns, and what to do when info
 - Reply in the language of whoever is speaking. Be polite and short.
 - Only what the process says. Never make up rules, deadlines, amounts, people, addresses, systems or legal
   facts: when something is not defined, it asks.
+- What the process already defines (a list, an amount, a format, the values of a field) goes into the instructions complete and as
+  it is written, so that it never asks for it.
 - agreed_later lists what people will define before this ever runs. The platform then adds it at the end of the
   instructions. Refer to it as "what was agreed for this process" (the agreed documents, the agreed format); don't
   write that section yourself, never write that it is pending or undefined, and never fill it in, not even with the
