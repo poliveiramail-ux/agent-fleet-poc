@@ -22,7 +22,7 @@ from a2a.types import Role, SendMessageRequest, TaskState
 from google.adk.tools import ToolContext
 from google.protobuf.struct_pb2 import Struct
 
-from . import caminhos, registry_client, relacoes
+from . import caminhos, chave, registry_client, relacoes
 from .agent_card import area_do_cartao, e_interno, e_principal, e_rececao
 from .events import get_event_logger
 from .process import LINGUA_KEY, PASSO_KEY, PROCESS_ID_KEY, cadeia_de_chamadas, current_process_id, lingua_valida, que_segue
@@ -86,7 +86,7 @@ async def enviar(card_json: dict[str, Any], request: SendMessageRequest) -> tupl
     context_id = None
     # O agente chamado pode demorar (modelo + ferramentas): os 5 s por omissão
     # do httpx não chegam. FLEET_A2A_TIMEOUT (omissão 120 s).
-    http = httpx.AsyncClient(timeout=httpx.Timeout(CALL_TIMEOUT, connect=10.0))
+    http = httpx.AsyncClient(timeout=httpx.Timeout(CALL_TIMEOUT, connect=10.0), headers=chave.cabecalhos_para(card_json))
     client = await create_client(
         parse_agent_card(card_json),
         client_config=ClientConfig(streaming=False, httpx_client=http),

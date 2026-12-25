@@ -36,7 +36,7 @@ from google.adk.a2a.utils.agent_to_a2a import to_a2a
 from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 
-from . import registry_client
+from . import chave, registry_client
 from .agent_card import build_card
 from .builder import FleetAgent
 from .catalogo import STAGE_PRODUCAO
@@ -238,6 +238,9 @@ class Executor:
             await self._lifespan(receive, send)
             return
         if scope["type"] != "http":
+            return
+        if not chave.autorizado(scope):  # antes de carregar o agente, ou de dizer se ele existe
+            await chave.recusar(send)
             return
         path: str = scope["path"]
         if path in ("/", "/health"):

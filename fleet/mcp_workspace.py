@@ -17,8 +17,8 @@ cabeçalhos HTTP:
 
 O servidor confirma em cada chamada que a área tem a ferramenta autorizada
 (fleet/permissoes.py) e, na fase de teste, simula as ações que alteram dados.
-Os cabeçalhos vêm da rede interna da plataforma: no protótipo não são uma prova de
-identidade (ver os limites no documento de arquitetura).
+Só aceita pedidos com a chave da plataforma (fleet/chave.py). A chave prova que o pedido vem da
+plataforma, não de que agente: todos usam a mesma.
 
 No arranque, o servidor regista-se no Agent Registry como servidor MCP, com a lista
 de ferramentas.
@@ -36,7 +36,7 @@ from types import SimpleNamespace
 from urllib.parse import unquote
 from typing import Any
 
-from . import catalogo, permissoes
+from . import catalogo, chave, permissoes
 from .fontes import carregar_fontes
 from .process import DO_PEDIDO
 
@@ -194,7 +194,7 @@ def app(host: str = "127.0.0.1"):
         from mcp.server.transport_security import TransportSecuritySettings
 
         seguranca = TransportSecuritySettings(enable_dns_rebinding_protection=False)
-    return criar_servidor().streamable_http_app(host=host, transport_security=seguranca)
+    return chave.proteger(criar_servidor().streamable_http_app(host=host, transport_security=seguranca))
 
 
 async def registar_no_agent_registry(url: str) -> bool:
