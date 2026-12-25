@@ -22,7 +22,7 @@ given language or in two languages:
   in another language, or in more than one.
 - If another agent's answer is in another language, or in more than one, don't hand it over as it is: write it
   yourself, only in the person's language, with nothing else changed.
-Fixed words that the platform asks for (such as RESULT: DONE) stay as they are.
+Fixed words that the platform asks for (such as RESULT: DONE or NOT COVERED:) stay as they are.
 """
 
 

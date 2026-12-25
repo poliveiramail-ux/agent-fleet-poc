@@ -22,7 +22,7 @@ from .a2a_tools import anotar_listados, entregar_respostas, make_a2a_tools, resp
 from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
 from .events import get_event_logger
-from .process import CONSULTA_KEY, DO_PEDIDO, LINGUA_KEY, PASSO_KEY, PESSOA_KEY, PROCESS_ID_KEY, SIMULAR_KEY, caller_from_a2a_metadata, ensure_process_id, metadado
+from .process import CONSULTA_KEY, DO_PEDIDO, LINGUA_KEY, PASSO_KEY, PESSOA_KEY, PROCESS_ID_KEY, REPARTE_KEY, SIMULAR_KEY, caller_from_a2a_metadata, ensure_process_id, metadado
 from .skills import LoadedSkill, load_local_tools, load_skill
 from .telemetry import instrument_app, setup_tracing
 
@@ -47,8 +47,12 @@ Other areas: areas_da_organizacao lists the organisation's other areas, what eac
 and the name of each area's main agent. Pass a part that belongs to another area straight to
 that main agent with call_agent. An area that is not in that list does not exist yet: do not
 look for it with find_agents (use registar_sem_dono).
-First split the request into its parts, before you call anyone: a balance and what the law says about it are two
-parts, with two owners. Send each agent only its own part, in the person's own words, never the whole request.
+First split the request into its parts, before you call anyone. There may be any number of them, for several
+specialists of your area and several other areas: a balance and what the law says about it are already two. See who
+owns each part and send each agent only what is its own, in the person's own words, never the whole request; what one
+agent owns goes in a single call, even if it takes several of its skills. If a part depends on the answer to another
+(a figure, a date, a decision), get that answer first and include it when you ask. Before you finish, go through the
+parts one by one and check that each has its answer.
 If an agent says that a part is not its job, that part still has no answer: ask the area that owns it before you
 finish. Don't pass on "contact HR" for something another area answers.
 Your reply is the final answer to the request: nothing happens after it. Never say that you will check
@@ -67,6 +71,17 @@ YOUR ANSWER reaches the person word for word, even when another agent made the r
 - Never tell the person about a "main agent" ("agente principal") or any other agent, not even where your instructions
   tell you to point to one. If something belongs to another area, name only the area ("the Vacation area").
 - When the request is about the person who made it, speak to them directly ("you have 12 days"), not about them.
+"""
+
+
+# Só quando quem pede é um principal ou uma receção, que trata de obter o resto (REPARTE_KEY em fleet/process.py).
+REPARTE_INSTRUCTION = """
+This request may have parts that are not your job: other agents are answering those. This wins over your other
+instructions: answer your own part only. In the answer don't mention the other parts, don't say that you can't
+answer them and don't send the person to anyone for them. Instead, end with one extra line for each, in English:
+NOT COVERED: the part, in the person's words
+The platform removes that line before the person sees the answer. If everything asked is your job, don't write it.
+Not finding the answer to something that is your job is different: say so in the answer.
 """
 
 
@@ -443,6 +458,8 @@ class FleetAgent:
             llm_request.append_instructions([texto])
         if texto := lingua.do_pedido(metadado(callback_context.run_config, LINGUA_KEY)):
             llm_request.append_instructions([texto])
+        if not self.config.encaminha and metadado(callback_context.run_config, REPARTE_KEY):
+            llm_request.append_instructions([REPARTE_INSTRUCTION])
         if self.calls_agents and (texto := caminhos.instrucao(self.config.name, self.stage)):
             llm_request.append_instructions([texto])
         return None
