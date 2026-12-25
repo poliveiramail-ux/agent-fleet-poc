@@ -46,7 +46,7 @@ AGENTE_FALTAS = {
     ],
     "area": "faltas e justificações",
     "dono": "RH",
-    "analise_sobreposicao": "Não há agentes de faltas; o jurídico só responde a dúvidas legais.",
+    "exemplos": ["regista a falta da Ana no dia 3", "podes justificar a minha falta de ontem?"],
 }
 
 
@@ -253,8 +253,7 @@ async def test_percurso_completo_criar_testar_aprovar(home):
                 instrucoes="Use calcular_dias_uteis.", agentes=["justificacao_faltas"],
                 ferramentas=[{"tipo": "dias_uteis", "fonte": "ferias"}],
                 testes=[{"pergunta": "quantos dias úteis de 21 a 31 de dezembro?", "esperado": "8"}],
-                area="Férias e ausências", dono="RH", palavras_chave=["dias úteis"], exemplos=[],
-                analise_sobreposicao="Complementa o agente; sem contradições.",
+                area="Férias e ausências", dono="RH", palavras_chave=["dias úteis"], exemplos=["quantos dias úteis há em maio?", "de 21 a 31 são quantos dias úteis?"],
             )
             assert r["status"] == "ok", r
             assert r["testa_se_com"] == "justificacao_faltas"
@@ -512,21 +511,7 @@ def test_procurar_agentes_parecidos_para_decidir(home):
     assert agentes_parecidos("juridico") == []  # só o nome não chega
 
 
-def test_a_sobreposicao_compara_o_cartao_e_nao_o_nome(home):
-    import yaml
-
-    from fleet import sobreposicao
-
-    for nome, caps in [("ferias_saldos", ["viagens de grupo"]), ("descanso", ["saldo de dias de férias"])]:
-        d = home[0] / "agents" / nome
-        d.mkdir(parents=True)
-        (d / "agent.yaml").write_text(yaml.safe_dump(
-            {"name": nome, "description": "Ajuda.", "capabilities": caps}, allow_unicode=True), encoding="utf-8")
-    cands = sobreposicao.candidatos("Diz o saldo de férias e os dias", capacidades=["férias"])
-    assert [c["nome"] for c in cands] == ["descanso"] and sobreposicao.precisa_de_analise(cands)
-
-
-def test_area_define_o_aprovador_e_sobreposicao_obrigatoria(home):
+def test_area_define_o_aprovador(home):
     import asyncio
 
     from fleet.criador import construir_ferramentas
@@ -538,15 +523,6 @@ def test_area_define_o_aprovador_e_sobreposicao_obrigatoria(home):
     comp = ciclo.Componente(ciclo.AGENTE, "justificacao_faltas")
     assert comp.area == "Faltas e justificações"
     assert any(h["evento"] == "verificacao_sobreposicao" for h in comp.ler_ciclo()["historico"])
-
-    # Um segundo agente parecido não é gravado sem a análise de sobreposição.
-    outro = dict(base, nome="registo_faltas", descricao="Regista justificações de faltas dos colaboradores.",
-                 analise_sobreposicao="")
-    r = asyncio.run(t["guardar_agente"](**outro))
-    assert r["status"] == "erro" and any("justificacao_faltas" in e for e in r["erros"])
-    v = asyncio.run(t["verificar_sobreposicao"](outro["descricao"], outro["instrucoes"], outro["capacidades"]))
-    assert v["analise_obrigatoria"] and v["candidatos"][0]["nome"] == "justificacao_faltas"
-    assert "instrucoes" in v["candidatos"][0]
 
     # A aprovação usa o aprovador ou suplente que a lista tem AGORA para a área.
     from fleet import aprovadores
@@ -750,7 +726,7 @@ def test_principal_regista_sem_dono_e_triagem_e_pede_perguntas_entre_areas(home)
     assert areas.outras_areas_com_principal("Férias e ausências") == ["Faltas e justificações"]
     ferias = dict(base, nome="marcacao_ferias", descricao="Marca férias.", capacidades=["marcar férias"],
                   ferramentas=[{"tipo": "data_hoje"}],
-                  instrucoes="Marca férias na Sheet.", area="Férias e ausências", analise_sobreposicao="ok")
+                  instrucoes="Marca férias na Sheet.", area="Férias e ausências")
     r = asyncio.run(t["guardar_agente"](**ferias))
     assert r["status"] == "erro" and any("entre_areas" in e for e in r["erros"])
     testes = [*ferias["testes"], {"pergunta": "quero férias dia 5 e justificar a falta de dia 4", "esperado": "as duas partes", "entre_areas": True}]
@@ -776,8 +752,7 @@ def test_cada_recurso_tem_um_dono_e_os_outros_pedem_lhe(home):
     # Outro agente não usa a Sheet nem vigia a caixa: pede ao dono.
     novo = dict(AGENTE_FALTAS, nome="saldos_ferias", descricao="Responde a saldos de férias.",
                 capacidades=["saldos"], instrucoes="Diz o saldo de férias.", area="Férias e ausências",
-                ferramentas=[{"tipo": "sheet_ler", "fonte": "ferias"}], gatilho_email=True,
-                analise_sobreposicao="ok")
+                ferramentas=[{"tipo": "sheet_ler", "fonte": "ferias"}], gatilho_email=True)
     r = asyncio.run(t["guardar_agente"](**novo))
     erros = " ".join(r["erros"])
     assert "belongs to agent justificacao_faltas" in erros and "already watched by agent justificacao_faltas" in erros
@@ -805,7 +780,7 @@ def test_ligacao_descoberta_por_pesquisa_fica_por_aprovar_pelo_dono(home):
     t = {f.__name__: f for f in construir_ferramentas(None)}
     assert asyncio.run(t["guardar_agente"](**dict(AGENTE_FALTAS, ferramentas=[{"tipo": "agentes_chamar"}])))["status"] == "ok"
     outro = dict(AGENTE_FALTAS, nome="faltas_formacao", descricao="Faltas por formação.", capacidades=["formação"],
-                 instrucoes="Trata faltas por formação.", ferramentas=[{"tipo": "agentes_chamar"}], analise_sobreposicao="ok")
+                 instrucoes="Trata faltas por formação.", ferramentas=[{"tipo": "agentes_chamar"}])
     assert asyncio.run(t["guardar_agente"](**outro))["status"] == "ok"
     faltas = ciclo.Componente(ciclo.AGENTE, "justificacao_faltas")
 
@@ -1028,7 +1003,7 @@ def test_perguntas_do_principal_acompanham_os_especialistas_enquanto_esta_em_tes
 
     # Um segundo especialista da área junta as suas perguntas.
     outro = dict(base, nome="faltas_formacao", descricao="Faltas por formação.", capacidades=["formação"],
-                 instrucoes="Trata faltas por formação.", analise_sobreposicao="ok",
+                 instrucoes="Trata faltas por formação.",
                  testes=[{"pergunta": "faltei para uma formação", "esperado": "Regista"}])
     assert asyncio.run(t["guardar_agente"](**outro))["status"] == "ok"
     assert {x["pergunta"] for x in p.testes} == {"a falta de dia 3 está justificada?", "faltei para uma formação"}
@@ -1065,7 +1040,7 @@ def test_skill_com_ferramenta_em_falta_fica_em_rascunho(home, monkeypatch):
         nome="avisar-por-sms", descricao="Avisa por SMS.", instrucoes="Envia o SMS.", agentes=["justificacao_faltas"],
         ferramentas=[{"tipo": "data_hoje"}, {"tipo": "sms_enviar", "descricao": "Sends an SMS"}, {"tipo": "sms_ler", "descricao": "Reads SMS"}],
         testes=[{"pergunta": "avisa", "esperado": "avisa"}], area="Faltas e justificações", dono="RH",
-        palavras_chave=["sms"], exemplos=["avisa"], analise_sobreposicao="ok")
+        palavras_chave=["sms"], exemplos=["avisa-me", "manda um SMS"])
     r = asyncio.run(t["guardar_skill"](**skill))
     assert r["status"] == "ok" and r["estado"] == ciclo.RASCUNHO and "skill stays as a DRAFT" in r["aviso"], r
     comp = ciclo.Componente(ciclo.SKILL, "avisar-por-sms")

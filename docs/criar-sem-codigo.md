@@ -47,11 +47,21 @@ asks other agents for help, whether it handles emails on its own and **which are
 belongs to, and suggests test questions. It doesn't ask who approves: it uses that area's
 approver from the **approvers list**.
 
-Before saving, it **checks for overlaps and contradictions** with the existing agents and
-skills: it looks for similar ones, compares the instructions and says whether another one
-already does the same (and suggests merging instead of duplicating) or whether there are
-incompatible rules, which must be resolved first. The conclusion is kept in the history.
-It shows a summary and only saves after you confirm.
+Before saving something new **or a change**, it **checks for overlaps and contradictions**
+(`fleet/sobreposicao.py`):
+
+- **Overlap:** a model compares the new A2A card with the card of **every** existing agent and skill, in any area, one
+  by one and by meaning. It doesn't see their names. It finds the same work, part of it, or cards so general that it isn't clear
+  who answers a question.
+- **Contradiction:** with those that deal with the same subject, it compares the rules (deadlines, amounts, who approves).
+  This is the only point where it reads instructions, because cards have no rules.
+
+It explains what it found and suggests a solution: teach the existing one, or make one of the cards more precise. Nothing is
+saved while a point is open, unless you decide to keep it and say why, or if the check can't be done. The result
+and your decisions are kept in the history.
+
+The card says **what the agent does and on which data**, with two or three example questions, and never what it doesn't
+do: that changes as other agents are created. It shows a summary and only saves after you confirm.
 
 ### Approvers list per area
 

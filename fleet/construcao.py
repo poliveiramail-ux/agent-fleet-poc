@@ -100,6 +100,7 @@ def _escrever(p: dict[str, Any], tipo: str, item: dict[str, Any], texto: redator
             "name": item["nome"], "description": item["descricao"], "version": "0.1.0", "owner": por, "area": area,
             "aprovador": aprovador, "model": os.environ.get("FLEET_DEFAULT_MODEL", DEFAULT_MODEL),
             "instruction": texto.instrucoes.strip() + "\n", "capabilities": item.get("capacidades") or [],
+            "exemplos": [t["pergunta"] for t in testes[:3]],
             "ferramentas": existem, "can_call_agents": True, **({"ferramentas_pedidas": faltam} if faltam else {}),
             "skills": [], "gatilhos": [], "testes": testes,
         }

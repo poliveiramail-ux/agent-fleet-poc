@@ -29,6 +29,8 @@ if TYPE_CHECKING:
     from .plataforma import Plataforma
 
 DEFAULT_MODEL = "gemini-3.5-flash"
+MIN_EXEMPLOS = 2
+SEM_EXEMPLOS = "Two or three example questions are missing (exemplos): they go on the card and show what it does."
 
 INSTRUCAO = """
 You are the Agent Creator of the Agent Fleet platform. You help people WITH NO technical
@@ -42,10 +44,17 @@ YOU DECIDE. Never ask "do you want an agent or a skill?". Underneath, there are 
 - A SKILL: a new ability taught to an agent that already exists (it learns to do one more thing).
 
 How you decide (use procurar_agentes_parecidos with the request before deciding). What an agent does is
-what its presentation card says (description, capabilities, skills), NEVER its name. The search only matches
-words: also compare the MEANING with the description and capabilities of the agents that come back and of the
-ones in ver_agentes_e_skills. The card is also how other agents find it: write the description and capabilities
-of a new agent so that they say what it does without needing the name.
+what its presentation card says (description, capabilities, example questions, skills), NEVER its name. The search only
+matches words. verificar_sobreposicao compares the MEANING with every existing card: call it as soon as you
+understand what the person wants, with a first description and no instructions yet, and decide with its result.
+
+THE CARD is how other agents find this one, so it has to be PRECISE, for an agent and for a skill:
+- descricao and each capability say WHAT it does and ON WHICH DATA or documents. Never just a subject: "holidays" is
+  wrong; "looks up an employee's holiday balance" or "explains what the Labour Code says about holidays" is right.
+- exemplos: two or three questions it answers, as an employee would ask them.
+- It says ONLY what it does. Never write, on the card or in the instructions, a list of subjects it doesn't handle or that
+  belong to other agents: that changes whenever an agent is created. A precise card already shows the limits.
+  Rules about its own work ("never approve without the manager") are fine in the instructions.
 - It is a SKILL when an agent already exists (not retired) that handles the same subject or
   process, and the request is something new THAT agent should be able to do in its work: a
   calculation, a rule, an extra step, a document to look up, a similar kind of request.
@@ -68,7 +77,7 @@ How you work:
 1. Start with ver_agentes_e_skills, ver_catalogo and procurar_agentes_parecidos, to learn
    what already exists, which tools and data sources there are, and to decide as above.
 2. Ask short questions, ONE OR TWO AT A TIME, until you know:
-   - the goal and what the agent should and should NOT do;
+   - the goal: what the agent should do, on which data, and the rules of that work;
    - what data it looks up and where (pick from the data sources; never invent sources);
    - what actions it takes (write to a Sheet, reply to emails...), picked from the catalogue;
    - what it may need help with (e.g. legal questions). Every agent looks for others by itself,
@@ -102,22 +111,26 @@ How you work:
    menu. Nobody is notified by email. Explain this to the person. Say that something was saved, and in
    which state, only when guardar_agente or guardar_skill returned status ok, and as it returned it.
 3. Write the agent's instructions yourself (clear, in the second person, with concrete rules,
-   what to do when it doesn't know, and the tone of the answers), the keywords
-   (capabilities) and a short lowercase name (agents with _, skills with -). Write the instructions,
-   description, keywords and test questions in English. The platform makes every agent reply only in the
+   what to do when it doesn't know, and the tone of the answers), its card
+   (description, capabilities and example questions, see THE CARD) and a short lowercase name (agents with _, skills with -). Write the instructions,
+   card and test questions in English. The platform makes every agent reply only in the
    language of the question: never write another language rule (such as always answering in two languages),
    neither in the instructions nor in what a test expects. Never write that the agent sends the person to a
    "main agent" or to another agent: what isn't its job, it asks for itself, or it names the area.
-4. BEFORE the summary, call verificar_sobreposicao with the description, the instructions and the
-   capabilities (for a skill, also the agent that learns it). Read the instructions of the agents
-   and skills that come back and look for:
-   - OVERLAP: another agent or skill already does the same (or part of it). Suggest merging
-     (teach the existing one or change it) instead of duplicating, or set clear boundaries.
-   - CONTRADICTION: incompatible rules (e.g. one says the request needs the manager's
-     approval and the other approves on its own; different deadlines, amounts or recipients).
-     Never save a contradiction without the person resolving it.
-   Explain what you found in plain language (or that there is nothing) and resolve it with the
-   person. When saving, pass your conclusion in one or two sentences in analise_sobreposicao.
+4. BEFORE the summary, for something new AND for every change to an agent or skill, call verificar_sobreposicao with
+   exactly what you are going to save. It compares it with every existing agent and skill:
+   - corrigir_no_cartao: fix the card yourself and check again.
+   - pontos with problema "sobreposicao": another one already does this work ("igual"), part of it ("parcial"), or the cards
+     don't make it clear who answers what ("ambiguo"). Solve it, in this order: teach or change the existing one instead of
+     creating another; make THIS card more precise, if the work really is different; if the general card is the
+     existing one, propose changing that one. Keeping both doing the same is the last resort.
+   - pontos with problema "contradicao": the two have incompatible rules. Ask the person which one is right and correct
+     the one that is wrong, this one or the existing one.
+   - mesmo_tema_sem_sobreposicao: same subject, different work. Nothing to solve.
+   Explain each point in plain language, with the question both would answer or the two rules, and say what you recommend.
+   After changing anything, check again. Saving repeats the check and is REFUSED while a point is open. Only when the person,
+   having understood it, decides to go on with a point as it is, pass it in decisoes_sobreposicao with their reason. Never
+   decide for them. decisoes_anteriores shows what was decided the last time: don't ask again what hasn't changed.
 5. Show a SUMMARY in plain language that starts with the decision ("I'll create a new
    agent" or "I'll teach this to agent X") and the reason; then name, what it does, data it uses,
    actions, who it talks to, trigger, area and approver, the result of the overlap check and
@@ -190,6 +203,12 @@ class Ferramenta(BaseModel):
     descricao: str = Field(default="", description="only for a tool that does NOT exist in the catalogue: what it should do")
 
 
+class Decisao(BaseModel):
+    com: str = Field(description="name of the existing agent or skill, as in com")
+    problema: str = Field(description="sobreposicao or contradicao, as in problema")
+    decisao: str = Field(description="what the person decided, and why")
+
+
 class Teste(BaseModel):
     pergunta: str = Field(description="test question or request, as an employee would write it")
     esperado: str = Field(default="", description="what a good answer must contain or do")
@@ -231,7 +250,7 @@ def agentes_parecidos(pedido: str, existentes: list[dict[str, Any]] | None = Non
                 "nome": c["nome"], "descricao": c["descricao"], "capacidades": c["capacidades"],
                 "estado": ciclo.Componente(ciclo.AGENTE, c["nome"]).estado(),
                 "semelhanca": 3 * len(fortes) + 2 * len(fracas), "palavras_em_comum": sorted(fortes | fracas),
-                "skills": [s["nome"] for s in c["skills"]],
+                "skills": [s["nome"] for s in c["skills"]], "exemplos": c.get("exemplos") or [],
             })
     out.sort(key=lambda a: a["semelhanca"], reverse=True)
     return out[:limite]
@@ -302,18 +321,33 @@ def _resolver_area(area: str, erros: list[str]) -> tuple[str, str, str]:
     return r["area"], r.get("aprovador", ""), ""
 
 
-def _verificar(descricao, instrucoes, capacidades, excluir, agente_alvo, analise, erros, existentes) -> list[dict[str, Any]]:
-    cands = sobreposicao.candidatos(descricao, instrucoes, capacidades, excluir, agente_alvo, existentes=existentes)
-    if sobreposicao.precisa_de_analise(cands) and not analise.strip():
-        nomes = ", ".join(f"{c['tipo']} {c['nome']}" for c in cands)
+async def _verificar(erros: list[str], decisoes: list[dict[str, Any]], **novo: Any) -> str:
+    """Repete a verificação com o que vai ser gravado. Junta a erros o que falta decidir; devolve o texto para o histórico."""
+    try:
+        r = await sobreposicao.verificar(**novo)
+    except sobreposicao.NaoVerificado as e:
+        erros.append(f"The check for overlaps could not be done, so nothing was saved. Try again in a moment. ({e})")
+        return ""
+    if abertos := sobreposicao.por_decidir(r["pontos"], decisoes):
         erros.append(
-            f"There are similar agents or skills ({nomes}). Use verificar_sobreposicao, explain to the person "
-            "whether there is overlap or contradiction and save with analise_sobreposicao filled in."
-        )
-    return cands
+            "Not saved: there are overlaps or contradictions to resolve. Explain them to the person and correct them, or pass "
+            "their decision in decisoes_sobreposicao: " + "; ".join(map(sobreposicao.explicar, abertos)))
+    return sobreposicao.para_o_historico(r, decisoes)
 
 
-def construir_ferramentas(plataforma: Plataforma | None):
+def _decisoes_anteriores(tipo: str, nome: str) -> str:
+    comp = ciclo.Componente(tipo, nome)
+    if not nome or not comp.existe:
+        return ""
+    return next((h["detalhe"] for h in reversed(comp.ler_ciclo()["historico"]) if h["evento"] == "verificacao_sobreposicao"), "")
+
+
+def _modelo_por_omissao() -> str:
+    return os.environ.get("FLEET_CRIADOR_MODEL") or os.environ.get("FLEET_DEFAULT_MODEL", DEFAULT_MODEL)
+
+
+def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm | None = None):
+    """modelo: o que compara os cartões na verificação de sobreposições (omissão: o do criador)."""
     async def _sincronizar() -> None:
         if plataforma is not None:
             await plataforma.sincronizar()
@@ -379,31 +413,31 @@ def construir_ferramentas(plataforma: Plataforma | None):
             return {"status": "erro", "erro": str(e)}
 
     async def verificar_sobreposicao(
-        descricao: str, instrucoes: str, capacidades: list[str], agente_alvo: str = "", nome: str = ""
+        descricao: str, instrucoes: str, capacidades: list[str], exemplos: list[str] | None = None,
+        agentes_alvo: list[str] | None = None, nome: str = "",
     ) -> dict[str, Any]:
-        """Looks for existing agents and skills that do the same thing or may contradict the new one.
+        """Compares a new or changed agent or skill, by meaning, with the card of every existing one. Takes some seconds.
 
         Args:
-            descricao: what the new agent or skill does.
-            instrucoes: the instructions you are going to save.
-            capacidades: keywords of the new one.
-            agente_alvo: for a skill, the agent that learns it (empty for a new agent).
-            nome: the agent or skill name, when it is a change to an existing one.
+            descricao: what it does and on which data.
+            instrucoes: the instructions you are going to save; empty if you haven't written them yet.
+            capacidades: its capabilities (for a skill, palavras_chave).
+            exemplos: two or three questions it answers.
+            agentes_alvo: for a skill, the agents that learn it (empty for an agent).
+            nome: when it is a change, the name of the agent or skill being changed.
 
         Returns:
-            Candidates with description and instructions, for you to compare; and whether the analysis is mandatory.
+            pontos to resolve (overlaps and contradictions), what to correct on the card, and who shares the subject without overlapping.
         """
-        excluir = None
-        if nome:
-            tipo = ciclo.SKILL if "-" in nome else ciclo.AGENTE
-            excluir = (tipo, nome)
-        cands = sobreposicao.candidatos(descricao, instrucoes, capacidades, excluir, agente_alvo or None,
-                                        existentes=await cartoes.do_registo())
-        return {
-            "candidatos": cands,
-            "analise_obrigatoria": sobreposicao.precisa_de_analise(cands),
-            "o_que_fazer": "Compare the instructions, tell the person whether there is overlap or contradiction and resolve it before saving.",
-        }
+        tipo = ciclo.SKILL if agentes_alvo else ciclo.AGENTE
+        try:
+            r = await sobreposicao.verificar(
+                descricao, instrucoes, capacidades, exemplos or [], modelo or _modelo_por_omissao(),
+                alvos=agentes_alvo, excluir=(tipo, nome) if nome else None)
+        except sobreposicao.NaoVerificado as e:
+            return {"status": "erro", "erro": f"The check could not be done: don't conclude that there is no overlap. Try again. ({e})"}
+        antes = _decisoes_anteriores(tipo, nome)
+        return {"status": "ok", **r, **({"decisoes_anteriores": antes} if antes else {})}
 
     def ver_definicao(tipo: str, nome: str) -> dict[str, Any]:
         """Shows the current definition of an agent or skill (to change it).
@@ -429,7 +463,8 @@ def construir_ferramentas(plataforma: Plataforma | None):
         testes: list[Teste],
         area: str,
         dono: str,
-        analise_sobreposicao: str = "",
+        exemplos: list[str] | None = None,
+        decisoes_sobreposicao: list[Decisao] | None = None,
         gatilho_email: bool = False,
         alterar_existente: bool = False,
         pede_ajuda: bool = True,
@@ -438,14 +473,15 @@ def construir_ferramentas(plataforma: Plataforma | None):
 
         Args:
             nome: short name, lowercase, digits and _ (e.g. absence_justification).
-            descricao: one concrete sentence about what the agent does (other agents read it).
+            descricao: one concrete sentence: what the agent does and on which data (other agents read it).
             instrucoes: the agent's full instructions, written by you.
-            capacidades: keywords by which other agents find it.
+            capacidades: 3 to 8 short phrases, each with what it does and on which data.
             ferramentas: catalogue tools, each with a type and, if needed, a source.
             testes: 3 to 5 test questions with the expected result.
             area: the organisation's area (from ver_areas); the approver is that area's.
             dono: name of the responsible person or team.
-            analise_sobreposicao: your conclusion from the overlap and contradiction check.
+            exemplos: two or three questions it answers, as an employee would ask them. They go on its card.
+            decisoes_sobreposicao: only what the person decided to keep as it is, from the pontos of verificar_sobreposicao.
             gatilho_email: true if it should handle each new email in the HR inbox on its own.
             alterar_existente: true only to change an agent that already exists.
             pede_ajuda: leave it true, so it can look for other agents when a request needs it.
@@ -480,7 +516,9 @@ def construir_ferramentas(plataforma: Plataforma | None):
                 "At least one test question that mixes this area with another is missing "
                 f"(areas with a main agent: {', '.join(outras)}), marked with entre_areas=true."
             )
-        _verificar(descricao, instrucoes, capacidades, (ciclo.AGENTE, nome), None, analise_sobreposicao, erros, await cartoes.do_registo())
+        exemplos = [e.strip() for e in exemplos or [] if e.strip()]
+        if len(exemplos) < MIN_EXEMPLOS:
+            erros.append(SEM_EXEMPLOS)
         anterior = comp.definicao() if comp.existe else {}
         definicao: dict[str, Any] = {
             "name": nome,
@@ -492,6 +530,7 @@ def construir_ferramentas(plataforma: Plataforma | None):
             "model": anterior.get("model") or os.environ.get("FLEET_DEFAULT_MODEL", DEFAULT_MODEL),
             "instruction": instrucoes.strip() + "\n",
             "capabilities": capacidades,
+            "exemplos": exemplos,
             "ferramentas": [f for f in ferr if f.get("tipo") != "agentes_chamar"],
             "can_call_agents": pede_ajuda or catalogo.usa_agentes(ferr),
             **({"ferramentas_pedidas": pedidas} if pedidas else {}),
@@ -505,6 +544,10 @@ def construir_ferramentas(plataforma: Plataforma | None):
             AgentConfig.model_validate(definicao)
         except ValidationError as e:
             erros.append(str(e))
+        decisoes = _as_dicts(decisoes_sobreposicao or [])
+        verificacao = "" if erros else await _verificar(  # só se o resto está certo: custa chamadas ao modelo
+            erros, decisoes, descricao=descricao, instrucoes=instrucoes, capacidades=capacidades, exemplos=exemplos,
+            modelo=modelo or _modelo_por_omissao(), excluir=(ciclo.AGENTE, nome))
         if erros:
             return {"status": "erro", "erros": erros}
         comp.dir.mkdir(parents=True, exist_ok=True)
@@ -518,8 +561,7 @@ def construir_ferramentas(plataforma: Plataforma | None):
         )
         cache_ficheiros.limpar()
         comp.registar("guardado", por=dono, detalhe="alterado" if anterior else "criado")
-        if analise_sobreposicao.strip():
-            comp.registar("verificacao_sobreposicao", por="criador", detalhe=analise_sobreposicao.strip())
+        comp.registar("verificacao_sobreposicao", por="criador", detalhe=verificacao)
         principal = None
         avisos = _anotar_requisitos(comp, area, dono, pendencia, pedidas, sem_permissao)
         if not comp.pendencias():  # o principal entra em teste com o primeiro especialista, não com um rascunho
@@ -552,7 +594,7 @@ def construir_ferramentas(plataforma: Plataforma | None):
         dono: str,
         palavras_chave: list[str],
         exemplos: list[str],
-        analise_sobreposicao: str = "",
+        decisoes_sobreposicao: list[Decisao] | None = None,
         alterar_existente: bool = False,
     ) -> dict[str, Any]:
         """Saves a new (or changed) skill, taught to one or more agents, in the TEST PHASE. Only after the person confirms the summary.
@@ -562,7 +604,7 @@ def construir_ferramentas(plataforma: Plataforma | None):
 
         Args:
             nome: short name, lowercase, digits and hyphens (e.g. working-days).
-            descricao: when to use the skill (the agent reads this to decide whether to use it).
+            descricao: what the skill does, on which data, and when to use it (the agent decides by it).
             instrucoes: step by step of what the agent should do with this skill.
             agentes: names of the agents that learn this skill.
             ferramentas: catalogue tools the skill uses (type and, if needed, source). One that is missing from
@@ -571,8 +613,8 @@ def construir_ferramentas(plataforma: Plataforma | None):
             area: the organisation's area (from ver_areas); the approver is that area's.
             dono: name of the responsible person or team.
             palavras_chave: words by which other agents find this capability.
-            exemplos: 1 to 3 examples of requests this skill handles.
-            analise_sobreposicao: your conclusion from the overlap and contradiction check.
+            exemplos: two or three questions this skill answers, as an employee would ask them.
+            decisoes_sobreposicao: only what the person decided to keep as it is, from the pontos of verificar_sobreposicao.
             alterar_existente: true only to change a skill that already exists.
 
         Returns:
@@ -602,9 +644,13 @@ def construir_ferramentas(plataforma: Plataforma | None):
         if pendencia:
             erros.append(pendencia + " Pick an area from the list (the one of the agent that learns the skill).")
         sem_permissao = permissoes.em_falta(area, ferr) if area and not pendencia else []
-        for a in agentes[:1]:
-            _verificar(descricao, instrucoes, palavras_chave, (ciclo.SKILL, nome), a, analise_sobreposicao, erros,
-                       await cartoes.do_registo())
+        exemplos = [e.strip() for e in exemplos or [] if e.strip()]
+        if len(exemplos) < MIN_EXEMPLOS:
+            erros.append(SEM_EXEMPLOS)
+        decisoes = _as_dicts(decisoes_sobreposicao or [])
+        verificacao = "" if erros else await _verificar(
+            erros, decisoes, descricao=descricao, instrucoes=instrucoes, capacidades=palavras_chave, exemplos=exemplos,
+            modelo=modelo or _modelo_por_omissao(), alvos=agentes, excluir=(ciclo.SKILL, nome))
         if erros:
             return {"status": "erro", "erros": erros}
         front = {
@@ -631,8 +677,7 @@ def construir_ferramentas(plataforma: Plataforma | None):
         )
         cache_ficheiros.limpar()
         comp.registar("guardado", por=dono, detalhe="alterada" if anterior else "criada")
-        if analise_sobreposicao.strip():
-            comp.registar("verificacao_sobreposicao", por="criador", detalhe=analise_sobreposicao.strip())
+        comp.registar("verificacao_sobreposicao", por="criador", detalhe=verificacao)
         avisos = _anotar_requisitos(comp, area, dono, "", pedidas, sem_permissao)
         await _sincronizar()
         return {
@@ -656,11 +701,11 @@ def construir_ferramentas(plataforma: Plataforma | None):
 
 
 def criar_criador(plataforma: Plataforma | None = None, model: str | BaseLlm | None = None) -> LlmAgent:
-    model = model or os.environ.get("FLEET_CRIADOR_MODEL") or os.environ.get("FLEET_DEFAULT_MODEL", DEFAULT_MODEL)
+    model = model or _modelo_por_omissao()
     return LlmAgent(
         name="criador_agentes",
         description="Creates agents and skills from a conversation, with no code.",
         model=resolve_model(model),
         instruction=INSTRUCAO,
-        tools=construir_ferramentas(plataforma),
+        tools=construir_ferramentas(plataforma, model),
     )
