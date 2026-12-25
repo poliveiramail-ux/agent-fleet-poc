@@ -20,6 +20,7 @@ import copy
 import logging
 import os
 import re
+import time
 from typing import Any
 
 import yaml
@@ -154,6 +155,10 @@ async def sobreposicoes(p: dict[str, Any], model: Any = None, textos: dict[tuple
             tipo, item["nome"], redator.do_item(p, tipo, item["nome"])[0]["area"], item["descricao"], item.get("capacidades") or [],
             item.get("exemplos") or [], [item["agente"]] if tipo == ciclo.SKILL else [], regras or "")
 
+    def trabalho(tipo: str, nome: str) -> str:
+        """Os passos que faz: um cartão que os esconda não chega para não haver sobreposição."""
+        return "\n".join(f"- {x['titulo']}: {x['descricao']}" for x in redator.do_item(p, tipo, nome))
+
     vagas = asyncio.Semaphore(EM_PARALELO)
     propostos = [proposto(t, i) for t, i in por_escrever]
 
@@ -164,16 +169,17 @@ async def sobreposicoes(p: dict[str, Any], model: Any = None, textos: dict[tuple
             return await sobreposicao.verificar(
                 item["descricao"], (textos or {}).get(chaves[n], ""), item.get("capacidades") or [], item.get("exemplos") or [], modelo,
                 alvos=[item["agente"]] if tipo == ciclo.SKILL else [], excluir=chaves[n],
-                propostos=propostos[:n], sem=chaves[n + 1:], instrucoes_no_cartao=False)
+                propostos=propostos[:n], sem=chaves[n + 1:], trabalho=trabalho(tipo, item["nome"]))
 
     resultados = await asyncio.gather(*(um(n) for n in range(len(por_escrever))))
-    pontos, corrigir = [], {}
+    pontos, corrigir, historico = [], {}, {}
     for (_, nome), r in zip(chaves, resultados):
         decisoes = [d for d in p.get("decisoes_sobreposicao") or [] if d["de"] == nome]
         pontos += [{"de": nome, **x} for x in sobreposicao.por_decidir(r["pontos"], decisoes)]
+        historico[nome] = sobreposicao.para_o_historico(r, decisoes)
         if r["corrigir_no_cartao"]:
             corrigir[nome] = r["corrigir_no_cartao"]
-    return {"pontos": pontos, "corrigir_no_cartao": corrigir}
+    return {"pontos": pontos, "corrigir_no_cartao": corrigir, "historico": historico}
 
 
 def _explicar(x: dict[str, Any]) -> str:
@@ -185,16 +191,19 @@ def _explicar(x: dict[str, Any]) -> str:
     return f"{x['de']} {o_que} {x['com']}.{exemplo}"
 
 
-async def _sem_sobreposicoes(p: dict[str, Any], model: Any, textos: dict[tuple[str, str], str] | None = None) -> None:
+async def _sem_sobreposicoes(p: dict[str, Any], model: Any, textos: dict[tuple[str, str], str] | None = None) -> dict[str, str]:
+    """Pára se houver pontos por decidir; senão devolve, por agente ou skill, o que fica no histórico."""
     try:
-        pontos = (await sobreposicoes(p, model, textos))["pontos"]
+        r = await sobreposicoes(p, model, textos)
     except sobreposicao.NaoVerificado as e:
         raise NaoPode(f"The check for overlaps could not be done, so nothing was created. Try again. ({e})") from e
+    pontos = r["pontos"]
     if not pontos:
-        return
+        return r["historico"]
     explicados = [_explicar(x) for x in pontos]
     atual = processos.ler(p["nome"])  # o assistente vê-o no chat, até a proposta mudar
-    processos.gravar({**atual, "recusado": explicados})
+    processos.gravar({**atual, "recusado": {"em": time.time(), "pontos": [
+        {**{k: x[k] for k in ("de", "com", "problema")}, "texto": t} for x, t in zip(pontos, explicados)]}})
     raise NaoPode("Nothing was created, because there is something to resolve first. Ask for it in the chat: " + " ".join(explicados))
 
 
@@ -222,11 +231,12 @@ async def aceitar(nome: str, por: str, model: Any = None) -> dict[str, Any]:
         logger.exception("Could not write the drafts of %s", nome)
         raise NaoPode(f"The drafts could not be written, so nothing was created. Try again. ({e})") from e
 
-    await _sem_sobreposicoes(p, model, {(t, i["nome"]): x.instrucoes for (t, i), x in zip(por_escrever, textos)})
+    verificado = await _sem_sobreposicoes(p, model, {(t, i["nome"]): x.instrucoes for (t, i), x in zip(por_escrever, textos)})
 
     # Daqui para a frente não se espera por mais ninguém: ou se grava tudo, ou nada mudou.
     for (tipo, item), texto in zip(por_escrever, textos):
         _escrever(p, tipo, item, texto, por)
+        ciclo.Componente(tipo, item["nome"]).registar("verificacao_sobreposicao", por="platform", detalhe=verificado[item["nome"]])
     criados: dict[str, dict[str, str]] = {t: dict(feitos.get(t) or {}) for t in (ciclo.AGENTE, ciclo.SKILL)}
     atuais = {(tipo, item["nome"]) for tipo, item in _itens(p)}
     for tipo, nomes in criados.items():

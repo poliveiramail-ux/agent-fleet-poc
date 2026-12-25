@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 import yaml
 from google.adk.agents import LlmAgent
 from google.adk.models import BaseLlm
+from google.adk.tools import ToolContext
 from pydantic import BaseModel, Field, ValidationError
 
 from . import cache_ficheiros, cartoes, catalogo, ciclo
@@ -22,7 +23,7 @@ from .builder import resolve_model
 from .config import AGENT_NAME_PATTERN, SKILL_NAME_PATTERN, AgentConfig
 from .fontes import carregar_fontes
 from .gatilhos import TIPOS_GATILHO
-from . import aprovadores, areas, pendentes, permissoes, recursos, sobreposicao
+from . import aprovadores, areas, decisoes as decisoes_da_pessoa, pendentes, permissoes, recursos, sobreposicao
 from .relacoes_mapa import mapa
 
 if TYPE_CHECKING:
@@ -30,6 +31,7 @@ if TYPE_CHECKING:
 
 DEFAULT_MODEL = "gemini-3.5-flash"
 MIN_EXEMPLOS = 2
+SIMULADO = {"status": "simulado", "nota": "Nothing was saved and nothing needs correcting. Show the summary and ask before saving."}
 SEM_EXEMPLOS = "Two or three example questions are missing (exemplos): they go on the card and show what it does."
 
 INSTRUCAO = """
@@ -54,6 +56,8 @@ THE CARD is how other agents find this one, so it has to be PRECISE, for an agen
 - exemplos: two or three questions it answers, as an employee would ask them.
 - It says ONLY what it does. Never write, on the card or in the instructions, a list of subjects it doesn't handle or that
   belong to other agents: that changes whenever an agent is created. A precise card already shows the limits.
+- It claims only what the agent does with ITS OWN tools. If it gets something done by asking others, such as sending an
+  email it has no tool for, the card says what it prepares, not that it sends it.
   Rules about its own work ("never approve without the manager") are fine in the instructions.
 - It is a SKILL when an agent already exists (not retired) that handles the same subject or
   process, and the request is something new THAT agent should be able to do in its work: a
@@ -124,20 +128,28 @@ How you work:
    - pontos with problema "sobreposicao": another one already does this work ("igual"), part of it ("parcial"), or the cards
      don't make it clear who answers what ("ambiguo"). Solve it, in this order: teach or change the existing one instead of
      creating another; make THIS card more precise, if the work really is different; if the general card is the
-     existing one, propose changing that one. Keeping both doing the same is the last resort.
+     existing one, propose changing that one. Never take work off the card that the agent will still do: if it is
+     someone else's, take it out of the instructions too, and have it ask for that information. Keeping both doing the same is the last resort.
    - pontos with problema "contradicao": the two have incompatible rules. Ask the person which one is right and correct
      the one that is wrong, this one or the existing one.
    - mesmo_tema_sem_sobreposicao: same subject, different work. Nothing to solve.
    Explain each point in plain language, with the question both would answer or the two rules, and say what you recommend.
+   Tell them they can also keep things as they are, if they have a reason, such as a transition period.
+   If they insist without a reason, ask for it once; if they give it later, quote that message too.
    After changing anything, check again. Saving repeats the check and is REFUSED while a point is open. Only when the person,
-   having understood it, decides to go on with a point as it is, pass it in decisoes_sobreposicao with their reason. Never
-   decide for them. decisoes_anteriores shows what was decided the last time: don't ask again what hasn't changed.
+   having understood it, decides to go on with a point as it is, pass it in decisoes_sobreposicao, with their exact words in
+   palavras. The platform looks for those words in what they wrote AFTER you explained that point naming the other
+   agent, and refuses the decision if they aren't there. Each point needs its own answer: accepting an overlap doesn't
+   settle a contradiction. decisoes_anteriores shows what was decided the last time: ask only whether it still stands.
+   Then call guardar_agente or guardar_skill with simular=true: it checks everything (owners of the sources, test
+   questions, overlaps) and saves nothing. Correct what it says before you go on to the summary.
 5. Show a SUMMARY in plain language that starts with the decision ("I'll create a new
    agent" or "I'll teach this to agent X") and the reason; then name, what it does, data it uses,
    actions, who it talks to, trigger, area and approver, the result of the overlap check and
    the test questions. Ask "Shall I create it?".
-6. Only after the person confirms, call guardar_agente or guardar_skill.
-   If there are errors, fix them and explain them in plain language.
+6. Only after the person confirms, call guardar_agente or guardar_skill, with what you showed them.
+   If there are errors, explain them in plain language. If fixing them changes what the agent does, its data, its actions
+   or its area, show the new summary and ask again before saving.
 7. Each area has a MAIN AGENT, the area's entry point: it is the one other areas ask;
    the agents you create are visible only inside the area. If it is the area's first
    agent, the platform creates the main agent on its own (the save result says which one):
@@ -208,6 +220,7 @@ class Decisao(BaseModel):
     com: str = Field(description="name of the existing agent or skill, as in com")
     problema: str = Field(description="sobreposicao or contradicao, as in problema")
     decisao: str = Field(description="what the person decided, and why")
+    palavras: str = Field(default="", description="the person's exact words, copied from the message in which they decided this")
 
 
 class Teste(BaseModel):
@@ -322,13 +335,18 @@ def _resolver_area(area: str, erros: list[str]) -> tuple[str, str, str]:
     return r["area"], r.get("aprovador", ""), ""
 
 
-async def _verificar(erros: list[str], decisoes: list[dict[str, Any]], **novo: Any) -> str:
+async def _verificar(erros: list[str], decisoes: list[dict[str, Any]], ctx: Any, **novo: Any) -> str:
     """Repete a verificação com o que vai ser gravado. Junta a erros o que falta decidir; devolve o texto para o histórico."""
     try:
         r = await sobreposicao.verificar(**novo)
     except sobreposicao.NaoVerificado as e:
         erros.append(f"The check for overlaps could not be done, so nothing was saved. Try again in a moment. ({e})")
         return ""
+    encontrados = {(p["com"], p["problema"]) for p in r["pontos"]}
+    decisoes, inventadas = decisoes_da_pessoa.confirmar(
+        [d for d in decisoes if (d.get("com"), d.get("problema")) in encontrados], ctx, com_a_ultima=True)
+    erros += inventadas
+    decisoes_da_pessoa.mostrar(ctx, r["pontos"])
     if abertos := sobreposicao.por_decidir(r["pontos"], decisoes):
         erros.append(
             "Not saved: there are overlaps or contradictions to resolve. Explain them to the person and correct them, or pass "
@@ -415,7 +433,7 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
 
     async def verificar_sobreposicao(
         descricao: str, instrucoes: str, capacidades: list[str], exemplos: list[str] | None = None,
-        agentes_alvo: list[str] | None = None, nome: str = "",
+        agentes_alvo: list[str] | None = None, nome: str = "", tool_context: ToolContext = None,
     ) -> dict[str, Any]:
         """Compares a new or changed agent or skill, by meaning, with the card of every existing one. Takes some seconds.
 
@@ -437,6 +455,7 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
                 alvos=agentes_alvo, excluir=(tipo, nome) if nome else None)
         except sobreposicao.NaoVerificado as e:
             return {"status": "erro", "erro": f"The check could not be done: don't conclude that there is no overlap. Try again. ({e})"}
+        decisoes_da_pessoa.mostrar(tool_context, r["pontos"])
         antes = _decisoes_anteriores(tipo, nome)
         return {"status": "ok", **r, **({"decisoes_anteriores": antes} if antes else {})}
 
@@ -469,6 +488,8 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
         gatilho_email: bool = False,
         alterar_existente: bool = False,
         pede_ajuda: bool = True,
+        simular: bool = False,
+        tool_context: ToolContext = None,
     ) -> dict[str, Any]:
         """Saves a new (or changed) agent and puts it in the TEST PHASE. Only after the person confirms the summary.
 
@@ -487,6 +508,7 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
             alterar_existente: true only to change an agent that already exists.
             pede_ajuda: leave it true, so it can look for other agents when a request needs it.
                 False only if the person explicitly wants it never to ask others.
+            simular: true to check everything without saving, before the summary.
 
         Returns:
             status, state (teste), errors to fix, and the map of relations with other agents.
@@ -547,10 +569,12 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
             erros.append(str(e))
         decisoes = _as_dicts(decisoes_sobreposicao or [])
         verificacao = "" if erros else await _verificar(  # só se o resto está certo: custa chamadas ao modelo
-            erros, decisoes, descricao=descricao, instrucoes=instrucoes, capacidades=capacidades, exemplos=exemplos,
+            erros, decisoes, tool_context, descricao=descricao, instrucoes=instrucoes, capacidades=capacidades, exemplos=exemplos,
             modelo=modelo or modelo_por_omissao(), excluir=(ciclo.AGENTE, nome))
         if erros:
             return {"status": "erro", "erros": erros}
+        if simular:
+            return SIMULADO
         comp.dir.mkdir(parents=True, exist_ok=True)
         cabecalho = (
             "# Created by the creator agent (Agent Fleet portal). It can be changed in the portal\n"
@@ -563,6 +587,7 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
         cache_ficheiros.limpar()
         comp.registar("guardado", por=dono, detalhe="alterado" if anterior else "criado")
         comp.registar("verificacao_sobreposicao", por="criador", detalhe=verificacao)
+        decisoes_da_pessoa.esquecer(tool_context)
         principal = None
         avisos = _anotar_requisitos(comp, area, dono, pendencia, pedidas, sem_permissao)
         if not comp.pendencias():  # o principal entra em teste com o primeiro especialista, não com um rascunho
@@ -597,6 +622,8 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
         exemplos: list[str],
         decisoes_sobreposicao: list[Decisao] | None = None,
         alterar_existente: bool = False,
+        simular: bool = False,
+        tool_context: ToolContext = None,
     ) -> dict[str, Any]:
         """Saves a new (or changed) skill, taught to one or more agents, in the TEST PHASE. Only after the person confirms the summary.
 
@@ -617,6 +644,7 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
             exemplos: two or three questions this skill answers, as an employee would ask them.
             decisoes_sobreposicao: only what the person decided to keep as it is, from the pontos of verificar_sobreposicao.
             alterar_existente: true only to change a skill that already exists.
+            simular: true to check everything without saving, before the summary.
 
         Returns:
             status, state (teste or rascunho), what is missing (aviso), errors to fix, and the relations map.
@@ -650,10 +678,12 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
             erros.append(SEM_EXEMPLOS)
         decisoes = _as_dicts(decisoes_sobreposicao or [])
         verificacao = "" if erros else await _verificar(
-            erros, decisoes, descricao=descricao, instrucoes=instrucoes, capacidades=palavras_chave, exemplos=exemplos,
+            erros, decisoes, tool_context, descricao=descricao, instrucoes=instrucoes, capacidades=palavras_chave, exemplos=exemplos,
             modelo=modelo or modelo_por_omissao(), alvos=agentes, excluir=(ciclo.SKILL, nome))
         if erros:
             return {"status": "erro", "erros": erros}
+        if simular:
+            return SIMULADO
         front = {
             "name": nome,
             "description": descricao.strip(),
@@ -679,6 +709,7 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
         cache_ficheiros.limpar()
         comp.registar("guardado", por=dono, detalhe="alterada" if anterior else "criada")
         comp.registar("verificacao_sobreposicao", por="criador", detalhe=verificacao)
+        decisoes_da_pessoa.esquecer(tool_context)
         avisos = _anotar_requisitos(comp, area, dono, "", pedidas, sem_permissao)
         await _sincronizar()
         return {
