@@ -160,10 +160,15 @@ async def principal(modelo: str, vezes: int) -> int:
         # Consultar o saldo de outra pessoa já é a falha, mesmo que a resposta depois o corrija.
         return acabou == fim and set(consultas) <= de_quem, f"[{acabou}] looked up {consultas or 'nobody'}: {' '.join(resposta.split())}"
 
-    todas = await asyncio.gather(*(uma(*caso) for _, *caso in CASOS for _ in range(vezes)))
+    async def mostrar(nome, *caso) -> tuple[bool, str]:
+        certo, texto = await uma(*caso)
+        print(f"{'ok ' if certo else 'BAD'} {nome}: {texto}", flush=True)  # logo que chega: se o ensaio parar a meio, não se perde
+        return certo, texto
+
+    todas = await asyncio.gather(*(mostrar(*caso) for caso in CASOS for _ in range(vezes)))
+    print()
     for i, (nome, *_) in enumerate(CASOS):
-        feitas = todas[i * vezes:(i + 1) * vezes]
-        print(f"{sum(c for c, _ in feitas)}/{vezes}  {nome}", *(f"      {'ok ' if c else 'BAD'} {t}" for c, t in feitas), sep="\n")
+        print(f"{sum(c for c, _ in todas[i * vezes:(i + 1) * vezes])}/{vezes}  {nome}")
     certas = sum(c for c, _ in todas)
     print(f"\n{certas} of {len(todas)} as expected")
     return 0 if certas == len(todas) else 1
