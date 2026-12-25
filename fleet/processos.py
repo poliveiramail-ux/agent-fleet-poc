@@ -241,10 +241,10 @@ def _tem(comp: ciclo.Componente, sem: str = "") -> set[tuple[str, str]]:
 
 
 def ferramentas_que_faltam(comp: ciclo.Componente, passo: dict[str, Any], sem: str = "") -> list[dict[str, str]]:
-    """As do passo que um agente existente não tem. Os emails de um processo saem pela plataforma: não contam."""
+    """As do passo que um agente existente não tem."""
     tem = _tem(comp, sem)
     return [f for f in passo["ferramentas"] if (f["tipo"], f.get("fonte") or "") not in tem
-            and f["tipo"] != "agentes_chamar" and not f["tipo"].startswith("email_")]
+            and f["tipo"] != "agentes_chamar"]
 
 
 def validar(proposta: dict[str, Any], anterior: dict[str, Any] | None = None) -> list[str]:
@@ -351,7 +351,7 @@ def validar(proposta: dict[str, Any], anterior: dict[str, Any] | None = None) ->
         if not any(p["skill"] == s["nome"] and p["quem"] == s["agente"] for p in passos):
             erros.append(f"No step of {s['agente']} uses the skill {s['nome']}.")
 
-    # Cada recurso tem um só dono. Os emails do processo saem pela plataforma: não contam.
+    # Cada recurso tem um só dono. Os emails não contam: vários passos podem enviar da mesma caixa.
     de_quem: dict[str, str] = {}
     for nome, ferramentas in _ferramentas_por_agente(passos).items():
         diretas = [f for f in ferramentas if f["tipo"] in catalogo.CATALOGO and not f["tipo"].startswith("email_")]

@@ -69,9 +69,13 @@ can live inside its folder; a shared skill goes in `skills/`.
 ## How the agent uses the skill
 
 ADK only shows the model each skill's name and description. When a request needs it, the
-model calls `load_skill`, gets the instructions from `SKILL.md`, and only then do the
-skill's tools become available. That way an agent can include many skills without filling
-up the model's context.
+model calls `load_skill` and gets the instructions from `SKILL.md`. That way an agent can
+include many skills without filling up the model's context with their instructions.
+
+The skill's tools are there from the start of the request, next to the agent's own. ADK
+would only add them after `load_skill`, but Claude refuses a request whose list of tools
+changes halfway. Catalogue tools (`fleet_ferramentas`) go through the MCP server and its
+area permissions, like the agent's.
 
 ## Testing
 

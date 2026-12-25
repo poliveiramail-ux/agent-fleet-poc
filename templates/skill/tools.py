@@ -1,8 +1,8 @@
 """This skill's tools.
 
-Each function listed in `metadata.adk_additional_tools` in SKILL.md becomes
-available to the agent when it loads the skill. Use type hints and a clear
-docstring: it is what the model sees.
+Each function listed in `metadata.adk_additional_tools` in SKILL.md is available
+to the agents that have the skill. Use type hints and a clear docstring: it is
+what the model sees.
 
 Function names must be unique across the skills and tools of one agent;
 prefer specific names (converter_moeda, not converter).
