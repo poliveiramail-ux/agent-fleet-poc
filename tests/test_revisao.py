@@ -51,7 +51,8 @@ async def test_a_frase_que_pede_o_que_falta_nunca_sai():
     async def ver(diz, espera=True):
         modelo = Revisor(diz=diz, pedidos=[])
         r = await revisao.rever(modelo, None, "Férias", TODAS, "Prepara a lista", texto, espera)
-        assert ("ASKS:" in modelo.pedidos[0].contents[0].parts[0].text) == espera
+        dito = modelo.pedidos[0].contents[0].parts[0].text
+        assert ("ASKS:" in dito) == ("- every sentence that says what is missing" in dito) == espera
         return r
 
     assert await ver("ASKS: 2\nDELETE: 2, 3") == "Posso preparar a lista. Para isso preciso do seu email."
