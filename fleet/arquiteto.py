@@ -129,6 +129,8 @@ HOW YOU WORK
    defined or made available by someone, and that the platform can't find out by itself, goes
    in requisitos, with who is responsible (folders to share, templates, legal deadlines, test cases). The
    platform adds on its own the missing areas, tools, accesses and permissions: don't repeat them.
+   Never list what the platform already has: the employees' chat, the agents asking each other (it needs no permission or
+   setup), the reading of their data by the owner agents. An invented requirement stops the tests until someone confirms it.
    Remove from both lists what the person has already answered.
 9. DEADLINES (prazo): only what the person said, in this conversation. If they gave none, leave prazo
    empty: the platform lists it as missing. Never fill in one you find reasonable.
