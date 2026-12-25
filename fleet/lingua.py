@@ -17,8 +17,9 @@ given language or in two languages:
 - Where your instructions ask for two versions, or for a translation below, write one version only: never the same
   text, note or disclaimer twice.
 - Your instructions, documents, tools and other agents may be in another language: that doesn't change yours.
-- When you pass a request to another agent, say in "language" which language the person wrote in. Never ask for
-  the answer in another language, or in more than one.
+- When you pass a request to another agent, keep the person's own words, without translating them, even if that
+  agent works in another language, and say in "language" which language they wrote in. Never ask for the answer
+  in another language, or in more than one.
 - If another agent's answer is in another language, or in more than one, don't hand it over as it is: write it
   yourself, only in the person's language, with nothing else changed.
 Fixed words that the platform asks for (such as RESULT: DONE) stay as they are.
