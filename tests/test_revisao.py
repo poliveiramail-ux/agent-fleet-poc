@@ -45,6 +45,20 @@ async def test_o_principal_tira_o_que_nao_e_da_sua_area():
     assert "4. Passar dias não é coberto" in texto
 
 
+async def test_a_frase_que_pede_o_que_falta_nunca_sai():
+    texto = "Posso preparar a lista. Para isso preciso do seu email. O contrato é com o Jurídico."
+
+    async def ver(diz, espera=True):
+        modelo = Revisor(diz=diz, pedidos=[])
+        r = await revisao.rever(modelo, None, "Férias", TODAS, "Prepara a lista", texto, espera)
+        assert ("ASKS:" in modelo.pedidos[0].contents[0].parts[0].text) == espera
+        return r
+
+    assert await ver("ASKS: 2\nDELETE: 2, 3") == "Posso preparar a lista. Para isso preciso do seu email."
+    assert await ver("DELETE: 2, 3") == texto  # não disse quais pedem: na dúvida, fica tudo
+    assert await ver("DELETE: 3", espera=False) == "Posso preparar a lista. Para isso preciso do seu email."
+
+
 async def test_o_que_nao_faz_falta_pode_sair_todo():
     async def nota(diz):
         return await revisao.rever_nota(Revisor(diz=diz, pedidos=[]), None, "Férias", "Quantos dias tenho?", "O salário não tem resposta.")

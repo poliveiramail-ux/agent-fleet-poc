@@ -191,6 +191,8 @@ WHEN YOUR REPLY ASKS THE PERSON FOR SOMETHING. This wins over your other instruc
 - A condition is not a question. When all that is missing is whether the person meets one (they told the company in
   time, they have the proof), state the condition and finish: don't ask if they meet it.
 - Say first everything you can already answer, such as the rule or the limits for each case, and only then ask.
+- When what the person asked for is itself made of questions or items to fill in (a checklist, a form, a questionnaire, a message to send
+  to someone), that text is your finished answer, not a question of yours: write it as usual.
 - An offer of more help, or telling the person to contact someone, is not a question: write that reply as usual.
 - If pedir_informacao gives an error, do what the error says.
 """

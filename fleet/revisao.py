@@ -165,9 +165,18 @@ End with one line, and nothing after it: VERDICT: NOT_ASKED, VERDICT: ANSWERED, 
 VERDICT: NOBODY
 """.strip()
 
+# Quando o especialista ficou à espera de um dado: sem isto, a revisão apagava às vezes a frase que o pedia (medido a 2026-12-25).
+ESPERA = """
+This answer waits for something only the person can give. Keep every sentence that says what is missing to do what the request asks, or
+that asks the person for it (an email, dates, a document, a list), even if that thing is prepared by another area: without it, nobody
+knows what the request waits for. Before the DELETE line, write one more line with the numbers of those sentences:
+ASKS: the numbers, separated by commas
+""".strip()
+
 # Fim de frase: pontuação seguida de espaço e de uma maiúscula. "art. 240.º" e "n.º 2" não acabam frases.
 _FIM = re.compile(r"(?<=[.!?])(?<!\bart\.)(?<!\barts\.)(?<!\bn\.)(?<!\bno\.)[ \t]+(?=[*_\"“(]*[A-ZÀ-Þ])", re.I)
 _TITULO = re.compile(r"\s*(#{1,6}\s.*|\*\*[^*]+\*\*:?|__[^_]+__:?)\s*")
+_PEDE = re.compile(r"^[ \t*_`]*ASKS:[ \t*_`]*(.*?)[ \t*_`.]*$", re.M | re.I)
 _VEREDITO = re.compile(r"^[ \t*_`]*DELETE:[ \t*_`]*(.*?)[ \t*_`.]*$", re.M | re.I)
 
 
@@ -244,19 +253,26 @@ async def perguntar(modelo: Any, config: Any, area: str, texto: str) -> str:
     return resposta
 
 
-async def rever(modelo: Any, config: Any, area: str, todas: list[dict[str, Any]], pergunta: str, texto: str) -> str:
-    """O texto sem o que não é da área `area`; "" se nada for. `todas`: cartoes.areas_com_principal."""
+async def rever(modelo: Any, config: Any, area: str, todas: list[dict[str, Any]], pergunta: str, texto: str,
+                espera: bool = False) -> str:
+    """O texto sem o que não é da área `area`; "" se nada for. `todas`: cartoes.areas_com_principal.
+
+    espera: quem respondeu precisa de um dado da pessoa para continuar. A frase que o pede não sai."""
     frases = numerar(texto)
     if len(frases) < 2:
         return texto
-    linhas = _VEREDITO.findall(await perguntar(modelo, config, area, PERGUNTA.format(
+    dito = await perguntar(modelo, config, area, PERGUNTA.format(
         area=area, pergunta=pergunta.strip(),
         minha="\n".join(_ambito(a) for a in todas if areas.mesma_area(a["area"], area)) or f"- {area}",
         outras="\n".join(_ambito(a) for a in todas if not areas.mesma_area(a["area"], area)) or "- none",
-        resposta="\n".join(f"{i}. {f}" for i, f in enumerate(frases, 1)))))
+        resposta="\n".join(f"{i}. {f}" for i, f in enumerate(frases, 1))) + (f"\n\n{ESPERA}" if espera else ""))
+    linhas = _VEREDITO.findall(dito)
     if not linhas or not re.fullmatch(r"\d+(\s*,\s*\d+)*", linhas[-1]):
         return texto
-    return apagar(texto, {int(x) for x in linhas[-1].split(",")})
+    pedem = {int(x) for x in re.findall(r"\d+", " ".join(_PEDE.findall(dito)))} if espera else set()
+    if espera and not pedem:  # não disse quais são: na dúvida, não se apaga nada
+        return texto
+    return apagar(texto, {int(x) for x in linhas[-1].split(",")} - pedem)
 
 
 async def escolher(modelo: Any, config: Any, area: str, pergunta: str, respostas: list[str]) -> list[str]:
