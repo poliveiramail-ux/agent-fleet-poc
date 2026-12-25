@@ -17,5 +17,4 @@ processos/
 execucoes/
 entradas/
 .a2a-key
-pendentes.csv
-pendentes.*.a-enviar
+/pendentes/

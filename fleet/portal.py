@@ -11,6 +11,7 @@ mesma app, mas só fala com os agentes em produção e não usa as outras rotas.
 from __future__ import annotations
 
 import asyncio
+import logging
 import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -46,6 +47,15 @@ class Mensagem(BaseModel):
 
 class MensagemProcesso(Mensagem):
     processo: str = ""
+
+
+logger = logging.getLogger(__name__)
+
+
+class PedidoSemDono(BaseModel):
+    em: str
+    processo: str = ""
+    detalhe: str = ""
 
 
 class MensagemChat(BaseModel):
@@ -431,6 +441,26 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
     def ver_pendentes() -> dict[str, Any]:
         return {"pendentes": pendentes.requisitos_em_falta(),
                 "sheet": definicoes.url_da_sheet(definicoes.aprovadores_sheet_id())}
+
+    @app.get("/api/pendentes/sem-dono")
+    def ver_sem_dono() -> dict[str, Any]:
+        """Pedidos que nenhuma área trata: uma pessoa vê se vale a pena criar um agente ou uma skill."""
+        try:
+            return {"pedidos": pendentes.sem_dono()}
+        except Exception as e:  # noqa: BLE001
+            logger.warning("Could not read the requests no area handles: %s", e)
+            raise HTTPException(502, "The approvers Sheet can't be read right now. Try again in a minute.") from e
+
+    @app.post("/api/pendentes/sem-dono/fechar")
+    def fechar_sem_dono(p: PedidoSemDono) -> dict[str, Any]:
+        try:
+            pendentes.fechar(p.em, p.processo, p.detalhe)
+        except LookupError as e:
+            raise HTTPException(404, str(e)) from e
+        except Exception as e:  # noqa: BLE001
+            logger.warning("Could not close a request no area handles: %s", e)
+            raise HTTPException(502, "The approvers Sheet can't be changed right now. Try again in a minute.") from e
+        return {"status": "ok"}
 
     @app.post("/api/pendentes/verificar")
     async def verificar_pendentes() -> dict[str, Any]:

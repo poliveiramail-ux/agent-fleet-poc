@@ -169,7 +169,7 @@ def test_da_conversa_a_proposta_guardada_sem_criar_nada(casa, modelo):
     # a conversa anterior à primeira proposta também fica guardada
     assert [m["texto"] for m in p["conversa"]][:3] == ["Quero tratar a admissão", "Quem autoriza?", "o Diretor de RH; propõe"]
     assert componentes(casa) == antes
-    assert not (casa / "pendentes.csv").exists()
+    assert not (casa / "pendentes").exists()
 
 
 def test_o_que_o_portal_mostra_do_exemplo(casa):

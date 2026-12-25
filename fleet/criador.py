@@ -198,7 +198,9 @@ THE PORTAL, exactly as it is (screen names are in English on screen):
   process goes to testing when nothing is missing. There, "Run in testing" runs it step by step, with everything simulated; when
   its test cases went as expected, each area approves its part there, it goes to production as a whole and takes real requests, by chat, by email or on its page), Tests (what is waiting to be
   tested and how many test questions are right), Pending (the requirements still missing and the steps of a running
-  process waiting for a person, who has to handle each one and how; "Check now" looks again at what is already done), Monitoring (requests handled by the agents and
+  process waiting for a person, who has to handle each one and how; "Check now" looks again at what is already done; below, "Requests no
+  area handles" lists what employees asked and nobody could answer, for a person to decide whether to create something: "Ask the creator"
+  opens this chat with the request written, "Close" takes it off the list), Monitoring (requests handled by the agents and
   the path of each one) and, at the bottom with a gear icon, Administration.
 - Administration shows the approvers Sheet in use, with its areas and approvers, and lets someone
   replace it with another Google Sheet (paste the Sheet's link, type their OWN name, to

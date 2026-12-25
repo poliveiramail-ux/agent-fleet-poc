@@ -135,12 +135,20 @@ async function carregar() {
   desenharLista();
 }
 
+// Pending counts both lists: what is waiting for a person and the requests no area handles.
+const contaPendentes = () => st.pendentes.pendentes.length + (st.semDono || []).length || "";
+
+async function lerSemDono() {
+  st.semDono = (await api("/api/pendentes/sem-dono")).pedidos;
+  document.getElementById("conta-pendentes").textContent = contaPendentes();
+}
+
 // A run moves on by itself: what is waiting may have changed since the page was loaded.
 async function atualizarPendentes() {
   const novo = await api("/api/pendentes").catch(() => null);
   if (!novo || JSON.stringify(novo) === JSON.stringify(st.pendentes)) return;
   st.pendentes = novo;
-  document.getElementById("conta-pendentes").textContent = novo.pendentes.length || "";
+  document.getElementById("conta-pendentes").textContent = contaPendentes();
   if (location.hash === "#pendentes") vistaPendentes();
 }
 
@@ -156,7 +164,7 @@ function desenharLista() {
   };
   document.getElementById("lista").innerHTML = sec("agente", "Agents") + sec("skill", "Skills");
   document.getElementById("conta-testes").textContent = porTestar().length || "";
-  document.getElementById("conta-pendentes").textContent = st.pendentes.pendentes.length || "";
+  document.getElementById("conta-pendentes").textContent = contaPendentes();
 }
 
 // Has a version that is not approved yet and has everything it needs to be tested.
@@ -225,6 +233,10 @@ function vistaCriar() {
   ligarChat("criador", "/api/criador", async r => {
     if (r.ferramentas.some(f => f.nome.startsWith("guardar_") && f.status === "ok")) await carregar();
   });
+  if (st.rascunhoCriar) {  // from a request no area handles: the person reads it before sending
+    const campo = document.getElementById("in-criador");
+    campo.value = st.rascunhoCriar; st.rascunhoCriar = ""; campo.focus();
+  }
 }
 
 function vistaAgentes() {
@@ -261,7 +273,11 @@ function vistaPendentes(aviso = "") {
     ${aviso ? `<p class="erro">${esc(aviso)}</p>` : ""}
     <div class="card rolar">${lista.length ? `<table><thead><tr><th>What is waiting</th><th>For</th><th>Responsible</th><th>Since</th></tr></thead><tbody>
       ${lista.map(x => `<tr><td><b>${esc(x.detalhe)}</b>${x.aviso ? ` <span class="badge ${x.aviso === "Overdue" ? "b-erro" : "b-teste"}">${esc(x.aviso)}</span>` : ""}<div class="muted">${esc(x.como)}</div></td><td><a href="${esc(x.ligacao)}">${esc(x.de)}</a></td><td>${esc(x.responsavel)}</td><td class="muted" style="white-space:nowrap">${x.desde ? esc(fmtHora(x.desde)) : "–"}</td></tr>`).join("")}</tbody></table>
-      ${sheet ? `<p class="muted" style="margin-bottom:0">${ligacao(sheet, "Open the approvers Sheet ↗")}</p>` : ""}` : `<p class="muted" style="margin:0">Nothing is pending.</p>`}</div>`;
+      ${sheet ? `<p class="muted" style="margin-bottom:0">${ligacao(sheet, "Open the approvers Sheet ↗")}</p>` : ""}` : `<p class="muted" style="margin:0">Nothing is pending.</p>`}</div>
+    <h2>Requests no area handles</h2>
+    <p class="muted">Employees asked for these and no area could answer. Decide whether a new agent or skill makes sense: nothing is created on its own. Close a request once you have looked at it.</p>
+    <div class="card rolar" id="sem-dono"></div>`;
+  semDono();
   const filtro = document.getElementById("filtro-resp"), btn = document.getElementById("verificar");
   if (filtro) filtro.onchange = () => { st.responsavel = filtro.value; vistaPendentes(); };
   btn.onclick = async () => {
@@ -270,6 +286,32 @@ function vistaPendentes(aviso = "") {
     try { await api("/api/pendentes/verificar", {}); await carregar(); } catch (e) { erro = e.message; }
     if (location.hash === "#pendentes") vistaPendentes(erro);
   };
+}
+
+async function semDono(aviso = "") {
+  const mostrar = html => { const el = document.getElementById("sem-dono"); if (el) el.innerHTML = html; return el; };
+  if (!st.semDono) mostrar(`<p class="muted" style="margin:0">Reading…</p>`);
+  try { await lerSemDono(); }
+  catch (e) { mostrar(`<p class="erro" style="margin:0">${esc(e.message)}</p>`); return; }
+  // Main agents add why nobody handles it: "request | reason".
+  const lista = st.semDono.map(x => { const [pedido, ...motivo] = x.detalhe.split(" | "); return { ...x, pedido, motivo: motivo.join(" | ") }; });
+  const el = mostrar((aviso ? `<p class="erro">${esc(aviso)}</p>` : "") + (lista.length ? `<table><thead><tr><th>Request</th><th>Received by</th><th>When</th><th></th></tr></thead><tbody>
+    ${lista.map((x, i) => `<tr><td><b>${esc(x.pedido)}</b>${x.motivo ? `<div class="muted">${esc(x.motivo)}</div>` : ""}${x.processo ? `<div><a href="#processo/${encodeURIComponent(x.processo)}">See the request</a></div>` : ""}</td>
+      <td>${esc(x.area || "Employee chat")}</td><td class="muted" style="white-space:nowrap">${esc(fmtHora(x.em))}</td>
+      <td style="white-space:nowrap"><button data-criar="${i}">Ask the creator</button> <button data-fechar="${i}">Close</button></td></tr>`).join("")}</tbody></table>`
+    : `<p class="muted" style="margin:0">No requests to look at.</p>`));
+  if (!el) return;
+  el.querySelectorAll("[data-criar]").forEach(b => b.onclick = () => {
+    st.rascunhoCriar = `Employees asked for this and no area handles it: "${lista[b.dataset.criar].pedido}". Does it make sense to create something for it?`;
+    location.hash = "#criar";
+  });
+  el.querySelectorAll("[data-fechar]").forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    const { em, processo, detalhe } = lista[b.dataset.fechar];
+    let erro = "";
+    try { await api("/api/pendentes/sem-dono/fechar", { em, processo, detalhe }); } catch (e) { erro = e.message; }
+    semDono(erro);
+  });
 }
 
 const ligacao = (url, texto) => url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(texto)}</a>` : "–";
@@ -1304,7 +1346,8 @@ async function rota() {
   catch (e) { document.getElementById("principal").innerHTML = `<div class="vazio">${esc(e.message)}</div>`; }
 }
 window.addEventListener("hashchange", rota);
-rota();
+rota().then(() => { if (location.hash !== "#pendentes") lerSemDono().catch(() => {}); });
+setInterval(() => lerSemDono().catch(() => {}), 300000);  // in the Sheet, and Google limits how often it is read
 setInterval(() => carregar().then(() => { if (location.hash === "#testes") vistaTestes(); }).catch(() => {}), 15000);
 </script>
 </body>
