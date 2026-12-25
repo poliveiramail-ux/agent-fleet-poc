@@ -104,7 +104,8 @@ A2A call, so it isn't lost when an agent rewords the request.
   areas, each one gets its part and the reply puts the answers together. Like a main agent, it gives the
   answers word for word with `entregar_respostas`. The
   platform sends its answer as the reply, always to the address in From: a Reply-To is ignored,
-  because the answer can have data of the person that From identifies. A request that no area handles, or with a doubtful owner, is
+  because the answer can have data of the person that From identifies. An automatic email (an out-of-office reply, a
+  delivery failure) is never answered: it stays unread in the inbox for a person. A request that no area handles, or with a doubtful owner, is
   logged for a person (`sem_dono`, `triagem`).
 - It is tested and approved in the portal like any agent, on its own. **It becomes the owner
   of the inbox only when it is approved.** Until then the previous owner keeps watching, and the

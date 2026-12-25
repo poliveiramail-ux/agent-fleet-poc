@@ -189,6 +189,23 @@ def test_o_que_se_le_de_um_email():
     assert r["automatico"] and r["anexos"] == ["cc.pdf"] and not catalogo.resumo_email({"id": "1"})["automatico"]
 
 
+@pytest.mark.parametrize("cabecalho,valor,automatico", [
+    ("Auto-Submitted", "auto-replied", True), ("Auto-Submitted", "no", False), ("X-Autoreply", "yes", True),
+    ("Precedence", "auto_reply", True), ("Return-Path", "<>", True), ("Return-Path", "<ana@empresa.pt>", False)])
+def test_um_email_automatico_reconhece_se_pelos_cabecalhos(cabecalho, valor, automatico):
+    m = {"id": "1", "payload": {"headers": [{"name": cabecalho, "value": valor}]}}
+    assert catalogo.resumo_email(m)["automatico"] is automatico
+
+
+async def test_a_um_email_automatico_nao_se_responde(casa, caixa, monkeypatch):  # noqa: F811
+    async def perguntar(*_a, **_k):
+        raise AssertionError("não devia chegar a nenhum agente")
+
+    plat = SimpleNamespace(instancias={}, perguntar=perguntar)
+    assert await gatilhos.entregar(plat, "dono", email("Estou de férias", automatico=True)) == {"automatico": True}
+    assert not caixa
+
+
 async def test_um_ficheiro_estragado_nao_trava_os_outros(a_serio):  # noqa: F811
     entradas._deixar("pedido", id="proc-000000000001")  # sem o resto
     entradas._deixar("pedido", id="proc-000000000002", processo=NOME, pedido="x", por="Ana", email="ana@empresa.pt", canal="chat", area="", agente="")

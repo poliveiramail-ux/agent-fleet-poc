@@ -140,6 +140,14 @@ async def test_uma_recusa_nao_perde_o_que_ja_se_respondeu(mundo):
         assert "don't ask for it again" in pedido.texto and estados(r)[3] == "pessoa"
 
 
+async def test_o_que_se_respondeu_a_um_passo_chega_aos_seguintes(mundo):
+    mundo.respostas[1] = ["RESULT: MISSING the email", "Tudo certo.\nRESULT: DONE"]  # o resultado não repete o email
+    id_, _ = await ate_ao_diretor()
+    await decidir(id_, 1, "responder", "é maria@fora.pt")
+    pedido = mundo.pedidos[-1]
+    assert pedido.passo == 2 and "é maria@fora.pt" in pedido.texto and "Tudo certo." in pedido.texto
+
+
 async def test_uma_recusa_sem_caminho_fica_para_o_dono(mundo):
     p = processos.ler(NOME)
     _muda_passo(3, se_recusar_volta_a=0, se_recusar="Termina e avisa o candidato")(p)
