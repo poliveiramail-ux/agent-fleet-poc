@@ -327,3 +327,12 @@ async def test_se_nao_der_para_ver_a_dependencia_grava_na_mesma(home, modelo, mo
 
     monkeypatch.setattr(s, "_pedir_ao_modelo", falha)
     assert await s.dependencias("x", [], [{**P, "mensagem": "acaba"}], {"saldos": "y"}, "m") == []
+
+
+async def test_as_instrucoes_nao_nomeiam_outros_agentes(home, modelo):  # noqa: F811
+    _agente(home[0], **{**SALDOS, "name": "saldos_ferias"})
+    guardar = _t()["guardar_agente"]
+    r = await guardar(**{**NOVO, "instrucoes": "Pergunta ao saldos_ferias o saldo."}, simular=True)
+    assert r["status"] == "erro" and "saldos_ferias" in " ".join(r["erros"])
+    r = await guardar(**{**NOVO, "instrucoes": "Pede o saldo de férias a quem o tiver."}, simular=True)
+    assert r["status"] == "simulado"
