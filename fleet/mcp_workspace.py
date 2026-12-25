@@ -138,6 +138,8 @@ def _chamar_factory(entrada: Entrada):
         agente, area = h.get(H_AGENTE, "desconhecido"), unquote(h.get(H_AREA, ""))
         fase = h.get(H_FASE, catalogo.STAGE_PRODUCAO)
         if permissoes.permitida(area, entrada.cfg["tipo"], entrada.cfg.get("fonte", "")) is False:
+            if permissoes.por_ler():
+                return {"status": "erro", "erro": "The tool permissions couldn't be read, so nothing was done. Try again in a minute."}
             return {"status": "erro", "erro": (
                 f"The area '{area or '(no area)'}' is not authorised to use {entrada.nome}. "
                 "The area approver has to confirm it (Ferramentas tab of the approvers list)."
