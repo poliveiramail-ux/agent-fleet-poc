@@ -49,6 +49,7 @@ class Contexto:
 
     agent_name: str
     stage: str = STAGE_PRODUCAO
+    equipa: bool = False  # o agente declara dados_de_outros: equipa (fleet/acesso.py)
 
     @property
     def simular(self) -> bool:
@@ -160,7 +161,7 @@ def _responsaveis(sheet_id: str) -> dict[str, set[str]]:
 
 
 def _acesso(fonte: Fonte, ctx: Contexto, tool_context: Any) -> acesso.Acesso:
-    return acesso.do_pedido(tool_context.state, ctx.simular, lambda: _responsaveis(_fonte_id(fonte)))
+    return acesso.do_pedido(tool_context.state, ctx.simular, lambda: _responsaveis(_fonte_id(fonte)), ctx.equipa)
 
 
 def _same(a: Any, b: Any) -> bool:
@@ -211,8 +212,8 @@ def _build_sheet_ler(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[..., A
 
     Returns:
         The rows as column -> value dictionaries (at most 200). People's names only come when you filter
-        by email; otherwise the email says whose row it is. Rows about people are only those of whoever is
-        asking and of the people they are the manager of.
+        by email; otherwise the email says whose row it is. Rows about people are only those that whoever is
+        asking may see.
     """
     return [_named(fn, f"ler_{fonte.nome}", doc)]
 
@@ -284,13 +285,18 @@ def _build_sheet_atualizar(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[
             return {"status": "erro", "erro": f"Existing columns: {cabecalho}"}
         if erro := identidade.erro_de_procura(cabecalho, coluna_chave, valor_chave):
             return {"status": "erro", "erro": erro}
+        pode = _acesso(fonte, ctx, tool_context)
+        # Antes de procurar: "0 rows" diria se há dados dessa pessoa.
+        if coluna_chave == acesso.coluna_do_dono(cabecalho) and (erro := pode.erro_ao_escrever(cabecalho, None, {coluna_chave: valor_chave})):
+            ctx.log(tool_context, "acesso_recusado", f"{fonte.nome}/{separador}")
+            return {"status": "erro", "erro": erro}
         encontradas = [i for i, r in enumerate(linhas) if _same(r.get(coluna_chave, ""), valor_chave)]
         if len(encontradas) != 1:
             return {
                 "status": "erro",
                 "erro": f"{len(encontradas)} rows with {coluna_chave}={valor_chave}; there must be exactly 1.",
             }
-        if erro := _acesso(fonte, ctx, tool_context).erro_ao_escrever(cabecalho, linhas[encontradas[0]], alteracoes):
+        if erro := pode.erro_ao_escrever(cabecalho, linhas[encontradas[0]], alteracoes):
             ctx.log(tool_context, "acesso_recusado", f"{fonte.nome}/{separador}")
             return {"status": "erro", "erro": erro}
         if ctx.simular:

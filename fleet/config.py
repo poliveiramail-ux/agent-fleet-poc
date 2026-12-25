@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, Field, field_validator
@@ -61,6 +61,9 @@ class AgentConfig(BaseModel):
     #   - tipo: sheet_ler
     #     fonte: ferias          (nome em fontes.yaml)
     ferramentas: list[dict[str, Any]] = Field(default_factory=list)
+    # De quem são os dados que mostra (fleet/acesso.py). Vazio: só os de quem faz o pedido, nem o responsável vê os da
+    # equipa. "equipa": também os das pessoas que dependem diretamente de quem pede. É uma exceção que se aprova.
+    dados_de_outros: Literal["", "equipa"] = ""
     # Se true, o agente recebe as ferramentas find_agents e call_agent (A2A).
     can_call_agents: bool = True
     # Quem aprova a passagem a produção (nome da pessoa) e as perguntas de teste.

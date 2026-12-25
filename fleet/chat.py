@@ -38,7 +38,7 @@ from google.adk.sessions import InMemorySessionService
 from google.adk.tools import ToolContext
 from google.genai import types
 
-from . import areas, cartoes, lingua, pendentes, registry_client
+from . import areas, cartoes, lingua, pendentes, registry_client, temas
 from .a2a_tools import CALLER_KEY, entregar, enviar, pedido_a2a, resposta_a_entregar
 from .builder import LAST_ANSWER_KEY, config_raciocinio, resolve_model
 from .catalogo import STAGE_PRODUCAO
@@ -78,7 +78,7 @@ How you work:
    (rules 4 and 5, or an area that can't be reached), do not talk about agents, tools, tests or the platform, nor
    about where a request is logged or whether anyone was or will be notified. Never promise that a request that no area
    handles will be passed on or dealt with.
-""".strip() + "\n" + lingua.INSTRUCAO
+""".strip() + "\n" + temas.INSTRUCAO + "\n" + lingua.INSTRUCAO
 
 
 # --- áreas em produção ---------------------------------------------------------------
@@ -317,6 +317,8 @@ class Chat:
             except Exception as e:  # noqa: BLE001 - sem o registo não se sabe se há uma área para isto
                 return {"status": "error", "error": f"Not logged: the areas can't be reached right now: {e}. Say so."}
             original = texto_de(getattr(tool_context, "user_content", None)) or pedido
+            if await temas.e_da_plataforma(self.agent.canonical_model, self.agent.generate_content_config, pedido):
+                return {"status": "error", "error": temas.NAO_REGISTAR}
             # A lista das áreas vem noutra língua, e o modelo às vezes seguia-a.
             na_lingua = lingua.da_pergunta(original) or lingua_valida(language) or "the language of their message"
             seguinte = (f"Write your whole reply in {na_lingua}: the employee wrote \"{original}\". Say that no area handles "

@@ -25,7 +25,7 @@ from typing import Any
 
 import yaml
 
-from . import aprovadores, areas, cache_ficheiros, caminhos, cartoes, catalogo, ciclo, execucao, fontes, processos, redator, sobreposicao
+from . import acesso, aprovadores, areas, cache_ficheiros, caminhos, cartoes, catalogo, ciclo, execucao, fontes, processos, redator, sobreposicao, temas
 from .catalogo import STAGE_PRODUCAO, STAGE_TESTE
 from .config import AgentConfig
 from .criador import DEFAULT_MODEL, modelo_por_omissao
@@ -60,7 +60,7 @@ def _itens(p: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
 def _assinatura_do_item(p: dict[str, Any], tipo: str, item: dict[str, Any]) -> str:
     """Muda quando muda o que está na proposta sobre este agente ou skill."""
     return processos.resumo_de([
-        {k: item.get(k) for k in ("nome", "descricao", "capacidades", "agente")} | ({"exemplos": item["exemplos"]} if item.get("exemplos") else {}), redator.do_item(p, tipo, item["nome"])])
+        {k: item.get(k) for k in ("nome", "descricao", "capacidades", "agente")} | ({k: item[k] for k in ("exemplos", "dados_da_equipa") if item.get(k)}), redator.do_item(p, tipo, item["nome"])])
 
 
 def _ferramentas(p: dict[str, Any], tipo: str, item: dict[str, Any]) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
@@ -103,7 +103,8 @@ def _escrever(p: dict[str, Any], tipo: str, item: dict[str, Any], texto: redator
             "instruction": texto.instrucoes.strip() + "\n", "capabilities": item.get("capacidades") or [],
             "exemplos": item.get("exemplos") or [t["pergunta"] for t in testes[:3]],
             "ferramentas": existem, "can_call_agents": True, **({"ferramentas_pedidas": faltam} if faltam else {}),
-            "skills": [], "gatilhos": [], "testes": testes,
+            **({"dados_de_outros": acesso.EQUIPA} if item.get("dados_da_equipa") else {}),
+            "skills": [], "gatilhos": [], "testes": temas.com_teste(testes),
         }
         AgentConfig.model_validate(d)
         conteudo = (f"# Created with the process {p['nome']} (Agent Fleet portal).\n"

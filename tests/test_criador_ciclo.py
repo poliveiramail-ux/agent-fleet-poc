@@ -15,7 +15,7 @@ import pytest
 from google.adk.models import BaseLlm, LlmRequest, LlmResponse
 from google.genai import types
 
-from fleet import catalogo, ciclo, relacoes
+from fleet import catalogo, ciclo, relacoes, temas
 
 
 def free_port() -> int:
@@ -213,7 +213,7 @@ async def test_percurso_completo_criar_testar_aprovar(home):
             r = (await portal.post("/api/testes/agente/justificacao_faltas/correr", json={})).json()
             assert all(t["resposta"] for t in r["componente"]["testes"])
             assert "acrescentar_linha_ferias (simulated)" in r["componente"]["testes"][0]["ferramentas"]
-            for i in range(2):
+            for i in range(3):
                 await portal.post("/api/testes/agente/justificacao_faltas/marcar", json={"indice": i, "ok": True, "por": "Ana"})
             assert (await portal.post("/api/aprovar/agente/justificacao_faltas", json={"por": "Ana"})).status_code == 409
             # O principal não vai sozinho, e o especialista só vai com os testes do principal certos.
@@ -222,7 +222,7 @@ async def test_percurso_completo_criar_testar_aprovar(home):
             r = await portal.post("/api/aprovar/agente/justificacao_faltas", json={"por": "pedro"})
             assert r.status_code == 409 and "principal_faltas_e_justificacoes" in r.text
             await portal.post("/api/testes/agente/principal_faltas_e_justificacoes/correr", json={})
-            for i in range(2):
+            for i in range(3):
                 await portal.post("/api/testes/agente/principal_faltas_e_justificacoes/marcar", json={"indice": i, "ok": True})
             r = await portal.post("/api/aprovar/agente/justificacao_faltas", json={"por": "pedro"})
             assert r.status_code == 200, r.text
@@ -586,7 +586,7 @@ async def test_portal_e_executor_separados(home):
             await portal.post("/api/testes/agente/justificacao_faltas/correr", json={})
             for nome in ("justificacao_faltas", "principal_faltas_e_justificacoes"):
                 await portal.post(f"/api/testes/agente/{nome}/correr", json={})
-                for i in range(2):
+                for i in range(3):
                     await portal.post(f"/api/testes/agente/{nome}/marcar", json={"indice": i, "ok": True})
             r = await portal.post("/api/aprovar/agente/justificacao_faltas", json={"por": "Pedro"})
             assert r.status_code == 200, r.text
@@ -720,7 +720,7 @@ def test_principal_regista_sem_dono_e_triagem_e_pede_perguntas_entre_areas(home)
     # O agente não sabe em que lista ou folha ficou, para não o dizer à pessoa.
     lido = " ".join([str(registo), tools["registar_sem_dono"].__doc__, areas.INSTRUCAO_PRINCIPAL]).lower()
     assert not [p for p in ("portal", "pending list", "sheet", "pendentes") if p in lido]
-    assert tools["enviar_para_triagem"]("falta e férias no mesmo dia", "faltas ou férias?", ctx)["status"] == "ok"
+    assert asyncio.run(tools["enviar_para_triagem"]("falta e férias no mesmo dia", "faltas ou férias?", ctx))["status"] == "ok"
     linhas = pendentes.listar_locais()
     assert [(l["tipo"], l["area"], l["processo"]) for l in linhas] == [
         ("sem_dono", "Faltas e justificações", "proc-1"), ("triagem", "Faltas e justificações", "proc-1")]
@@ -744,7 +744,8 @@ def test_principal_regista_sem_dono_e_triagem_e_pede_perguntas_entre_areas(home)
     r = asyncio.run(t["guardar_agente"](**dict(ferias, testes=testes)))
     assert r["status"] == "ok", r
     pf = ciclo.Componente(ciclo.AGENTE, r["agente_principal_da_area"])
-    assert pf.testes[-1]["entre_areas"] and "other area" in pf.testes[-1]["esperado"]
+    mista = next(x for x in pf.testes if x.get("entre_areas"))
+    assert "other area" in mista["esperado"]
 
 
 def test_cada_recurso_tem_um_dono_e_os_outros_pedem_lhe(home):
@@ -1001,13 +1002,13 @@ def test_perguntas_do_principal_acompanham_os_especialistas_enquanto_esta_em_tes
     base = dict(AGENTE_FALTAS, ferramentas=[{"tipo": "data_hoje"}])
     assert asyncio.run(t["guardar_agente"](**base))["status"] == "ok"
     p = ciclo.Componente(ciclo.AGENTE, "principal_faltas_e_justificacoes")
-    assert [x["pergunta"] for x in p.testes] == [x["pergunta"] for x in base["testes"]]
+    assert [x["pergunta"] for x in p.testes] == [*(x["pergunta"] for x in base["testes"]), temas.TESTE["pergunta"]]
 
     # O especialista muda as perguntas: o principal (ainda em teste) acompanha.
     novas = [{"pergunta": "a falta de dia 3 está justificada?", "esperado": "Sim, com atestado"}]
     r = asyncio.run(t["guardar_agente"](**dict(base, testes=novas, alterar_existente=True)))
     assert r["status"] == "ok", r
-    assert [x["pergunta"] for x in p.testes] == ["a falta de dia 3 está justificada?"]
+    assert [x["pergunta"] for x in p.testes] == ["a falta de dia 3 está justificada?", temas.TESTE["pergunta"]]
     assert "Sim, com atestado" in p.testes[0]["esperado"]
     assert p.definicao()["papel"] == "principal"
     assert areas.atualizar_testes_principais() == []  # já está igual
@@ -1017,7 +1018,7 @@ def test_perguntas_do_principal_acompanham_os_especialistas_enquanto_esta_em_tes
                  instrucoes="Trata faltas por formação.",
                  testes=[{"pergunta": "faltei para uma formação", "esperado": "Regista"}])
     assert asyncio.run(t["guardar_agente"](**outro))["status"] == "ok"
-    assert {x["pergunta"] for x in p.testes} == {"a falta de dia 3 está justificada?", "faltei para uma formação"}
+    assert {x["pergunta"] for x in p.testes} == {"a falta de dia 3 está justificada?", "faltei para uma formação", temas.TESTE["pergunta"]}
 
     # Em produção, o principal não é mexido (obrigava a nova aprovação).
     import json

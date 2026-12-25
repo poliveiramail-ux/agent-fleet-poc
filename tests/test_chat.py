@@ -42,7 +42,7 @@ async def _aprovar(portal: httpx.AsyncClient) -> None:
     await portal.post("/api/criador", json={"texto": "Sim, pode criar."})
     for nome in ("justificacao_faltas", "principal_faltas_e_justificacoes"):
         await portal.post(f"/api/testes/agente/{nome}/correr", json={})
-        for i in range(2):
+        for i in range(3):
             await portal.post(f"/api/testes/agente/{nome}/marcar", json={"indice": i, "ok": True})
     r = await portal.post("/api/aprovar/agente/justificacao_faltas", json={"por": "Pedro"})
     assert r.status_code == 200, r.text

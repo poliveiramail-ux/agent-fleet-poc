@@ -10,7 +10,7 @@ from typing import Any
 from a2a.client.card_resolver import parse_agent_card
 from a2a.types import AgentCard
 
-from . import chave
+from . import acesso, chave
 from .config import AgentConfig
 from .process import EXTENSAO
 from .skills import LoadedSkill
@@ -75,12 +75,14 @@ def etiquetas_de_papel(cfg: AgentConfig) -> list[str]:
 
 def build_card_dict(cfg: AgentConfig, skills: list[LoadedSkill]) -> dict[str, Any]:
     """Agent Card em JSON (formato A2A 1.0), pronto a enviar para o registo."""
+    # A exceção de mostrar os dados da equipa vê-se no cartão: é por ele que outro agente sabe a quem pedir.
+    descricao = f"{cfg.description.strip()} {acesso.NO_CARTAO}" if cfg.dados_de_outros == acesso.EQUIPA else cfg.description
     card_skills: list[dict[str, Any]] = [
         {
             # Capacidade principal do agente: é o que o registo pesquisa primeiro.
             "id": cfg.name,
             "name": cfg.name,
-            "description": cfg.description,
+            "description": descricao,
             "tags": (list(cfg.capabilities) + etiquetas_de_papel(cfg)) or [cfg.name],
             **({"examples": list(cfg.exemplos)} if cfg.exemplos else {}),
         }
@@ -101,7 +103,7 @@ def build_card_dict(cfg: AgentConfig, skills: list[LoadedSkill]) -> dict[str, An
 
     card: dict[str, Any] = {
         "name": cfg.name,
-        "description": cfg.description,
+        "description": descricao,
         "version": versao(cfg, skills),
         "supportedInterfaces": [
             {
@@ -128,7 +130,8 @@ def versao(cfg: AgentConfig, skills: list[LoadedSkill]) -> str:
     """A versão do agente e um código que muda quando ele muda: no que o cartão diz, nas instruções ou nas skills.
 
     Fica de fora o que não muda o que o agente faz: onde corre, de quem é e as perguntas de teste."""
-    base = [cfg.model_dump(mode="json", exclude={"server", "owner", "aprovador", "testes", "depende_de"}),
+    fora = {"server", "owner", "aprovador", "testes", "depende_de"} | (set() if cfg.dados_de_outros else {"dados_de_outros"})
+    base = [cfg.model_dump(mode="json", exclude=fora),
             [[s.name, s.description, s.tags, s.examples, s.skill.instructions] for s in skills]]
     codigo = hashlib.sha256(json.dumps(base, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:8]
     return f"{cfg.version}+{codigo}"

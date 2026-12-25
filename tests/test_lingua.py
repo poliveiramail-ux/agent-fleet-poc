@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from fleet import a2a_tools, chat, lingua, registry_client
+from fleet import a2a_tools, chat, lingua, registry_client, temas
 from fleet.process import LINGUA_KEY, lingua_valida, que_segue
 from test_criador_ciclo import AgenteFalso, home  # noqa: F401
 
@@ -29,8 +29,8 @@ def _agente(tmp_path, papel):
 def test_as_regras_vem_no_fim_das_instrucoes_de_todos_os_agentes(home, tmp_path, papel):  # noqa: F811
     from fleet.builder import RESPOSTA_INSTRUCTION
 
-    assert _agente(tmp_path, papel).agent.instruction.endswith(RESPOSTA_INSTRUCTION + "\n" + lingua.INSTRUCAO)
-    assert chat.INSTRUCAO.endswith(lingua.INSTRUCAO)
+    assert _agente(tmp_path, papel).agent.instruction.endswith("\n".join([RESPOSTA_INSTRUCTION, temas.INSTRUCAO, lingua.INSTRUCAO]))
+    assert chat.INSTRUCAO.endswith(temas.INSTRUCAO + "\n" + lingua.INSTRUCAO)
 
 
 async def test_cada_agente_recebe_da_plataforma_a_lingua_da_pergunta(home, tmp_path):  # noqa: F811

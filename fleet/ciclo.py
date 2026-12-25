@@ -180,6 +180,17 @@ class Componente:
         return list(m.get("ferramentas_pedidas" if self.tipo == AGENTE else "fleet_ferramentas_pedidas") or [])
 
     @property
+    def dados_de_outros(self) -> str:
+        """Num agente: "equipa" se declara que mostra ao responsável os dados de quem depende diretamente dele (fleet/acesso.py)."""
+        return str(self.definicao().get("dados_de_outros") or "") if self.tipo == AGENTE else ""
+
+    def _dados_em_producao(self) -> str | None:
+        """O mesmo na versão aprovada, ou None se não há nenhuma."""
+        ficheiro = self.dir_publicado / "agent.yaml"
+        return str((cache_ficheiros.ler_yaml(ficheiro) or {}).get("dados_de_outros") or "") if (
+            self.tipo == AGENTE and self.em_producao and ficheiro.is_file()) else None
+
+    @property
     def skills(self) -> list[str]:
         return list(self.definicao().get("skills") or []) if self.tipo == AGENTE else []
 
@@ -533,7 +544,18 @@ class Componente:
             "aprovar_junto_com": getattr(self.principal_a_aprovar_junto(), "nome", None) if not erro else None,
             "historico": ciclo.get("historico", [])[-20:],
             "erro": erro,
+            "mostra_dados": self._mostra_dados() if not erro else None,
         }
+
+    def _mostra_dados(self) -> dict[str, Any] | None:
+        """De quem são os dados que mostra, para o aprovador saber o que autoriza. antes: na versão aprovada, se era diferente."""
+        from . import acesso, areas
+
+        if self.tipo != AGENTE or areas.encaminha(self):
+            return None
+        antes = self._dados_em_producao()
+        return {"excecao": self.dados_de_outros == acesso.EQUIPA, "texto": acesso.de_quem(self.dados_de_outros),
+                "antes": acesso.de_quem(antes) if antes not in (None, self.dados_de_outros) else ""}
 
 
 def listar(tipo: str | None = None) -> list[Componente]:

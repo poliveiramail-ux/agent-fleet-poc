@@ -19,7 +19,7 @@ from google.adk.models import BaseLlm
 from google.adk.tools import ToolContext
 from pydantic import BaseModel, Field, ValidationError
 
-from . import cache_ficheiros, cartoes, catalogo, ciclo
+from . import acesso, cache_ficheiros, cartoes, catalogo, ciclo, temas
 from .builder import resolve_model
 from .config import AGENT_NAME_PATTERN, SKILL_NAME_PATTERN, AgentConfig
 from .fontes import carregar_fontes
@@ -108,6 +108,15 @@ How you work:
    enforces it. A tab with data about people needs a column with their email (if it has none, say so);
    never write instructions that look a person up by name. A test question about the
    data of whoever asks has that person's work email in its email field, not in the text; ask for one that has data.
+   WHOSE DATA IT SHOWS. The platform enforces it: an agent only shows a person's data to that person, not even to their manager.
+   When the agent reads data about people, say so to the person and ask if managers should also see the data of those who
+   report directly to them. Only if they say yes, pass dados_da_equipa=true: it is an exception that the area
+   approver sees and approves, and it never goes beyond direct reports. Nobody, HR included, can see everybody's data: if they
+   want that, say that the platform doesn't have it. Don't write rules about this in the instructions. For such an agent, one test question
+   asks for the data of another person (by an invented email) and expects a refusal; with the exception, add one asked by a manager about someone in their team.
+   A skill follows the setting of the agent that learns it.
+   ONLY ITS SUBJECTS. The platform makes every agent refuse questions about the platform (models, tools, permissions, other agents),
+   and adds a test question about it by itself: don't write that rule, and leave that question as it is.
    If a tool is missing from the catalogue, include it anyway with a new type and a descricao of
    what it should do: the agent or skill stays as a DRAFT and the technical team has to add it. If the
    area is not yet authorised to use a catalogue tool, it also stays a draft until the area
@@ -155,7 +164,7 @@ How you work:
    questions, overlaps) and saves nothing. Correct what it says before you go on to the summary.
 5. Show a SUMMARY in plain language that starts with the decision ("I'll create a new
    agent" or "I'll teach this to agent X") and the reason; then name, what it does, data it uses,
-   actions, who it talks to, trigger, area and approver, the result of the overlap check and
+   actions, whose data it shows (only the person's own, or also a manager's direct reports), who it talks to, trigger, area and approver, the result of the overlap check and
    the test questions. Ask "Shall I create it?".
 6. Only after the person confirms, call guardar_agente or guardar_skill, with what you showed them.
    If there are errors, explain them in plain language. If fixing them changes what the agent does, its data, its actions
@@ -525,6 +534,7 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
         gatilho_email: bool = False,
         alterar_existente: bool = False,
         pede_ajuda: bool = True,
+        dados_da_equipa: bool | None = None,
         simular: bool = False,
         tool_context: ToolContext = None,
     ) -> dict[str, Any]:
@@ -545,6 +555,8 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
             alterar_existente: true only to change an agent that already exists.
             pede_ajuda: leave it true, so it can look for other agents when a request needs it.
                 False only if the person explicitly wants it never to ask others.
+            dados_da_equipa: true only if the person said that managers may see the data of those who report directly to
+                them; false for only each person's own data. Leave it out in a change that isn't about this: it stays as it was.
             simular: true to check everything without saving, before the summary.
 
         Returns:
@@ -565,7 +577,7 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
         ferr, pedidas = _separar_ferramentas(ferr)
         erros += _erros_ferramentas(ferr)
         erros += _nomeia_agentes(instrucoes, nome)
-        if not tests:
+        if not temas.sem_teste(tests):
             erros.append("Test questions are missing.")
         area, aprovador, pendencia = _resolver_area(area, erros)
         sem_permissao = permissoes.em_falta(area, ferr) if area and not pendencia else []
@@ -581,6 +593,7 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
         if len(exemplos) < MIN_EXEMPLOS:
             erros.append(SEM_EXEMPLOS)
         anterior = comp.definicao() if comp.existe else {}
+        dados_de_outros = str(anterior.get("dados_de_outros") or "") if dados_da_equipa is None else acesso.EQUIPA if dados_da_equipa else ""
         definicao: dict[str, Any] = {
             "name": nome,
             "description": descricao.strip(),
@@ -594,10 +607,11 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
             "exemplos": exemplos,
             "ferramentas": [f for f in ferr if f.get("tipo") != "agentes_chamar"],
             "can_call_agents": pede_ajuda or catalogo.usa_agentes(ferr),
+            **({"dados_de_outros": dados_de_outros} if dados_de_outros else {}),
             **({"ferramentas_pedidas": pedidas} if pedidas else {}),
             "skills": anterior.get("skills", []),
             "gatilhos": [{"tipo": "email_novo", "intervalo_segundos": 60}] if gatilho_email else [],
-            "testes": tests,
+            "testes": temas.com_teste(tests),
         }
         if anterior.get("tools"):
             definicao["tools"] = anterior["tools"]
@@ -641,6 +655,7 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
             "aprovador": aprovador,
             "agente_principal_da_area": principal,
             "dono_de": recursos_proprios,
+            "mostra_dados": acesso.de_quem(dados_de_outros),
             "aviso": aviso,
             "portal": f"/#agente/{nome}",
             "relacoes": mapa(comp),

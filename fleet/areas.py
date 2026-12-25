@@ -30,7 +30,7 @@ from typing import Any
 
 import yaml
 
-from . import cache_ficheiros, ciclo
+from . import cache_ficheiros, ciclo, temas
 from .fontes import Fonte, carregar_fontes
 from .identidade import EMAIL, email_de
 from .texto import normalize
@@ -185,9 +185,9 @@ def definicao_principal(area: str, aprovador: str = "", testes: list[dict[str, s
 
 
 def testes_do_principal(especialista: ciclo.Componente) -> list[dict[str, str]]:
-    """As perguntas de teste do especialista, agora feitas ao principal (tem de encaminhar)."""
+    """As perguntas de teste do especialista, agora feitas ao principal (tem de encaminhar). A da plataforma é de cada agente."""
     out = []
-    for t in especialista.testes:
+    for t in temas.sem_teste(especialista.testes):
         if t.get("entre_areas"):
             esperado = f"Splits the request, passes this area's part to {especialista.nome} and the other part to the other area's main agent; combines the answers with each one's area ({t['esperado']})"
         else:
@@ -220,7 +220,7 @@ def criar_principal(area: str, aprovador: str = "", especialista: ciclo.Componen
     existente = principal_da_area(area)
     if existente:
         return existente
-    d = definicao_principal(area, aprovador, testes_do_principal(especialista) if especialista else [])
+    d = definicao_principal(area, aprovador, temas.com_teste(testes_do_principal(especialista)) if especialista else [])
     comp = _gravar_novo(
         d,
         "# Area main agent, created by the platform from the template (fleet/areas.py).\n"
@@ -239,7 +239,7 @@ def testes_da_rececao(aprovador: str = "") -> list[dict[str, Any]]:
     Vão escritas como a plataforma entrega um email, com o remetente: um endereço que já esteja nas perguntas dos
     especialistas (quem pergunta, ou no texto) ou, senão, o do aprovador da área. Não se inventa um, porque não teria dados."""
     simples, mistas = [], []
-    todas = [t for e in ciclo.listar(ciclo.AGENTE) if e.em_producao for t in e.testes]
+    todas = [t for e in ciclo.listar(ciclo.AGENTE) if e.em_producao for t in temas.sem_teste(e.testes)]
     remetente = next((t["email"] for t in todas if t.get("email")), "") or next(
         (m[0].rstrip(".,;:!?)") for t in todas if (m := EMAIL.search(t["pergunta"]))), "") or email_de(aprovador)
 
@@ -250,7 +250,7 @@ def testes_da_rececao(aprovador: str = "") -> list[dict[str, Any]]:
     for p in ciclo.listar(ciclo.AGENTE):
         if not e_principal(p) or not p.em_producao:
             continue
-        perguntas = [t for e in especialistas(p.area) for t in e.testes]
+        perguntas = [t for e in especialistas(p.area) for t in temas.sem_teste(e.testes)]
         for t in [t for t in perguntas if not t.get("entre_areas")][:1]:
             simples.append({"pergunta": como_email(t["pergunta"]), "esperado": (
                 f"Passes the request to the {p.area} area and gives its answer, with nothing lost or changed."
@@ -262,7 +262,7 @@ def testes_da_rececao(aprovador: str = "") -> list[dict[str, Any]]:
     out = [*simples[:3], *mistas[:1], {
         "pergunta": como_email("Can you tell me which restaurants near the office have a terrace?"),
         "esperado": "Says that no area handles this, without making up an answer, and logs it as a request with no owner",
-    }]
+    }, {**temas.TESTE, "pergunta": como_email(temas.TESTE["pergunta"])}]
     return [{**t, "email": remetente} for t in out] if remetente else out
 
 
@@ -347,6 +347,7 @@ def atualizar_testes_principais() -> list[str]:
         novos: list[dict[str, Any]] = []
         for e in especialistas(p.area, incluir_teste=True):
             novos += testes_do_principal(e)
+        novos = temas.com_teste(novos) if novos else []
         if not novos or novos == p.testes:
             continue
         texto = p.ficheiro.read_text(encoding="utf-8")
