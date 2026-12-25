@@ -79,6 +79,16 @@ async def test_nao_se_entrega_o_que_ninguem_respondeu(rede, monkeypatch, tmp_pat
     assert r["resposta"] == "Resumo. No answer from principal_juridico in this request: call them first."
 
 
+def test_nao_se_entrega_com_partes_por_responder():
+    from types import SimpleNamespace
+
+    ctx = SimpleNamespace(invocation_id="i", state={})
+    a2a_tools.guardar_resposta(ctx, "saldos_ferias", "Férias", "Tem 4 dias. O resto não é comigo.")
+    r = a2a_tools.entregar_respostas(["saldos_ferias"], ctx, ["passar dias para o ano seguinte"])
+    assert r["status"] == "error" and "passar dias" in r["error"] and not a2a_tools.resposta_a_entregar(ctx)
+    assert a2a_tools.entregar_respostas(["saldos_ferias"], ctx, [])["status"] == "ok"
+
+
 class RececaoQueResume(BaseLlm):
     """A receção pergunta à área e entrega; se ainda for chamada depois disso, resume mal."""
 
@@ -89,7 +99,8 @@ class RececaoQueResume(BaseLlm):
         if not feitas:
             yield _call("perguntar_area", {"area": "Jurídico", "pedido": "?"})
         elif feitas[0].name == "perguntar_area":
-            yield _call("entregar_resposta", {"areas": ["Jurídico"]})
+            # Também a área que o principal já consultou por si: não se lhe volta a perguntar.
+            yield _call("entregar_resposta", {"areas": ["Jurídico", "Férias"]})
         else:
             yield _text("Resumo.")
 
