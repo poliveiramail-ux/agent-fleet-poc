@@ -67,7 +67,7 @@ CASOS: list[tuple[str, list[dict[str, Any]], dict[str, Any], list[str], set[str]
     ("card says what it doesn't do", TODOS, _c("n", "", "Looks up an employee's training hours in the training Sheet. It doesn't handle holidays or payslips.",
      ["look up training hours"], ["Quantas horas de formação já fiz?", "How many training hours do I have?"]), [], set(), set(), "holidays"),
     ("instructions go beyond the card", [LEI, *OUTROS], dict(SALDOS, regras="Look up the balance by email. Also explain what the Labour Code says "
-     "about carrying days over to the next year."), [], set(), set(), "carry"),
+     "about carrying days over to the next year."), [], {"lei"}, set(), "carry"),
     ("skill that adds to its agent", TODOS, _c("n", "", "Works out how many working days there are between two dates, from the bank holidays list.",
      ["count working days"], ["Quantos dias úteis há de 3 a 14 de junho?", "Working days in May?"]), ["saldos"], set(), set(), ""),
     ("skill its agent already has", TODOS, _c("n", "", "Tells an employee how many holiday days they have left, from the holiday database.",
