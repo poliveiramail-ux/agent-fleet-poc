@@ -224,3 +224,5 @@ async def test_quem_pede_e_reconhecido_pelo_email(principal, a_serio):  # noqa: 
     assert ex["email"] == "ana@empresa.pt" and a_serio.pedidos[-1].meta["pessoa"] == "Ana Silva <ana@empresa.pt>"
     texto = execucao.mensagem(e := execucao.ler(id_), e["passos"][0])
     assert "Asked by Ana Silva, email ana@empresa.pt" in texto and "never pick someone by the name" in texto
+    # Um pedido para uma colega, sem dizer quem é, não segue com os dados de quem o fez.
+    assert "never go on with the data of who made the request in their place" in texto

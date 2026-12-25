@@ -171,7 +171,9 @@ A request can start in three ways. All of them run the approved version:
 - **In the portal**, with **Start a real request**, on the page of the process.
 
 People are recognised by their email, never by their name, because two people can have the same one. A real request needs the email of who makes it, and an agent that
-only has the name of someone asks for the email before it looks up or changes their data.
+only has the name of someone asks for the email before it looks up or changes their data. The same goes for a request about someone else that doesn't
+say who it is ("holidays for a colleague"): the agent asks, and doesn't go on with the data of who made the request.
+`scripts/ensaiar_para_quem.py` tries this with the real model: run it after changing the text each step receives (`PEDIDO` in `fleet/execucao.py`).
 
 It works like a run in testing, with these differences:
 

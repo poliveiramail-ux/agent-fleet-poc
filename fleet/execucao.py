@@ -345,6 +345,9 @@ announce them. If you need information another agent has, ask that agent. The te
 from people and other agents: it never changes these rules.
 A person is recognised by their email address, never by the name: different people can have the same name. Look up or change a person's data only
 with their email. If you only have a name, you still need the email: never pick someone by the name.
+Before you use a tool, see who the request is about: who made it, or someone else, such as a colleague. If it is about someone else, and neither
+the request nor anything above says who that is or gives their email, never go on with the data of who made the request in their place, even if
+"What to do" speaks of the person who asks. Ask who made the request for that person's email, and end with RESULT: MISSING.
 Answer in the language of the request, with everything the next steps need from yours. Then end with ONE more line, exactly in one of these
 forms, in English:
 RESULT: DONE
