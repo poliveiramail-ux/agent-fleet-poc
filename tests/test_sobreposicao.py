@@ -9,7 +9,7 @@ import yaml
 
 from fleet import cache_ficheiros, ciclo, sobreposicao as s
 from fleet.criador import construir_ferramentas
-from tests.test_criador_ciclo import AGENTE_FALTAS, home  # noqa: F401
+from test_criador_ciclo import AGENTE_FALTAS, home  # noqa: F401
 
 SALDOS = {
     "name": "saldos", "description": "Looks up an employee's holiday balance.", "instruction": "REGRA: 22 dias.",
@@ -275,7 +275,7 @@ async def test_numa_conversa_real_do_adk(home, modelo):  # noqa: F811
 
     from fleet.criador import criar_criador
     from fleet.plataforma import conversar
-    from tests.test_criador_ciclo import _call, _text
+    from test_criador_ciclo import _call, _text
 
     _agente(home[0], **SALDOS)
     modelo.relacoes = {"holiday balance": s.IGUAL}
