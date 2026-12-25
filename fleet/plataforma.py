@@ -358,6 +358,7 @@ async def conversar(
     if existing is None:
         await service.create_session(app_name=runner.app_name, user_id=user_id, session_id=sessao)
     ferramentas: list[dict[str, Any]] = []
+    ids: list[str | None] = []
     textos: list[str] = []
     async for event in runner.run_async(
         user_id=user_id,
@@ -370,10 +371,12 @@ async def conversar(
         for part in event.content.parts:
             if part.function_call:
                 ferramentas.append({"nome": part.function_call.name, "args": dict(part.function_call.args or {})})
+                ids.append(part.function_call.id)
             elif part.function_response:
                 resp = part.function_response.response or {}
-                for f in reversed(ferramentas):
-                    if f["nome"] == part.function_response.name and "resultado" not in f:
+                # Pelo id: chamadas em paralelo à mesma ferramenta só se distinguem assim.
+                for f, chamada in zip(ferramentas, ids):
+                    if f["nome"] == part.function_response.name and chamada == part.function_response.id and "resultado" not in f:
                         f["resultado"] = resp
                         f["status"] = resp.get("status") if isinstance(resp, dict) else None
                         break
