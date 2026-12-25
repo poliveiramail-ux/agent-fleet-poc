@@ -45,14 +45,14 @@ async def test_o_principal_tira_o_que_nao_e_da_sua_area():
     assert "4. Passar dias não é coberto" in texto
 
 
-async def test_so_a_nota_pode_sair_toda():
+async def test_o_que_nao_faz_falta_pode_sair_todo():
     async def nota(diz):
         return await revisao.rever_nota(Revisor(diz=diz, pedidos=[]), None, "Férias", "Quantos dias tenho?", "O salário não tem resposta.")
 
     assert await nota("VERDICT: DELETE") == ""
     for diz in ("VERDICT: KEEP", "erro", "não sei"):
         assert await nota(diz) == "O salário não tem resposta."
-    assert await rever("DELETE: 1, 2", "Não sei. Contacte os RH.") == "Não sei. Contacte os RH."
+    assert await rever("DELETE: 1, 2", "Não sei. Contacte os RH.") == ""  # o principal pergunta então a outra área
 
 
 @pytest.mark.parametrize("diz", ["DELETE: none", "erro", "", "não sei", "DELETE: 3 e talvez 4"])
@@ -100,6 +100,23 @@ def test_not_covered_none_nao_e_uma_parte_em_falta():
     for nada in ("none", "None.", "**none**", "nothing", "N/A", "nenhuma", "none of it"):
         assert a2a_tools.separar_por_cobrir(f"Tem 4 dias.\nNOT COVERED: {nada}") == ("Tem 4 dias.", []), nada
     assert a2a_tools.separar_por_cobrir("Ok.\nNOT COVERED: nothing about salary was found")[1]
+
+
+async def test_se_nada_e_da_area_o_principal_pergunta_a_outra(rede, monkeypatch, tmp_path):  # noqa: F811
+    from fleet import revisao as r
+    from test_entrega import pedir
+
+    async def nada(*_):
+        return ""
+
+    async def todas(stages):
+        return TODAS
+
+    monkeypatch.setattr("fleet.cartoes.areas_com_principal", todas)
+    monkeypatch.setattr(r, "rever", nada)
+    _, modelo, _ = await pedir(rede, monkeypatch, tmp_path, ["saldos_ferias"], ["saldos_ferias"])
+    dito = modelo.pedidos[2].contents[-1].parts[0].function_response.response
+    assert dito["response"] == "" and dito["not_covered"] == ["?"]
 
 
 def test_os_exemplos_vao_no_cartao():

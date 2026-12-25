@@ -385,6 +385,10 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
         # O principal revê o que a sua área responde; as outras áreas já reviram o seu.
         if rever and answer.strip() and not e_principal(card_json):
             answer = await rever(answer, tool_context)
+            if not answer:
+                return {"status": "ok", "agent": agent_name, "response": "", "not_covered": por_cobrir or [message],
+                        "next": "Nothing in its answer is your area's subject. Ask the area that owns what is in not_covered, "
+                                "unless you already did, and leave this agent out of entregar_respostas."}
         if encaminha:
             guardar_resposta(tool_context, agent_name, area_do_cartao(card_json), answer, por_cobrir)
         if ref and ref.get("nasceu_com") and answer.strip():

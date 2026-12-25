@@ -155,7 +155,7 @@ async def _perguntar(modelo: Any, config: Any, area: str, texto: str) -> str:
 
 
 async def rever(modelo: Any, config: Any, area: str, todas: list[dict[str, Any]], pergunta: str, texto: str) -> str:
-    """O texto sem o que não é da área `area`, nunca vazio. `todas`: cartoes.areas_com_principal."""
+    """O texto sem o que não é da área `area`; "" se nada for. `todas`: cartoes.areas_com_principal."""
     frases = numerar(texto)
     if len(frases) < 2:
         return texto
@@ -166,7 +166,7 @@ async def rever(modelo: Any, config: Any, area: str, todas: list[dict[str, Any]]
         resposta="\n".join(f"{i}. {f}" for i, f in enumerate(frases, 1)))))
     if not linhas or not re.fullmatch(r"\d+(\s*,\s*\d+)*", linhas[-1]):
         return texto
-    return apagar(texto, {int(x) for x in linhas[-1].split(",")}) or texto
+    return apagar(texto, {int(x) for x in linhas[-1].split(",")})
 
 
 async def rever_nota(modelo: Any, config: Any, area: str, pergunta: str, nota: str) -> str:
