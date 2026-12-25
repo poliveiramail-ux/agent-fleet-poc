@@ -89,6 +89,20 @@ To stop: Ctrl+C, or `docker compose down`.
 5. The path of each request is still in Cloud Trace and in the Registo-Processos Sheet
    (the portal's Monitoring page).
 
+## Who can call the agents
+
+Agents and the MCP server only answer the platform. Each request carries a key in the `Authorization` header, as
+each agent's A2A card declares; without it the answer is 401. Only the card and `/health` are open.
+
+- Nothing to set up: the first container to start creates the key in `.a2a-key`, in the repository folder (it is not
+  in Git). To use your own, set `FLEET_A2A_KEY` in `.env`. To change it, delete the file and restart all containers.
+- Ports 8200 and 8300 can only be reached from this PC.
+- The key is only sent to the platform's own addresses (`localhost`, `portal`, `executor`, `mcp`). If you give the
+  containers other names, list them in `FLEET_A2A_HOSTS`, separated by commas.
+- The key proves that a request comes from the platform, not which person or agent made it. Traffic is still HTTP:
+  use HTTPS when the platform moves to a server.
+- The portal and the employee chat are not covered: they have no login.
+
 ## How to grow
 
 - **More agents:** nothing needs to change; the executor loads each agent when it is

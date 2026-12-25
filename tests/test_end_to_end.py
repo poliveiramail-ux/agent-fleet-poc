@@ -151,7 +151,10 @@ def test_a_calls_b_and_process_and_trace_ids_propagate(fleet):
         card = httpx.get(f"http://127.0.0.1:{fleet['a_port']}/.well-known/agent-card.json").json()
         from a2a.client.card_resolver import parse_agent_card
 
-        client = await create_client(parse_agent_card(card), client_config=ClientConfig(streaming=False))
+        from fleet import chave
+
+        client = await create_client(parse_agent_card(card), client_config=ClientConfig(
+            streaming=False, httpx_client=httpx.AsyncClient(headers=chave.cabecalhos_para(card))))
         meta = Struct()
         meta.update({"process_id": "proc-teste"})
         request = SendMessageRequest(

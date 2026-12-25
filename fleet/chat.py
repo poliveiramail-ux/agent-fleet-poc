@@ -157,6 +157,9 @@ def _acrescentar(pessoa: str, conversa_id: str | None, titulo: str, mensagens: l
 
 
 # --- receção ---------------------------------------------------------------------------
+PEDIDOS = "fleet_pedidos"  # quantas mensagens a pessoa já escreveu nesta conversa
+
+
 def _ocupada(tool_context: ToolContext) -> str:
     """Chave da área que está a tratar deste pedido."""
     return f"temp:fleet_ocupada:{tool_context.invocation_id}"
@@ -250,14 +253,18 @@ class Chat:
             nome = tool_context.state.get(PESSOA_NOME, "")
             email = tool_context.state.get(PESSOA_EMAIL, "")
             quem = f"{nome} <{email}>" if nome else email
+            original = texto_de(getattr(tool_context, "user_content", None))
+            if original and tool_context.state.get(PEDIDOS) == 1:
+                # Primeira mensagem da conversa: a receção não sabe mais do que lá está, e ao passá-la por outras
+                # palavras traduzia-a ou pedia coisas que a pessoa não perguntou.
+                pedido = original
             mensagem = f"Request from the employee {quem}, through the {descricao_canal}:\n{pedido}"
             # A mensagem tal como foi escrita: a receção podia deixar uma parte de fora.
-            original = texto_de(getattr(tool_context, "user_content", None))
             if original and original not in pedido:
                 mensagem += f"\n\nThe employee's message, as they wrote it:\n{original}"
             process_id = current_process_id(tool_context)
             meta: dict[str, Any] = {CALLER_KEY: nome_rececao, PESSOA_KEY: quem, CANAL_KEY: canal}
-            if da_pessoa := lingua_valida(language):
+            if da_pessoa := lingua.da_pergunta(original) or lingua_valida(language):
                 meta[LINGUA_KEY] = da_pessoa
             if process_id:
                 meta[PROCESS_ID_KEY] = process_id
@@ -279,6 +286,7 @@ class Chat:
     def _antes(self, callback_context):
         ensure_process_id(callback_context)
         callback_context.state[LAST_ANSWER_KEY] = ""
+        callback_context.state[PEDIDOS] = int(callback_context.state.get(PEDIDOS) or 0) + 1
         content = callback_context.user_content
         texto = " ".join(p.text for p in content.parts if p.text) if content and content.parts else ""
         self.events.log("pedido_recebido", f"via {self.canal}: {texto}", tool_context=callback_context)

@@ -7,7 +7,25 @@ passar o pedido por outras palavras, ou noutra língua, a quem o vai responder.
 
 from __future__ import annotations
 
+import re
+
 from .process import lingua_valida
+
+# Palavras pequenas que quase só existem numa destas línguas.
+_SINAIS = {nome: set(palavras.split()) for nome, palavras in {
+    "Portuguese": "não um uma os as do da dos das em no na nos nas quantos quantas posso tenho são meu minha meus minhas dias férias ano passar é ao até eu você",
+    "English": "the is are do does how many can i my what have to and for next year days holiday when of if am would",
+    "Spanish": "el los las del cuántos cuántas puedo tengo mi mis días vacaciones año qué cómo y una es en al hasta yo",
+    "French": "le les des du combien puis je mon mes jours congés année quel quelle est et une au vers ai pour jusqu",
+}.items()}
+
+
+def da_pergunta(texto: str) -> str:
+    """A língua em que está escrita uma pergunta, ou "" se não for claro (diz então quem a passa)."""
+    palavras = re.findall(r"[^\W\d_]+", texto.lower())
+    pontos = sorted(((sum(p in sinais for p in palavras), nome) for nome, sinais in _SINAIS.items()), reverse=True)
+    (melhor, nome), (segundo, _) = pontos[:2]
+    return nome if melhor >= 3 and melhor >= 2 * segundo else ""
 
 INSTRUCAO = """
 LANGUAGE. This rule of the platform wins over every other instruction you have, including one to answer in a

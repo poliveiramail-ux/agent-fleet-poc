@@ -604,7 +604,10 @@ async def test_portal_e_executor_separados(home):
         from a2a.helpers.proto_helpers import get_stream_response_text, new_text_message
         from a2a.types import Role, SendMessageRequest
 
-        client = await create_client(parse_agent_card(card), client_config=ClientConfig(streaming=False))
+        from fleet import chave
+
+        client = await create_client(parse_agent_card(card), client_config=ClientConfig(
+            streaming=False, httpx_client=httpx.AsyncClient(headers=chave.cabecalhos_para(card))))
         textos = []
         async with client:
             async for resp in client.send_message(SendMessageRequest(message=new_text_message("regista a falta", role=Role.ROLE_USER))):
@@ -614,7 +617,11 @@ async def test_portal_e_executor_separados(home):
         assert ws.appended == [["Ana", "Falta"]]
         assert list(executor.carregados) == ["justificacao_faltas"]
         async with httpx.AsyncClient(timeout=10) as h:
-            assert (await h.get(f"http://127.0.0.1:{porta}/agentes/nao_existe/")).status_code == 404
+            # Sem a chave, nem se sabe se o agente existe.
+            assert (await h.post(url, json={})).status_code == 401
+            assert (await h.get(f"http://127.0.0.1:{porta}/agentes/nao_existe/")).status_code == 401
+            assert (await h.get(f"http://127.0.0.1:{porta}/agentes/nao_existe/", headers=chave.cabecalho())).status_code == 404
+            assert (await h.get(f"{url}.well-known/agent-card.json")).json() == card
 
         # Retirar no portal -> o executor tira-o do registo na sincronização seguinte.
         async with httpx.AsyncClient(base_url=plat.portal_url, timeout=30) as portal:

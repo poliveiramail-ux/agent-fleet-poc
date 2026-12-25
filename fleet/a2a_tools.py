@@ -22,7 +22,7 @@ from a2a.types import Role, SendMessageRequest, TaskState
 from google.adk.tools import ToolContext
 from google.protobuf.struct_pb2 import Struct
 
-from . import caminhos, registry_client, relacoes
+from . import caminhos, chave, registry_client, relacoes
 from .agent_card import area_do_cartao, e_interno, e_principal, e_rececao
 from .events import get_event_logger
 from .process import LINGUA_KEY, PARTE_KEY, PASSO_KEY, PROCESS_ID_KEY, cadeia_de_chamadas, current_process_id, lingua_valida, metadado, que_segue
@@ -86,7 +86,7 @@ async def enviar(card_json: dict[str, Any], request: SendMessageRequest) -> tupl
     context_id = None
     # O agente chamado pode demorar (modelo + ferramentas): os 5 s por omissão
     # do httpx não chegam. FLEET_A2A_TIMEOUT (omissão 120 s).
-    http = httpx.AsyncClient(timeout=httpx.Timeout(CALL_TIMEOUT, connect=10.0))
+    http = httpx.AsyncClient(timeout=httpx.Timeout(CALL_TIMEOUT, connect=10.0), headers=chave.cabecalhos_para(card_json))
     client = await create_client(
         parse_agent_card(card_json),
         client_config=ClientConfig(streaming=False, httpx_client=http),
@@ -178,7 +178,8 @@ def _recusar(tool_context: ToolContext, falta: list[str]) -> dict[str, Any] | No
     marcar_por_dizer(tool_context)
     return {"status": "error", "error": (
         f"Not finished: no answer yet to {'; '.join(falta)}. If the person asked for it, ask the agent or the area that "
-        "owns it, with only that part; if no area handles it, finish again and say so in \"nota\". If the person didn't "
+        "owns it, with only that part; if no area handles it, log it with registar_sem_dono, "
+        "finish again and say so in \"nota\". If the person didn't "
         "ask for it, or whoever sent you the request is getting it elsewhere, finish again with an empty list and no nota.")}
 
 
@@ -207,6 +208,13 @@ def entregar_respostas(agentes: list[str], tool_context: ToolContext,
     falta = [str(p) for p in partes_sem_resposta or [] if str(p).strip()]
     if falta and not nota.strip() and (recusa := _recusar(tool_context, falta)):
         return recusa
+    # A nota só serve para uma parte sem dono, e essa fica sempre registada.
+    sem_dono, recusada = (f"{_chave_entrega(tool_context)}:{k}" for k in ("sem_dono", "nota_recusada"))
+    if nota.strip() and not tool_context.state.get(sem_dono) and not tool_context.state.get(recusada):
+        tool_context.state[recusada] = True
+        return {"status": "error", "error": (
+            "nota is only for something the person asked and that no area handles, and no such part was logged. If there is "
+            "one, log it with registar_sem_dono and finish again with the note. Otherwise finish again without nota.")}
     respostas = {n: respostas_de(tool_context, n) for n in dict.fromkeys(agentes)}
     if falta := [n for n, r in respostas.items() if not r]:
         marcar_por_dizer(tool_context)
@@ -230,6 +238,12 @@ def entregar_respostas(agentes: list[str], tool_context: ToolContext,
     entregar(tool_context, texto)
     tool_context.state[f"{_chave_entrega(tool_context)}:nota"] = nota.strip()
     return {"status": "ok"}
+
+
+def marcar_sem_dono(contexto: Any) -> None:
+    """Ficou registada uma parte que nenhuma área trata: a nota no fim da resposta pode dizê-lo."""
+    contexto.state[f"{_chave_entrega(contexto)}:sem_dono"] = True
+    marcar_por_dizer(contexto)
 
 
 def marcar_por_dizer(contexto: Any) -> None:

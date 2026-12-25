@@ -8,6 +8,7 @@ from typing import Any
 from a2a.client.card_resolver import parse_agent_card
 from a2a.types import AgentCard
 
+from . import chave
 from .config import AgentConfig
 from .skills import LoadedSkill
 
@@ -110,6 +111,7 @@ def build_card_dict(cfg: AgentConfig, skills: list[LoadedSkill]) -> dict[str, An
         "defaultInputModes": ["text/plain"],
         "defaultOutputModes": ["text/plain"],
         "skills": card_skills,
+        **chave.no_cartao(),
     }
     if org := fornecedor(cfg):
         card["provider"] = {"organization": org, "url": cfg.server.url}

@@ -17,8 +17,9 @@ from google.adk.tools import ToolContext
 from google.adk.tools.skill_toolset import SkillToolset
 from google.genai import types
 
-from . import caminhos, cartoes, catalogo, entradas, execucao, identidade, lingua, registry_client, revisao, travao
-from .a2a_tools import REPARTE_NOTA, anotar_listados, entregar_respostas, entregar_em_vez_de, make_a2a_tools, marcar_por_dizer, nota_a_entregar, resposta_a_entregar
+from . import caminhos, cartoes, catalogo, chave, entradas, execucao, identidade, lingua, registry_client, revisao, travao
+from .a2a_tools import (REPARTE_NOTA, anotar_listados, entregar_em_vez_de, entregar_respostas, make_a2a_tools,
+                        marcar_por_dizer, marcar_sem_dono, nota_a_entregar, resposta_a_entregar)
 from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
 from .events import get_event_logger
@@ -62,7 +63,7 @@ still get the other parts answered in the same reply.
 When the answers cover the request, finish with entregar_respostas: the requester gets them word for word,
 so don't write them again. Write the reply yourself only when that doesn't work: you have to ask something, or
 an agent failed. Then keep every condition, and don't add rules, legal articles, numbers, advice or conclusions of
-your own. A part that no area handles goes in "nota".
+your own. Log a part that no area handles and say it in "nota".
 You answer for your area, so review its answer before it goes out: it says nothing about subjects that belong to other
 areas (their cards say what they handle), not even that it can't answer them. Each of those subjects is
 answered only by its own area. When another area sends you a request, answer your part and don't comment on the rest.
@@ -258,7 +259,7 @@ class FleetAgent:
 
         # Cabeçalhos HTTP só levam ASCII: a área ("Férias e ausências") vai codificada.
         cabecalhos = {"X-Fleet-Agente": self.config.name, "X-Fleet-Area": quote(self.config.area),
-                      "X-Fleet-Fase": self.stage}
+                      "X-Fleet-Fase": self.stage, **chave.cabecalho()}
         return [McpToolset(
             connection_params=StreamableHTTPConnectionParams(url=url, headers=cabecalhos, timeout=30),
             tool_filter=mw.nomes_para(uteis),
@@ -319,7 +320,7 @@ class FleetAgent:
             if metadado(getattr(tool_context, "run_config", None), PARTE_KEY):
                 return {"status": "error", "error": "Another area's main agent passed you this request and takes care of the "
                                                     "parts that aren't your area's. Leave them out of your answer."}
-            marcar_por_dizer(tool_context)
+            marcar_sem_dono(tool_context)
             seguinte = ('Finish with entregar_respostas, and say in "nota", in one sentence, that no area handles this part. '
                         "If you have no answers to give, write that sentence yourself.")
             pid = current_process_id(tool_context) or ""
@@ -579,7 +580,7 @@ class FleetAgent:
             agent_card=build_card(self.config, self.skills_do_cartao),
             lifespan=lifespan,
         )
-        return instrument_app(app)
+        return chave.proteger(instrument_app(app))
 
 
 def run(agent_dir: str | Path) -> None:

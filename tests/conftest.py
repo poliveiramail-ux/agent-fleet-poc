@@ -2,6 +2,12 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
+def _chave(monkeypatch):
+    """Sem isto, um teste sem FLEET_HOME criava o ficheiro da chave na pasta do repositório."""
+    monkeypatch.setenv("FLEET_A2A_KEY", "chave-de-teste")
+
+
+@pytest.fixture(autouse=True)
 def _registo_local(monkeypatch):
     """Os testes automáticos usam o registo local (registry/app.py), sem nuvem."""
     monkeypatch.setenv("FLEET_REGISTRY", "local")

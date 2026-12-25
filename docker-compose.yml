@@ -51,7 +51,7 @@ services:
       FLEET_GATILHOS: "1"
     depends_on: [mcp]
     ports:
-      - "8200:8200"   # only to view http://localhost:8200/health
+      - "127.0.0.1:8200:8200"   # this PC only, to view http://localhost:8200/health
 
   mcp:
     <<: *fleet
@@ -60,4 +60,4 @@ services:
       <<: *env
       FLEET_PUBLIC_HOST: mcp
     ports:
-      - "8300:8300"   # only to view http://localhost:8300/health
+      - "127.0.0.1:8300:8300"   # this PC only, to view http://localhost:8300/health

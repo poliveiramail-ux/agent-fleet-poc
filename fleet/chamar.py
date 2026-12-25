@@ -13,7 +13,7 @@ import asyncio
 import json
 import sys
 
-from . import registry_client
+from . import chave, registry_client
 
 
 async def procurar(texto: str) -> None:
@@ -38,7 +38,7 @@ async def chamar(nome: str, texto: str) -> None:
         sys.exit(f"The agent {nome} is not in the registry (in production).")
     print(f"Calling {nome} at {card['supportedInterfaces'][0]['url']} ...\n")
     # Um agente pode demorar minutos (modelo + ferramentas): o limite de 5 s do httpx não chega.
-    http = httpx.AsyncClient(timeout=httpx.Timeout(300.0, connect=10.0))
+    http = httpx.AsyncClient(timeout=httpx.Timeout(300.0, connect=10.0), headers=chave.cabecalhos_para(card))
     client = await create_client(
         parse_agent_card(card), client_config=ClientConfig(streaming=False, httpx_client=http)
     )
