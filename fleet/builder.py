@@ -23,7 +23,7 @@ from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
 from .events import get_event_logger
 from .process import CONSULTA_KEY, DO_PEDIDO, LINGUA_KEY, PARTE_KEY, PASSO_KEY, PESSOA_KEY, PROCESS_ID_KEY, SIMULAR_KEY, caller_from_a2a_metadata, ensure_process_id, metadado
-from .protocolo import PERGUNTA_INSTRUCAO, PERGUNTA_KEY, app_a2a, pedir_informacao, pergunta_a_entregar
+from .protocolo import PERGUNTA_INSTRUCAO, RESPONDEU_INSTRUCAO, app_a2a, comecar_pedido, pedir_informacao, pergunta_a_entregar, respondeu
 from .skills import LoadedSkill, load_local_tools, load_skill
 from .telemetry import instrument_app, setup_tracing
 from .texto import texto_de
@@ -446,7 +446,7 @@ class FleetAgent:
     def _before_agent(self, callback_context):
         ensure_process_id(callback_context)
         callback_context.state[LAST_ANSWER_KEY] = ""
-        callback_context.state[PERGUNTA_KEY] = False
+        comecar_pedido(callback_context)
         # Em cada pedido: a mesma conversa pode ter servido para outra coisa.
         for k in DO_PEDIDO:
             callback_context.state[k] = metadado(callback_context.run_config, k)
@@ -476,6 +476,8 @@ class FleetAgent:
             return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=pronta)]))
         if texto := identidade.de_quem_e(metadado(callback_context.run_config, PESSOA_KEY)):
             llm_request.append_instructions([texto])
+        if self.config.papel != "rececao" and respondeu(callback_context):
+            llm_request.append_instructions([RESPONDEU_INSTRUCAO])
         if texto := lingua.do_pedido(metadado(callback_context.run_config, LINGUA_KEY)):
             llm_request.append_instructions([texto])
         if self.calls_agents and (texto := caminhos.instrucao(self.config.name, self.stage)):

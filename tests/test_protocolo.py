@@ -208,10 +208,12 @@ class Pergunta(BaseLlm):
 
     model: str = "pergunta"
     vistos: list = []
+    respondeu: list = []
 
     async def generate_content_async(self, llm_request, stream=False):
         ditas = [p.text for c in llm_request.contents if c.role == "user" for p in c.parts if p.text]
         self.vistos.append(ditas)
+        self.respondeu.append(protocolo.RESPONDEU_INSTRUCAO in str(llm_request.config.system_instruction))
         yield texto(f"Marcado: {ditas[-1]}") if "3 a 7" in ditas[-1] else chama("pedir_informacao", resposta="Que dias queres?")
 
 
@@ -223,6 +225,9 @@ async def test_uma_pergunta_fica_a_espera_e_a_resposta_continua_a_tarefa(servido
     fim = await enviar(card, pedido_a2a("de 3 a 7 de agosto", {}, r.context_id, r.pergunta))
     assert fim.texto.endswith("Marcado: de 3 a 7 de agosto") and not fim.pergunta and fim.context_id == r.context_id
     assert "marca férias" in str(modelo.vistos[-1])  # é a mesma conversa
+    assert modelo.respondeu == [False, True]
+    await enviar(card, pedido_a2a("e outra vez de 3 a 7", {}, r.context_id))
+    assert modelo.respondeu[-1] is False  # só a seguir à pergunta
 
 
 async def test_se_a_tarefa_ja_nao_existe_comeca_outra(servidores, tmp_path):
