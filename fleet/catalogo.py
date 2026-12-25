@@ -486,6 +486,14 @@ def _anexos(payload: dict[str, Any]) -> list[str]:
     return [n for p in payload.get("parts") or [] for n in ([p["filename"]] if p.get("filename") else _anexos(p))]
 
 
+def _automatico(msg: dict[str, Any]) -> bool:
+    """Uma resposta de férias, um aviso de entrega falhada ou outro email que ninguém escreveu (RFC 3834)."""
+    return (_header(msg, "Auto-Submitted").strip().lower() not in ("", "no")
+            or _header(msg, "Precedence").strip().lower() in ("auto_reply", "bulk", "junk")
+            or bool(_header(msg, "X-Autoreply") or _header(msg, "X-Autorespond"))
+            or _header(msg, "Return-Path").strip() == "<>")
+
+
 def resumo_email(msg: dict[str, Any]) -> dict[str, Any]:
     return {
         "email_id": msg["id"],
@@ -494,7 +502,7 @@ def resumo_email(msg: dict[str, Any]) -> dict[str, Any]:
         "data": _header(msg, "Date"),
         "texto": _body_text(msg.get("payload", {}))[:5000] or msg.get("snippet", ""),
         "anexos": _anexos(msg.get("payload", {})),
-        "automatico": _header(msg, "Auto-Submitted").lower() not in ("", "no"),  # ex.: "estou de férias"
+        "automatico": _automatico(msg),
     }
 
 

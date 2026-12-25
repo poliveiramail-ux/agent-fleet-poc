@@ -19,6 +19,9 @@ Enquanto a receção não estiver aprovada, continua a vigiar a caixa o agente q
 e quem distribui é uma receção interna ("rececao_email", como a do chat). Sem áreas em
 produção, o email vai a esse agente, que responde com email_responder.
 
+A um email automático (uma resposta de férias, por exemplo) não se responde: a outra caixa podia responder outra vez, sem fim.
+Fica por ler, para uma pessoa.
+
 Uma resposta a um email de um processo não passa por aqui: volta ao pedido que a esperava (fleet/entradas.py).
 """
 
@@ -120,6 +123,9 @@ async def entregar(plataforma: Plataforma, dono: str, email: dict[str, Any]) -> 
         except Exception as e:  # noqa: BLE001
             logger.warning("Email %s was used but stays unread: %s", email["email_id"], e)
         return {"processo": True}
+    if email.get("automatico"):
+        logger.info("Email %s is automatic: not answered, left unread for a person", email["email_id"])
+        return {"automatico": True}
     if _da_rececao(plataforma.instancias.get((dono, STAGE_PRODUCAO))):
         out, eventos = await _pela_rececao(plataforma, dono, email)
     elif (r := await rececao(plataforma)) is None:

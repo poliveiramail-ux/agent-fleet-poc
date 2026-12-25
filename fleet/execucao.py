@@ -376,6 +376,9 @@ def mensagem(ex: dict[str, Any], p: dict[str, Any]) -> str:
     anteriores = ""
     for n in antes_de(ex, p["numero"]):
         a = passo(ex, n)
+        for c in a["contexto"]:  # o resultado do passo nem sempre repete o que lhe responderam
+            if c["tipo"] in ("resposta", "resposta_antes"):
+                anteriores += _bloco(f"An answer that step {n}, {a['titulo']}, got. It counts for this step too: don't ask for it again.", c["texto"])
         anteriores += _bloco(f"Step {n}, {a['titulo']}, done by {a['quem']}:", a["resultado"] or "Done.")
     titulos = {
         "agente": "Your earlier answer in this step:", "resposta": "The reply to what you were waiting for:",
@@ -397,7 +400,8 @@ def mensagem(ex: dict[str, Any], p: dict[str, Any]) -> str:
     if any(c["tipo"] == "resposta" for c in p["contexto"]):
         contexto += ("Before you use any tool, put together everything the replies above say, the last one included. If the step now has what it needs, "
                      "finish it: don't ask or send the same thing again. Ask only for what is still missing.\n")
-    autor = f"Asked by {ex['por']}, email {ex['email']}. The request can be about someone else.\n" if ex.get("email") else ""
+    autor = (f"Asked by {ex['por']}, email {ex['email']}. The request can be about someone else: then use that person's data, not the data of who "
+             "asked, and say in your answer who asked and who it is about, with both emails.\n") if ex.get("email") else ""
     return PEDIDO.format(autor=autor, numero=p["numero"], titulo=ex["titulo"], passo=p["titulo"], descricao=p["descricao"] or p["titulo"],
                          extra="\n".join(extra), pedido=ex["pedido"][:MAX_TEXTO], anteriores=anteriores, contexto=contexto, seguintes=seguintes)
 
