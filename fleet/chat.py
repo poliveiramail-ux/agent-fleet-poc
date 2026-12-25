@@ -19,6 +19,7 @@ Como funciona:
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -37,7 +38,7 @@ from google.adk.sessions import InMemorySessionService
 from google.adk.tools import ToolContext
 from google.genai import types
 
-from . import areas, cartoes, lingua, registry_client
+from . import areas, cartoes, lingua, pendentes, registry_client
 from .a2a_tools import CALLER_KEY, entregar, enviar, pedido_a2a, resposta_a_entregar
 from .builder import LAST_ANSWER_KEY, config_raciocinio, resolve_model
 from .catalogo import STAGE_PRODUCAO
@@ -69,10 +70,13 @@ How you work:
 3. If the request mixes subjects from several areas, however many, send it whole, in a single call, to the area that
    owns the main action: that area's main agent asks the other areas itself, and its answer has every part.
 4. If you can't tell which area owns it, ask the employee ONE short question.
-5. If no area handles the subject, say so plainly and list what the areas do handle.
-   Never make up an answer.
+5. If areas_disponiveis shows that no area handles what the employee asks, log it with registar_sem_dono. Then say
+   plainly that no area handles it and that the request was logged, and list what the areas do handle.
+   Never make up an answer, and don't tell the employee to contact a person or a service: you don't know if it
+   exists. A greeting, a thank you or a question about what you can do is not a request: don't log it.
 6. When the area answers, the platform gives its answer to the employee: you are done. When you do write
-   (rules 4 and 5, or an area that can't be reached), do not talk about agents, tools, tests or the platform.
+   (rules 4 and 5, or an area that can't be reached), do not talk about agents, tools, tests or the platform, nor
+   about where a request is logged or whether anyone was or will be notified.
 """.strip() + "\n" + lingua.INSTRUCAO
 
 
@@ -182,7 +186,7 @@ class Chat:
             description=f"Reception of the {descricao_canal}: passes each request to the right area.",
             model=resolve_model(model),
             instruction=INSTRUCAO.replace("{canal}", descricao_canal),
-            tools=[self._ferramenta_areas(), self._ferramenta_perguntar()],
+            tools=[self._ferramenta_areas(), self._ferramenta_perguntar(), self._ferramenta_sem_dono()],
             generate_content_config=config_raciocinio(model, encaminha=True),
             before_agent_callback=self._antes,
             before_model_callback=self._antes_modelo,
@@ -287,6 +291,40 @@ class Chat:
             return {"status": "ok", "area": area, "response": resposta}
 
         return perguntar_area
+
+    def _ferramenta_sem_dono(self):
+        events, nome_rececao = self.events, self.nome
+
+        async def registar_sem_dono(pedido: str, tool_context: ToolContext) -> dict[str, Any]:
+            """Logs a request that no area handles.
+
+            Use it only for something the employee really asked, after areas_disponiveis shows that no area handles it.
+
+            Args:
+                pedido: what the employee asked, in their own words.
+
+            Returns:
+                status and what to do next.
+            """
+            estado = tool_context.state
+            if tratada := estado.get(_ocupada(tool_context)):
+                return {"status": "error", "error": (
+                    f"Not logged: the {tratada} area has the employee's whole message and logs what no area handles.")}
+            try:
+                await areas_em_producao()
+            except Exception as e:  # noqa: BLE001 - sem o registo não se sabe se há uma área para isto
+                return {"status": "error", "error": f"Not logged: the areas can't be reached right now: {e}. Say so."}
+            seguinte = "Tell the employee that no area handles this and that the request was logged, and what the areas do handle."
+            chave = f"temp:fleet_sem_dono:{tool_context.invocation_id}"
+            if not estado.get(chave):  # uma linha por mensagem
+                estado[chave] = True
+                detalhe, pid = pedido.strip(), current_process_id(tool_context) or ""
+                events.log(pendentes.SEM_DONO, detalhe, tool_context=tool_context)
+                # Sem área: nenhuma o recebeu. O número do processo leva a quem pediu, na Monitorização.
+                await asyncio.to_thread(pendentes.registar, pendentes.SEM_DONO, "", nome_rececao, detalhe, pid)
+            return {"status": "ok", "next": seguinte}
+
+        return registar_sem_dono
 
     # --- registo de eventos (como os outros agentes, com a entrada "chat") ---
     def _antes(self, callback_context):

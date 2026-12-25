@@ -149,3 +149,38 @@ async def test_chat_dos_colaboradores(home):
         assert any(p.suffix == ".json" for p in (tmp / "conversas").iterdir())
     finally:
         await plat.parar()
+
+
+async def test_o_que_nenhuma_area_trata_fica_registado(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from fleet import chat, pendentes
+
+    monkeypatch.setenv("FLEET_HOME", str(tmp_path))
+    monkeypatch.setenv("FLEET_PENDENTES_FILE", str(tmp_path / "pendentes.csv"))
+    monkeypatch.setenv("FLEET_EVENTS_BACKEND", "local")
+    monkeypatch.setenv("FLEET_EVENTS_FILE", str(tmp_path / "events.csv"))
+    monkeypatch.setattr(pendentes, "_separador", lambda: None)
+    registo = {"em_baixo": True}
+
+    async def areas():
+        if registo["em_baixo"]:
+            raise RuntimeError("em baixo")
+        return []
+
+    monkeypatch.setattr(chat, "areas_em_producao", areas)
+    rececao = chat.Chat(RececaoFalsa())
+    tool = next(t for t in rececao.agent.tools if t.__name__ == "registar_sem_dono")
+    ctx = SimpleNamespace(invocation_id="i", state={"process_id": "proc-1"})
+
+    # Sem o registo A2A não se sabe se há uma área para isto.
+    assert (await tool("um portátil novo", ctx))["status"] == "error" and not pendentes.listar_locais()
+    registo["em_baixo"] = False
+    # Uma área já tem o pedido: é ela que regista o que ninguém trata.
+    ctx.state[chat._ocupada(ctx)] = "Férias"
+    assert (await tool("um portátil novo", ctx))["status"] == "error" and not pendentes.listar_locais()
+    ctx.state[chat._ocupada(ctx)] = ""
+    r = [await tool("um portátil novo", ctx), await tool("um portátil novo", ctx)]
+    assert [x["status"] for x in r] == ["ok", "ok"] and "onde" not in r[0]
+    assert [(l["tipo"], l["area"], l["agente"], l["detalhe"], l["processo"]) for l in pendentes.listar_locais()] == [
+        ("sem_dono", "", "rececao_chat", "um portátil novo", "proc-1")]

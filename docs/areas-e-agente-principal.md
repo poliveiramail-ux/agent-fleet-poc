@@ -69,6 +69,8 @@ A2A call, so it isn't lost when an agent rewords the request.
   is left with the area that received it, for that area's approver to decide. An agent is
   never created automatically because of it. Before logging, a model checks that the person really
   asked for it.
+- When the chat reception finds no area for a request, no main agent gets it, so the reception logs it itself: a
+  `sem_dono` pending item with no area. Its process number leads to the conversation in Monitoring.
 - In the test phase these two tools are simulated (they don't write to the pending list).
 - **Cross-area test questions.** When other areas already have a main agent in production,
   the creator only saves a new agent with at least one test question that mixes its area
