@@ -351,6 +351,8 @@ def test_aceitar_compara_os_novos_com_os_que_existem_e_entre_si(portal, modelo, 
     assert "contas_acessos would do part of the work of registo_salarial" in detalhe
     assert modelo.escritos == [] and not any(agente(n).existe for n in NOVOS)  # parou antes de escrever
     assert processos.ler(NOME)["recusado"]
+    # O cartão pode esconder trabalho: os passos que cada um faz vão junto.
+    assert all(d["new"]["instructions"].startswith("- ") for n, d in cartoes_parecidos.vistos if n == "Comparacoes")
     # Cada par de novos só se vê uma vez, e o agente que já existia é sempre comparado.
     vistos = [(d["new"]["does"], e["does"]) for _, d in cartoes_parecidos.vistos for e in d["existing"]]
     novos = [a["descricao"] for a in admissao()["agentes"]]

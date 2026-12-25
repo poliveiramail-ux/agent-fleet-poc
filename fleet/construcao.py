@@ -155,6 +155,10 @@ async def sobreposicoes(p: dict[str, Any], model: Any = None, textos: dict[tuple
             tipo, item["nome"], redator.do_item(p, tipo, item["nome"])[0]["area"], item["descricao"], item.get("capacidades") or [],
             item.get("exemplos") or [], [item["agente"]] if tipo == ciclo.SKILL else [], regras or "")
 
+    def trabalho(tipo: str, nome: str) -> str:
+        """Os passos que faz: um cartão que os esconda não chega para não haver sobreposição."""
+        return "\n".join(f"- {x['titulo']}: {x['descricao']}" for x in redator.do_item(p, tipo, nome))
+
     vagas = asyncio.Semaphore(EM_PARALELO)
     propostos = [proposto(t, i) for t, i in por_escrever]
 
@@ -165,7 +169,7 @@ async def sobreposicoes(p: dict[str, Any], model: Any = None, textos: dict[tuple
             return await sobreposicao.verificar(
                 item["descricao"], (textos or {}).get(chaves[n], ""), item.get("capacidades") or [], item.get("exemplos") or [], modelo,
                 alvos=[item["agente"]] if tipo == ciclo.SKILL else [], excluir=chaves[n],
-                propostos=propostos[:n], sem=chaves[n + 1:], instrucoes_no_cartao=False)
+                propostos=propostos[:n], sem=chaves[n + 1:], trabalho=trabalho(tipo, item["nome"]))
 
     resultados = await asyncio.gather(*(um(n) for n in range(len(por_escrever))))
     pontos, corrigir, historico = [], {}, {}

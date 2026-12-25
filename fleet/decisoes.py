@@ -79,10 +79,15 @@ def confirmar(decisoes: list[dict[str, Any]], ctx: Any, anteriores: list[dict[st
     guardadas = {_chave(d): d for d in anteriores or [] if d.get("mensagem")}
     validas, erros = [], []
     for d in decisoes:
-        if _chave(d) in guardadas:
-            validas.append(guardadas[_chave(d)])
-        elif mensagem := _mensagem(d, ctx, na_pagina or {}):
+        guardada = guardadas.get(_chave(d))
+        if mensagem := _mensagem(d, ctx, na_pagina or {}):
+            if guardada and mensagem not in guardada["mensagem"]:  # deu a razão, ou outra, mais tarde
+                mensagem = f"{guardada['mensagem']} / {mensagem}"
+            elif guardada:
+                mensagem = guardada["mensagem"]
             validas.append({**d, "mensagem": mensagem})
+        elif guardada:
+            validas.append(guardada)
         else:
             erros.append(
                 f"The decision about '{d.get('com')}' ({d.get('problema')}) was not taken by the person. Explain this point to them, "

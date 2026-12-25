@@ -45,7 +45,9 @@ contradictory answers.
 Compare the new card with EVERY existing card, one by one, and return one entry in comparacoes for each number, even
 when there is nothing in common. Compare the MEANING, not the words: different words, or different languages, can
 mean the same work, and the same word can cover different work. For each one, think of the action (look up, explain,
-calculate, record, approve...), the data or document it acts on, and the requests a person would make. Then:
+calculate, record, approve...), the data or document it acts on, and the requests a person would make. If the instructions of the new
+one are given, compare also the work they make it do by itself, even when its card leaves it out: work that is hidden still
+overlaps. Asking whoever has some information for it, to use it in its own work, is not doing that work. Then:
 - em_comum: the work that both would do, in a few words. Empty if none.
 - pergunta: one realistic request, as an employee would write it, that BOTH cards claim. Empty if there is none. A
   request with two parts, one for each, doesn't count: each one answers its part.
@@ -281,13 +283,13 @@ async def verificar(
     excluir: tuple[str, str] | None = None,
     propostos: list[dict[str, Any]] | None = None,
     sem: list[tuple[str, str]] | None = None,
-    instrucoes_no_cartao: bool = True,
+    trabalho: str | None = None,
 ) -> dict[str, Any]:
     """Compara um agente ou skill, novo ou alterado, com tudo o que existe. NaoVerificado se não se conseguir.
 
     alvos: numa skill, os agentes que a aprendem.
-    instrucoes_no_cartao: ver também se as instruções fazem mais do que o cartão diz. False compara só os
-        cartões, e a mesma pergunta serve antes e depois de haver instruções.
+    trabalho: o que ele vai fazer, quando ainda não há instruções (os passos de um processo). Compara-se em vez
+        delas, e a mesma pergunta serve antes e depois de haver instruções.
     """
     alvos = alvos or []
     itens = existentes(await cartoes.do_registo(), excluir, propostos, sem)
@@ -295,7 +297,7 @@ async def verificar(
     proprias = [i for i in itens if excluir and excluir[0] == ciclo.AGENTE and i["agentes"] == [excluir[1]]]
     itens = [i for i in itens if i not in proprias]
     novo = {**_cartao({"descricao": descricao.strip(), "capacidades": capacidades, "exemplos": exemplos}),
-            **({"instructions": instrucoes.strip()} if instrucoes_no_cartao and instrucoes.strip() else {})}
+            **({"instructions": feito} if (feito := (instrucoes if trabalho is None else trabalho).strip()) else {})}
     comparacoes, correcoes = await _comparar(novo, itens, alvos, modelo)
 
     pontos, vizinhos, com_regras = [], [], []

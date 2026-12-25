@@ -218,6 +218,22 @@ def test_so_vale_uma_decisao_que_a_pessoa_escreveu(falas, palavras, vale):
     assert bool(validas) == vale and bool(erros) != vale
 
 
+def test_a_razao_dada_mais_tarde_junta_se_a_decisao():
+    from fleet import decisoes
+
+    c = Conversa()
+    decisoes.mostrar(c, [P])
+    c.diz("model", "O saldos já faz isto.")
+    c.diz("user", "Quero o novo na mesma")
+    [d], _ = decisoes.confirmar([{**P, "palavras": "quero o novo na mesma"}], c)
+    c.diz("user", "É que o antigo acaba em março")
+    [d], _ = decisoes.confirmar([{**P, "palavras": "o antigo acaba em março"}], c, [d])
+    assert d["mensagem"] == "Quero o novo na mesma / É que o antigo acaba em março"
+    for palavras in ("quero o novo na mesma", "o antigo acaba em março", "inventada pelo modelo"):  # não se repete nem se perde
+        [outra], erros = decisoes.confirmar([{**P, "palavras": palavras}], c, [d])
+        assert outra["mensagem"] == d["mensagem"] and not erros
+
+
 async def test_numa_conversa_real_do_adk(home, modelo):  # noqa: F811
     """Com o Runner do ADK: a decisão inventada é recusada; a escrita pela pessoa, no turno seguinte, vale."""
     from typing import AsyncGenerator

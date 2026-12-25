@@ -68,6 +68,14 @@ CASOS: list[tuple[str, list[dict[str, Any]], dict[str, Any], list[str], set[str]
     ("same data, obtained in another way", TODOS, _c("n", "", "Tells an employee how many holiday days they have left before they submit a request.",
      ["remaining holiday days"], ["Quantos dias me restam?", "Can I still take 5 days?"],
      "Ask for the person's holiday balance to whoever has it, with their email, and tell them the remaining days."), [], {"saldos"}, set(), ""),
+    ("card hides work it does", TODOS, _c("n", "", "Collects an employee's holiday request and passes it to the manager.",
+     ["collect a holiday request"], ["Quero marcar férias em agosto", "Book 5 days off for me"],
+     "- Look up the balance: gets from the holiday database how many days the person has left and tells them.\n"
+     "- Collect the request: asks for the dates and passes them to the manager."), [], {"saldos"}, set(), ""),
+    ("asks others for what it needs", TODOS, _c("n", "", "Collects an employee's holiday request and passes it to the manager.",
+     ["collect a holiday request"], ["Quero marcar férias em agosto", "Book 5 days off for me"],
+     "Ask for the dates. Ask whoever has the holiday balances how many days the person has left, and pass the request with that number to the manager."),
+     [], set(), set(), ""),
     ("card says what it doesn't do", TODOS, _c("n", "", "Looks up an employee's training hours in the training Sheet. It doesn't handle holidays or payslips.",
      ["look up training hours"], ["Quantas horas de formação já fiz?", "How many training hours do I have?"]), [], set(), set(), "not do"),
     ("instructions go beyond the card", [LEI, *OUTROS], dict(SALDOS, regras="Look up the balance by email. Also explain what the Labour Code says "

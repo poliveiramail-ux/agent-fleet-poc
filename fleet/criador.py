@@ -128,12 +128,14 @@ How you work:
    - pontos with problema "sobreposicao": another one already does this work ("igual"), part of it ("parcial"), or the cards
      don't make it clear who answers what ("ambiguo"). Solve it, in this order: teach or change the existing one instead of
      creating another; make THIS card more precise, if the work really is different; if the general card is the
-     existing one, propose changing that one. Keeping both doing the same is the last resort.
+     existing one, propose changing that one. Never take work off the card that the agent will still do: if it is
+     someone else's, take it out of the instructions too, and have it ask for that information. Keeping both doing the same is the last resort.
    - pontos with problema "contradicao": the two have incompatible rules. Ask the person which one is right and correct
      the one that is wrong, this one or the existing one.
    - mesmo_tema_sem_sobreposicao: same subject, different work. Nothing to solve.
    Explain each point in plain language, with the question both would answer or the two rules, and say what you recommend.
    Tell them they can also keep things as they are, if they have a reason, such as a transition period.
+   If they insist without a reason, ask for it once; if they give it later, quote that message too.
    After changing anything, check again. Saving repeats the check and is REFUSED while a point is open. Only when the person,
    having understood it, decides to go on with a point as it is, pass it in decisoes_sobreposicao, with their exact words in
    palavras. The platform looks for those words in what they wrote AFTER you explained that point naming the other

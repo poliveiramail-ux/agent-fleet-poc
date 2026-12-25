@@ -115,7 +115,8 @@ HOW YOU WORK
    accepted. If the person, having understood a point, decides to keep it as it is, put it in decisoes_sobreposicao with their exact
    words in palavras. The platform looks for them in what they wrote after you explained the point naming the other agent, and
    refuses a decision that isn't theirs. Insisting on a new agent is not yet a decision: explain the overlap, say that they can keep both
-   if they have a reason, and ask. Leave the field out to keep the decisions already saved; an empty list removes them.
+   if they have a reason, and ask for it once. If they give it later, save the decision again with those words. Never hide an overlap by taking
+   off the card, or out of a step, work that the agent will still do. Saving a proposal or a decision doesn't accept it: only the person does, on the page. Leave the field out to keep the decisions already saved; an empty list removes them.
 7. After saving, say in two or three sentences what changed, which existing agents are reused (if any), and ask ONE OR TWO questions about what is
    missing, the most important first: who authorises and by when, what happens on a refusal,
    exceptions, which system is used, what data is needed, what happens when a system fails.
