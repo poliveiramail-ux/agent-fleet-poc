@@ -210,7 +210,8 @@ class Chat:
 
             Args:
                 area: area name, as returned by areas_disponiveis.
-                pedido: the full request, with the context needed (the area doesn't see the chat).
+                pedido: the full request, with the context needed (the area doesn't see the chat). Keep the
+                    employee's own words, in the language they wrote them in: never translate them.
                 language: always give it: the language the employee wrote the question in, in English (e.g. "Portuguese").
 
             Returns:

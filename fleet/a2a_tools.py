@@ -219,7 +219,8 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
 
         Args:
             agent_name: agent name, as returned by find_agents.
-            message: the request, in natural language and with all the context needed.
+            message: the request, with all the context needed. Keep the person's own words, in the language they
+                wrote them in: never translate them. If only a part is for this agent, send that part.
             language: always give it: the language the person wrote their question in, in English (e.g. "Portuguese").
 
         Returns:
