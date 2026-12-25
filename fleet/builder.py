@@ -7,6 +7,7 @@ import contextlib
 import logging
 import os
 import re
+import weakref
 from pathlib import Path
 from typing import Any
 
@@ -264,6 +265,7 @@ class FleetAgent:
             for s in dict.fromkeys([*self.config.skills, *(extra_skills or [])])
         ]
         self.events = get_event_logger(self.ctx.logger_name)
+        self._a_perguntar: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()  # ver _de_quem
         self.agent = self._build_agent(model or self.config.model)
 
     @property
@@ -651,13 +653,15 @@ class FleetAgent:
         if not (passo := metadado(pedido, PASSO_KEY)) or not email:
             return ""
         chave_ = f"temp:fleet_de_quem:{getattr(tool_context, 'invocation_id', '')}:{email}"
-        if (motivo := tool_context.state.get(chave_)) is None:
-            try:
-                motivo = await travao.falta_saber_de_quem(metadado(pedido, PROCESS_ID_KEY), int(passo), args, self.agent.canonical_model,
-                                                          self.agent.generate_content_config)
-            except LookupError:
-                motivo = ""
-            tool_context.state[chave_] = motivo
+        # O agente lê dois separadores ao mesmo tempo: a segunda leitura espera pela pergunta da primeira.
+        async with self._a_perguntar.setdefault(chave_, asyncio.Lock()):
+            if (motivo := tool_context.state.get(chave_)) is None:
+                try:
+                    motivo = await travao.falta_saber_de_quem(metadado(pedido, PROCESS_ID_KEY), int(passo), args, self.agent.canonical_model,
+                                                              self.agent.generate_content_config)
+                except LookupError:
+                    motivo = ""
+                tool_context.state[chave_] = motivo
         return motivo
 
     async def _travao(self, pedido, funcao: str, args: dict[str, Any]) -> str:

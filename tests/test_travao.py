@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncGenerator
 from types import SimpleNamespace
 
@@ -26,6 +27,7 @@ class Juiz(BaseLlm):
 
     async def generate_content_async(self, req: LlmRequest, stream: bool = False) -> AsyncGenerator[LlmResponse, None]:
         self.vistos.append(req.contents[0].parts[0].text)
+        await asyncio.sleep(0)
         if self.resposta == "erro":
             raise RuntimeError("sem quota")
         yield LlmResponse(content=types.Content(role="model", parts=[types.Part(text=self.resposta)]))
@@ -136,8 +138,8 @@ async def test_o_travao_da_leitura_so_vale_nos_passos(a_serio, monkeypatch):  # 
     ctx = lambda **meta: SimpleNamespace(state={}, run_config=pedido(**meta), agent_name="saldos_ferias", invocation_id="i")  # noqa: E731
     ler = {"separador": "Saldos", "coluna_filtro": "email", "valor_filtro": "ana@empresa.pt"}
     no_passo = ctx(passo="1", process_id=id_)
-    assert "Look nobody up" in (await fa._before_tool(SimpleNamespace(name="ler_ferias"), ler, no_passo))["error"]
-    await fa._before_tool(SimpleNamespace(name="ler_ferias"), {**ler, "separador": "Colaboradores"}, no_passo)
+    r = await asyncio.gather(*(fa._before_tool(SimpleNamespace(name="ler_ferias"), {**ler, "separador": s}, no_passo) for s in ("Saldos", "Colaboradores")))
+    assert all("Look nobody up" in x["error"] for x in r)
     assert len(juiz.vistos) == 1  # a mesma pessoa, no mesmo pedido: pergunta-se uma vez
     assert await fa._before_tool(SimpleNamespace(name="ler_ferias"), ler, ctx()) is None and len(juiz.vistos) == 1
 
