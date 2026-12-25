@@ -53,7 +53,11 @@ A2A call, so it isn't lost when an agent rewords the request.
   one agent. The main agent splits it, sends each agent only its part, gets first the answers that other parts depend
   on, and is sent back when a part has no answer (`partes_sem_resposta`). If no area handles it, a note says so.
 - A specialist that gets a part that isn't its job says so in a separate `NOT COVERED:` line. The platform takes it
-  out of the answer and tells the main agent, so the person never reads "contact HR" next to the right answer.
+  out of the answer and tells the main agent.
+- Before the answer reaches the person, the platform reads it once more (`fleet/revisao.py`): the model sees the whole
+  reply as numbered sentences and says which ones to delete, such as "I can't answer that" next to the right answer.
+  It **only deletes, never rewrites**; a sentence with a figure or a legal article always stays, and if the check fails
+  nothing changes. The event log keeps the original (`resposta_revista`).
 - The chat reception asks **one area at a time**, with the employee's message as they wrote it: that area's main
   agent asks the others. The platform refuses a second area unless the first failed.
 - If it isn't sure which area is the owner, it asks the requester; if it can't (e.g. it

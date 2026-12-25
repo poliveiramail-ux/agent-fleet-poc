@@ -117,6 +117,9 @@ def _chave_entrega(contexto: Any) -> str:
 # A linha com que um especialista diz, a quem reparte o pedido, que uma parte não é com ele. A pessoa nunca a vê.
 POR_COBRIR = re.compile(r"^[ \t*_`>#-]*NOT COVERED:[ \t*_`]*(.*?)[ \t*_`]*$\n?", re.M | re.I)
 
+# "NOT COVERED: none" quer dizer que não falta nada.
+NADA = re.compile(r"[\W_]*(none|nothing|n/?a|not applicable|nenhuma?|nada)\b(?: (?:of it|parts?|parte))?[\W_]*", re.I)
+
 
 # Vai no fim do pedido, e não nas instruções do especialista: junto da pergunta pesa mais do que as regras dele.
 REPARTE_NOTA = """
@@ -130,7 +133,7 @@ NOT COVERED: the part that is not your job]"""
 
 def separar_por_cobrir(texto: str) -> tuple[str, list[str]]:
     """A resposta para a pessoa, sem as linhas NOT COVERED, e as partes que essas linhas dizem."""
-    return POR_COBRIR.sub("", texto).strip(), [p for p in POR_COBRIR.findall(texto) if p]
+    return POR_COBRIR.sub("", texto).strip(), [p for p in POR_COBRIR.findall(texto) if p and not NADA.fullmatch(p)]
 
 
 def guardar_resposta(tool_context: ToolContext, de: str, area: str, texto: str, por_cobrir: list[str] | None = None) -> None:
@@ -162,7 +165,7 @@ def entregar(contexto: Any, texto: str) -> None:
 
 
 # Quantas vezes, por pedido, se recusa uma entrega por faltar uma parte. Depois entrega-se o que há.
-MAX_RECUSAS = 2
+MAX_RECUSAS = 1
 
 
 def _recusar(tool_context: ToolContext, falta: list[str]) -> dict[str, Any] | None:
@@ -172,8 +175,9 @@ def _recusar(tool_context: ToolContext, falta: list[str]) -> dict[str, Any] | No
         return None
     tool_context.state[chave] = recusas + 1
     return {"status": "error", "error": (
-        f"Not finished: no answer yet to {'; '.join(falta)}. Ask the agent or the area that owns it, with only that "
-        "part. If you already did, or no area handles it, finish again with entregar_respostas and say so in \"nota\".")}
+        f"Not finished: no answer yet to {'; '.join(falta)}. If the person asked for it, ask the agent or the area that "
+        "owns it, with only that part; if no area handles it, finish again and say so in \"nota\". If the person didn't "
+        "ask for it, or whoever sent you the request is getting it elsewhere, finish again with an empty list and no nota.")}
 
 
 def entregar_respostas(agentes: list[str], tool_context: ToolContext,
@@ -191,7 +195,7 @@ def entregar_respostas(agentes: list[str], tool_context: ToolContext,
             one in not_covered. Only what the person asked, not what you would add. An empty list when every part is
             answered.
         nota: only when no area handles a part: one sentence for the person, in their language, that says so. It goes
-            after the answers. Don't talk about agents, tools or the platform in it.
+            after the answers. Never for something the person didn't ask. Don't talk about agents, tools or the platform in it.
 
     Returns:
         status. After ok there is nothing left to do.
@@ -210,8 +214,7 @@ def entregar_respostas(agentes: list[str], tool_context: ToolContext,
             "every part once, with every figure, condition and legal article exactly as it came.")}
     # Um agente disse que uma parte não é com ele e não se perguntou a mais ninguém: essa parte ficou por responder.
     por_cobrir = [p for r in respostas.values() for p in r[0].get("por_cobrir") or []]
-    if (por_cobrir and not nota.strip() and all(r["por_cobrir"] for r in _respostas(tool_context))
-            and (recusa := _recusar(tool_context, por_cobrir))):
+    if (por_cobrir and not nota.strip() and len({r["de"] for r in _respostas(tool_context)}) == 1 and (recusa := _recusar(tool_context, por_cobrir))):
         return recusa
     por_area: dict[str, list[str]] = {}
     for nome, (r,) in respostas.items():
@@ -370,7 +373,7 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
             # Próximas chamadas ao mesmo agente continuam a mesma conversa.
             tool_context.state[context_key] = context_id
         events.log("resposta_agente", f"{agent_name}: {answer}", process_id=process_id)
-        answer, por_cobrir = separar_por_cobrir(answer) if reparte else (answer, [])
+        answer, por_cobrir = separar_por_cobrir(answer) if encaminha else (answer, [])
         if encaminha:
             guardar_resposta(tool_context, agent_name, area_do_cartao(card_json), answer, por_cobrir)
         if ref and ref.get("nasceu_com") and answer.strip():

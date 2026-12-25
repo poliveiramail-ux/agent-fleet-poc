@@ -33,13 +33,13 @@ def test_as_regras_vem_no_fim_das_instrucoes_de_todos_os_agentes(home, tmp_path,
     assert chat.INSTRUCAO.endswith(lingua.INSTRUCAO)
 
 
-def test_cada_agente_recebe_da_plataforma_a_lingua_da_pergunta(home, tmp_path):  # noqa: F811
+async def test_cada_agente_recebe_da_plataforma_a_lingua_da_pergunta(home, tmp_path):  # noqa: F811
     agente, juntas = _agente(tmp_path, "especialista"), []
     pedir = SimpleNamespace(append_instructions=juntas.extend)
-    agente.agent.before_model_callback(SimpleNamespace(run_config=pedido(lingua="English")), pedir)
+    await agente.agent.before_model_callback(SimpleNamespace(run_config=pedido(lingua="English")), pedir)
     assert "Reply only in English" in " ".join(juntas)
     juntas.clear()
-    agente.agent.before_model_callback(SimpleNamespace(run_config=pedido()), pedir)
+    await agente.agent.before_model_callback(SimpleNamespace(run_config=pedido()), pedir)
     assert juntas == []
 
 

@@ -97,7 +97,7 @@ def test_a_rececao_so_aceita_um_email():
             chave_pessoa(nome)
 
 
-def test_cada_agente_recebe_da_plataforma_o_email_de_quem_pede(home, tmp_path):  # noqa: F811
+async def test_cada_agente_recebe_da_plataforma_o_email_de_quem_pede(home, tmp_path):  # noqa: F811
     from fleet.builder import FleetAgent
     from test_criador_ciclo import AgenteFalso
 
@@ -107,14 +107,14 @@ def test_cada_agente_recebe_da_plataforma_o_email_de_quem_pede(home, tmp_path): 
     agente = FleetAgent(d, model=AgenteFalso())
     assert "NEVER by their name" in agente.agent.instruction
 
-    def instrucoes(pessoa):
+    async def instrucoes(pessoa):
         juntas: list[str] = []
         config = SimpleNamespace(custom_metadata={"a2a_metadata": {PESSOA_KEY: pessoa}})
-        agente.agent.before_model_callback(SimpleNamespace(run_config=config), SimpleNamespace(append_instructions=juntas.extend))
+        await agente.agent.before_model_callback(SimpleNamespace(run_config=config), SimpleNamespace(append_instructions=juntas.extend))
         return " ".join(juntas)
 
-    assert "ana.silva@empresa.pt" in instrucoes("Ana Silva <ana.silva@empresa.pt>")
-    assert "Ana Silva" not in instrucoes("Ana Silva <ana.silva@empresa.pt>") and instrucoes("Ana Silva") == ""
+    assert "ana.silva@empresa.pt" in await instrucoes("Ana Silva <ana.silva@empresa.pt>")
+    assert "Ana Silva" not in await instrucoes("Ana Silva <ana.silva@empresa.pt>") and await instrucoes("Ana Silva") == ""
 
 
 def test_a_resposta_vai_a_quem_foi_reconhecido_e_nao_ao_reply_to(monkeypatch):

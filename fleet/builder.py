@@ -17,14 +17,15 @@ from google.adk.tools import ToolContext
 from google.adk.tools.skill_toolset import SkillToolset
 from google.genai import types
 
-from . import caminhos, cartoes, catalogo, entradas, execucao, identidade, lingua, registry_client, travao
+from . import caminhos, cartoes, catalogo, entradas, execucao, identidade, lingua, registry_client, revisao, travao
 from .a2a_tools import REPARTE_NOTA, anotar_listados, entregar_respostas, make_a2a_tools, resposta_a_entregar
 from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
 from .events import get_event_logger
-from .process import CONSULTA_KEY, DO_PEDIDO, LINGUA_KEY, PASSO_KEY, PESSOA_KEY, PROCESS_ID_KEY, SIMULAR_KEY, caller_from_a2a_metadata, ensure_process_id, metadado
+from .process import CONSULTA_KEY, DO_PEDIDO, LINGUA_KEY, PASSO_KEY, PESSOA_KEY, PROCESS_ID_KEY, SIMULAR_KEY, cadeia_de_chamadas, caller_from_a2a_metadata, ensure_process_id, metadado
 from .skills import LoadedSkill, load_local_tools, load_skill
 from .telemetry import instrument_app, setup_tracing
+from .texto import texto_de
 
 logger = logging.getLogger(__name__)
 
@@ -319,10 +320,11 @@ class FleetAgent:
             return {"status": "ok", "tipo": tipo, "onde": linha["onde"]}
 
         def registar_sem_dono(pedido: str, motivo: str, tool_context: ToolContext) -> dict[str, Any]:
-            """Logs a request that no area handles (your area's approver is notified).
+            """Logs a request that no area handles, in the portal's pending list. Nobody is notified.
 
             Use it when neither the area's specialists nor any other area's main agent
-            handle the subject. Never make up an answer or create an agent.
+            handle something the person really asked. Never make up an answer or create an agent, and don't
+            promise the person that someone will be notified or will reply.
 
             Args:
                 pedido: the request, as it arrived.
@@ -432,17 +434,18 @@ class FleetAgent:
         text = ""
         content = callback_context.user_content
         if content and content.parts:
-            text = " ".join(p.text for p in content.parts if p.text).replace(REPARTE_NOTA.strip(), "").strip()
+            text = texto_de(content).replace(REPARTE_NOTA.strip(), "").strip()
         caller = caller_from_a2a_metadata(callback_context.run_config)
         canal = f"agent {caller}" if caller else canal_de(getattr(callback_context, "user_id", ""))
         self.events.log("pedido_recebido", f"via {canal}: {text}", tool_context=callback_context)
         return None
 
-    def _before_model(self, callback_context, llm_request):
+    async def _before_model(self, callback_context, llm_request):
         """Junta às instruções o que muda de pedido para pedido: quem pede e os caminhos já descobertos.
 
         Se o principal ou a receção já entregou as respostas dos outros agentes, são elas a resposta: não se chama o modelo."""
         if self.config.encaminha and (pronta := resposta_a_entregar(callback_context)):
+            pronta = await self._rever(callback_context, pronta)
             callback_context.state[LAST_ANSWER_KEY] = pronta
             return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=pronta)]))
         if texto := identidade.de_quem_e(metadado(callback_context.run_config, PESSOA_KEY)):
@@ -452,6 +455,17 @@ class FleetAgent:
         if self.calls_agents and (texto := caminhos.instrucao(self.config.name, self.stage)):
             llm_request.append_instructions([texto])
         return None
+
+    async def _rever(self, callback_context, pronta: str) -> str:
+        """Quem está mais perto da pessoa lê a resposta inteira; um agente chamado por outro ou num processo não."""
+        contexto = callback_context.run_config
+        if cadeia_de_chamadas(contexto) or metadado(contexto, PASSO_KEY):
+            return pronta
+        revista = await revisao.rever(self.agent.canonical_model, self.agent.generate_content_config,
+                                      texto_de(callback_context.user_content), pronta)
+        if revista != pronta:
+            self.events.log("resposta_revista", f"antes: {pronta}", tool_context=callback_context)
+        return revista
 
     def _after_model(self, callback_context, llm_response):
         """Guarda o último texto do modelo, para registar a resposta enviada."""
