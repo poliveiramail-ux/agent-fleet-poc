@@ -208,10 +208,12 @@ class Pergunta(BaseLlm):
 
     model: str = "pergunta"
     vistos: list = []
+    respondeu: list = []
 
     async def generate_content_async(self, llm_request, stream=False):
         ditas = [p.text for c in llm_request.contents if c.role == "user" for p in c.parts if p.text]
         self.vistos.append(ditas)
+        self.respondeu.append(protocolo.RESPONDEU_INSTRUCAO in str(llm_request.config.system_instruction))
         yield texto(f"Marcado: {ditas[-1]}") if "3 a 7" in ditas[-1] else chama("pedir_informacao", resposta="Que dias queres?")
 
 
@@ -223,6 +225,9 @@ async def test_uma_pergunta_fica_a_espera_e_a_resposta_continua_a_tarefa(servido
     fim = await enviar(card, pedido_a2a("de 3 a 7 de agosto", {}, r.context_id, r.pergunta))
     assert fim.texto.endswith("Marcado: de 3 a 7 de agosto") and not fim.pergunta and fim.context_id == r.context_id
     assert "marca férias" in str(modelo.vistos[-1])  # é a mesma conversa
+    assert modelo.respondeu == [False, True]
+    await enviar(card, pedido_a2a("e outra vez de 3 a 7", {}, r.context_id))
+    assert modelo.respondeu[-1] is False  # só a seguir à pergunta
 
 
 async def test_se_a_tarefa_ja_nao_existe_comeca_outra(servidores, tmp_path):
@@ -231,9 +236,58 @@ async def test_se_a_tarefa_ja_nao_existe_comeca_outra(servidores, tmp_path):
     assert "Marcado" in r.texto and not r.pergunta
 
 
+@pytest.mark.parametrize("papel", ["especialista", "principal", "rececao"])
+def test_a_regra_das_perguntas_vai_com_a_ferramenta(tmp_path, papel):
+    d = tmp_path / papel
+    d.mkdir()
+    (d / "agent.yaml").write_text(f"name: {papel}\ndescription: x\narea: RH\npapel: {papel}\ninstruction: Ajuda.\n", encoding="utf-8")
+    agente = FleetAgent(d, model=Lento()).agent
+    tem = protocolo.pedir_informacao in agente.tools
+    assert tem == (protocolo.PERGUNTA_INSTRUCAO in agente.instruction) == (papel != "rececao")
+
+
 def test_num_passo_de_um_processo_nao_se_pergunta():
     ctx = SimpleNamespace(state={}, invocation_id="i", run_config=SimpleNamespace(custom_metadata={"a2a_metadata": {"passo": "2"}}))
     assert protocolo.pedir_informacao("Que dias?", ctx)["status"] == "error" and not ctx.state
+
+
+class Pensa(BaseLlm):
+    """Pensa, chama uma ferramenta e responde. Guarda as instruções e o raciocínio que recebe em cada chamada."""
+
+    model: str = "pensa"
+    pedidos: list = []
+
+    async def generate_content_async(self, llm_request, stream=False):
+        partes = [p for c in llm_request.contents for p in c.parts]
+        self.pedidos.append((str(llm_request.config.system_instruction), [p.text for p in partes if p.thought]))
+        n = len(self.pedidos)
+        r = texto("feito") if partes[-1].function_response else chama("nada")
+        r.content.parts.insert(0, types.Part(text=f"penso {n}", thought=True, thought_signature=b"x"))
+        yield r
+
+
+async def test_o_raciocinio_nunca_volta_com_outras_instrucoes(servidores, tmp_path, monkeypatch):
+    """O Claude recusa (400) o raciocínio feito com outras instruções; as nossas mudam de pedido para pedido."""
+    from fleet import caminhos
+
+    voltas = []
+
+    def nada() -> dict:
+        """Does nothing."""
+        voltas.append(1)
+        return {"ok": True}
+
+    modelo = Pensa(pedidos=[])
+
+    monkeypatch.setattr(FleetAgent, "calls_agents", True)
+    # Os caminhos mudam a meio do pedido, e a língua de um pedido para o outro.
+    monkeypatch.setattr(caminhos, "instrucao", lambda *a: f"caminhos {len(voltas)}")
+    card, *_ = await agente(servidores, tmp_path, modelo, mudar=lambda fa: fa.agent.tools.append(nada))
+    r = await enviar(card, pedido_a2a("olá", {"lingua": "Portuguese"}))
+    await enviar(card, pedido_a2a("hello", {"lingua": "English"}, r.context_id))
+    (s1, p1), (s2, p2), (s3, p3), (s4, p4) = modelo.pedidos
+    assert s1 == s2 != s3 == s4 and "caminhos 1" in s3
+    assert (p1, p2, p3, p4) == ([], ["penso 1"], [], ["penso 3"])
 
 
 # --- o cartão -----------------------------------------------------------------------

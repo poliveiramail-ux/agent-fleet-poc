@@ -178,6 +178,33 @@ async def enviar(card_json: dict[str, Any], request: SendMessageRequest) -> Resp
 
 
 # --- servir um agente nosso ---------------------------------------------------------
+# Regra da plataforma, para todos os agentes que têm pedir_informacao: sem ela, o modelo escreve muitas vezes a
+# pergunta como texto normal, e o pedido acaba como concluído.
+PERGUNTA_INSTRUCAO = """
+WHEN YOUR REPLY ASKS THE PERSON FOR SOMETHING. This wins over your other instructions:
+- Before you write a reply, check: does it ask the person for something, or say that you need to know something from
+  them, to answer or finish this request? If so, don't write it as text: call pedir_informacao with the whole reply,
+  including everything you can already answer.
+- It doesn't have to be a question mark: "to tell you how many days you have, I need to know the child's age" asks too.
+- Ask only for what changes the answer and neither the request nor your tools give. If you can answer in full for every
+  case, do that and ask nothing.
+- A condition is not a question. When all that is missing is whether the person meets one (they told the company in
+  time, they have the proof), state the condition and finish: don't ask if they meet it.
+- Say first everything you can already answer, such as the rule or the limits for each case, and only then ask.
+- An offer of more help, or telling the person to contact someone, is not a question: write that reply as usual.
+- If pedir_informacao gives an error, do what the error says.
+"""
+
+
+# Junta-se às instruções quando o pedido anterior da conversa acabou numa pergunta.
+RESPONDEU_INSTRUCAO = """
+Your last reply in this conversation asked the person for something, and this message may be their answer. If it is,
+finish now with what they told you. Don't ask whether they meet a condition, and don't ask again for anything you
+already asked: say what applies in each case. Ask another question only if you can't say anything useful without it, or if your instructions want a
+confirmation before you do something.
+"""
+
+
 def pedir_informacao(resposta: str, tool_context: ToolContext) -> dict[str, Any]:
     """Ends your turn with a question to the person, when you can't finish without something only they can tell you.
 
@@ -201,6 +228,17 @@ def pedir_informacao(resposta: str, tool_context: ToolContext) -> dict[str, Any]
 
 def marcar_pergunta(contexto: Any) -> None:
     contexto.state[PERGUNTA_KEY] = True
+
+
+def respondeu(contexto: Any) -> bool:
+    """O pedido anterior desta conversa acabou numa pergunta."""
+    return bool(contexto.state.get(f"temp:{PERGUNTA_KEY}_anterior:{contexto.invocation_id}"))
+
+
+def comecar_pedido(contexto: Any) -> None:
+    """No início de cada pedido: guarda se o anterior acabou numa pergunta, e este começa sem nenhuma."""
+    contexto.state[f"temp:{PERGUNTA_KEY}_anterior:{contexto.invocation_id}"] = bool(contexto.state.get(PERGUNTA_KEY))
+    contexto.state[PERGUNTA_KEY] = False
 
 
 def pergunta_a_entregar(contexto: Any) -> str:
