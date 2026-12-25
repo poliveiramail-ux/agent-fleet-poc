@@ -201,9 +201,15 @@ right area and pass it on with call_agent; reply to the requester with its answe
 """
 
 
+# Uma skill pode ter sido ensinada depois: as instruções do agente não falam dela, e dizem muitas vezes que ele só faz outra coisa.
 SKILLS_INSTRUCTION = """
-Some of your tools belong to your skills. Before you do work that one of your skills covers, load it with load_skill and
-follow its instructions; don't use its tools without them.
+YOUR SKILLS. They are part of your work, as much as what is written above:
+{lista}
+What is written above may be older than a skill. If it says that you only do something else, that you can't do or change something, or that such a
+request is not for you, that doesn't apply to what a skill covers: never refuse it or send the person elsewhere for that reason.
+So, before you answer any request, see if one of your skills covers it, or a part of it. If so, load it first with load_skill and follow its
+instructions, also to know what to ask when something is missing. Don't use its tools without them.
+Everything above about whose data a person may see, how people are recognised and what needs an approval still applies.
 """
 
 
@@ -467,7 +473,9 @@ class FleetAgent:
         if cfg.gatilhos and not cfg.encaminha:
             instruction += "\n" + ENTRADA_INSTRUCTION
         if self.skills:
-            instruction += "\n" + SKILLS_INSTRUCTION
+            lista = "\n".join(f"- {s.skill.name}: {s.description}" for s in self.skills)
+            # Sem chavetas: o ADK trocava {x} pelo valor de x na sessão.
+            instruction += "\n" + SKILLS_INSTRUCTION.format(lista=lista.replace("{", "(").replace("}", ")"))
         if self.stage != catalogo.STAGE_PRODUCAO:
             instruction += "\n" + TEST_INSTRUCTION
         if cfg.papel != "rececao":
