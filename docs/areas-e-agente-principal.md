@@ -66,8 +66,8 @@ A2A call, so it isn't lost when an agent rewords the request.
 - If it isn't sure which area is the owner, it asks the requester; if it can't (e.g. it
   came by email), it uses `enviar_para_triagem`: a `triagem` pending item is left for a person.
 - If no area handles the request, it uses `registar_sem_dono`: a `sem_dono` pending item
-  is left with the area that received it, for that area's approver to decide. An agent is
-  never created automatically because of it. Before logging, a model checks that the person really
+  in the `Pendentes` tab, which the portal lists in **Pending**, under "Requests no area handles". A person decides
+  there whether a new agent or skill makes sense. An agent is never created automatically because of it. Before logging, a model checks that the person really
   asked for it.
 - When the chat reception finds no area for a request, no main agent gets it, so the reception logs it itself: a
   `sem_dono` pending item with no area. Its process number leads to the conversation in Monitoring.

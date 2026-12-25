@@ -16,7 +16,8 @@ Tipos:
                   aprovadores (ou não tem aprovador). Fica em rascunho até um
                   administrador acrescentar a área.
   sem_dono        um pedido que nenhuma área trata. Nunca se cria um agente sozinho
-                  por causa disto: o aprovador da área que o recebeu decide.
+                  por causa disto: uma pessoa vê-os no menu Pending do portal e decide se vale a
+                  pena criar um agente ou uma skill (Pedro, 2026-12-25).
   triagem         um pedido em que o agente principal não tem a certeza de que área é
                   dono. Fica para uma pessoa encaminhar.
   ferramenta_em_falta   um agente precisa de uma ferramenta que não está no catálogo:
@@ -43,7 +44,7 @@ logger = logging.getLogger(__name__)
 
 SEPARADOR = "Pendentes"
 COLUNAS = ["em", "tipo", "area", "agente", "detalhe", "estado", "processo"]
-ABERTO = "aberto"
+ABERTO, FECHADO = "aberto", "fechado"
 AREA_EM_FALTA, SEM_DONO, TRIAGEM = "area_em_falta", "sem_dono", "triagem"
 FERRAMENTA_EM_FALTA, PERMISSAO_EM_FALTA = "ferramenta_em_falta", "permissao_em_falta"
 
@@ -165,6 +166,52 @@ def requisitos_em_falta() -> list[dict[str, str]]:
                 "de": c.nome, "ligacao": f"#{c.tipo}/{c.nome}",
             })
     return sorted(out, key=lambda x: x["desde"])
+
+
+# O portal volta a pedir a lista muitas vezes, e a Google limita as leituras por minuto.
+LER_A_CADA = 60
+_lidos: dict[str, Any] = {"em": 0.0, "sheet": None, "linhas": []}
+
+
+def _da_sheet() -> list[dict[str, Any]]:
+    sheet_id = definicoes.aprovadores_sheet_id()
+    if not sheet_id:
+        return []
+    if _lidos["sheet"] != sheet_id or time.time() - _lidos["em"] > LER_A_CADA:
+        linhas = _separador().get_all_records(numericise_ignore=["all"])
+        _lidos.update(em=time.time(), sheet=sheet_id, linhas=linhas)
+    return _lidos["linhas"]
+
+
+def sem_dono() -> list[dict[str, Any]]:
+    """Os pedidos que nenhuma área trata e que ainda ninguém analisou, do mais recente para o mais antigo."""
+    abertos = [{c: str(linha.get(c) or "") for c in COLUNAS} for linha in [*_da_sheet(), *listar_locais()]
+               if linha.get("tipo") == SEM_DONO and str(linha.get("estado") or ABERTO).strip().lower() == ABERTO]
+    return sorted(abertos, key=lambda x: x["em"], reverse=True)
+
+
+def fechar(em: str, processo: str, detalhe: str) -> None:
+    """Alguém analisou este pedido sem dono. LookupError se não estiver (ainda) onde se guardam."""
+    def e_este(linha: dict[str, Any]) -> bool:
+        return (linha.get("tipo") == SEM_DONO and (str(linha.get("em")), str(linha.get("processo") or ""), str(linha.get("detalhe") or ""))
+                == (em, processo, detalhe))
+
+    if not definicoes.aprovadores_sheet_id():
+        linhas = listar_locais()
+        if not any(map(e_este, linhas)):
+            raise LookupError("That request is no longer in the list.")
+        _ficheiro().unlink()
+        _guardar([{**linha, "estado": FECHADO} if e_este(linha) else linha for linha in linhas])
+        return
+    ws = _separador()
+    linhas = ws.get_all_records(numericise_ignore=["all"])
+    numeros = [i for i, linha in enumerate(linhas, 2) if e_este(linha)]  # a linha 1 é o cabeçalho
+    if not numeros:
+        raise LookupError("That request isn't in the approvers Sheet yet. Try again in a minute.")
+    coluna = ws.row_values(1).index("estado") + 1
+    for n in numeros:
+        ws.update_cell(n, coluna, FECHADO)
+    _lidos["em"] = 0.0
 
 
 def listar_locais() -> list[dict[str, Any]]:

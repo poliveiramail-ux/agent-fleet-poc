@@ -59,3 +59,43 @@ def test_sem_sheet_ficam_no_ficheiro(folha, monkeypatch):
     monkeypatch.setattr(pendentes.definicoes, "aprovadores_sheet_id", lambda: "")
     assert pendentes.enviar_guardados() == 0
     assert len(pendentes.listar_locais()) == 1
+
+
+def test_uma_pessoa_ve_os_pedidos_sem_dono_e_fecha_os(folha, monkeypatch):
+    class ComLeitura(Folha):
+        leituras = 0
+
+        def get_all_records(self, **_):
+            self.leituras += 1
+            return [dict(zip(pendentes.COLUNAS, linha)) for linha in self.linhas]
+
+        def row_values(self, _):
+            return pendentes.COLUNAS
+
+        def update_cell(self, linha, coluna, valor):
+            self.linhas[linha - 2][coluna - 1] = valor
+
+    f = ComLeitura()
+    monkeypatch.setattr(pendentes, "_separador", lambda: f)
+    monkeypatch.setitem(pendentes._lidos, "sheet", None)
+    pendentes.registar(pendentes.SEM_DONO, "", "rececao_chat", "um portátil", "p-1")
+    pendentes.registar(pendentes.TRIAGEM, "Férias", "principal", "x", "p-2")
+    pendentes.registar(pendentes.SEM_DONO, "Férias", "principal", "salário", "p-3")
+    assert {p["detalhe"] for p in pendentes.sem_dono()} == {"um portátil", "salário"}
+    pendentes.sem_dono()
+    assert f.leituras == 1  # a Google limita as leituras por minuto
+
+    p = next(p for p in pendentes.sem_dono() if p["processo"] == "p-1")
+    pendentes.fechar(p["em"], p["processo"], p["detalhe"])
+    assert [p["detalhe"] for p in pendentes.sem_dono()] == ["salário"]
+    with pytest.raises(LookupError):
+        pendentes.fechar(p["em"], "p-9", "outro")
+
+
+def test_sem_sheet_fecha_se_no_ficheiro(folha, monkeypatch):
+    folha.em_baixo = True
+    pendentes.registar(pendentes.SEM_DONO, "", "rececao_chat", "um portátil", "p-1")
+    monkeypatch.setattr(pendentes.definicoes, "aprovadores_sheet_id", lambda: "")
+    (p,) = pendentes.sem_dono()
+    pendentes.fechar(p["em"], p["processo"], p["detalhe"])
+    assert pendentes.sem_dono() == [] and pendentes.listar_locais()[0]["estado"] == "fechado"
