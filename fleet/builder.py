@@ -18,7 +18,7 @@ from google.genai import types
 
 from . import caminhos, cartoes, catalogo, chave, entradas, execucao, identidade, lingua, registry_client, revisao, travao
 from .a2a_tools import (REPARTE_NOTA, anotar_listados, entregar_em_vez_de, entregar_respostas, make_a2a_tools,
-                        marcar_por_dizer, marcar_sem_dono, nota_a_entregar, resposta_a_entregar)
+                        marcar_por_dizer, marcar_sem_dono, nota_a_entregar, resposta_a_entregar, respostas_recebidas)
 from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
 from .events import get_event_logger
@@ -351,9 +351,10 @@ class FleetAgent:
             """
             if principal and not await revisao.foi_pedido(
                     self.agent.canonical_model, self.agent.generate_content_config, area,
-                    texto_de(getattr(tool_context, "user_content", None)), f"{pedido.strip()} ({motivo.strip()})"):
+                    texto_de(getattr(tool_context, "user_content", None)), f"{pedido.strip()} ({motivo.strip()})",
+                    respostas_recebidas(tool_context)):
                 return {"status": "error", "error": (
-                    "Not logged: the person didn't ask for that. If the answers you have cover what they asked, finish with "
+                    "Not logged: the person didn't ask for that, or an answer you already have deals with it. If the answers you have cover what they asked, finish with "
                     "entregar_respostas, without nota, and don't mention it.")}
             return _registar(pendentes.SEM_DONO, pedido, motivo, tool_context)
 

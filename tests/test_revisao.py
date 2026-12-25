@@ -57,7 +57,11 @@ async def test_o_que_nao_faz_falta_pode_sair_todo():
 
 async def test_so_se_regista_sem_dono_o_que_a_pessoa_pediu():
     async def pedido(diz, pergunta="Posso passar férias?"):
-        return await revisao.foi_pedido(Revisor(diz=diz, pedidos=[]), None, "Férias", pergunta, "regras da empresa")
+        modelo = Revisor(diz=diz, pedidos=[])
+        r = await revisao.foi_pedido(modelo, None, "Férias", pergunta, "regras da empresa", ["Pode, até 30 de abril."])
+        if modelo.pedidos:  # vê também o que já foi respondido
+            assert "até 30 de abril" in modelo.pedidos[0].contents[0].parts[0].text
+        return r
 
     assert not await pedido("VERDICT: NO")
     for diz in ("VERDICT: YES", "erro", "não sei"):  # na dúvida, o pedido não se perde
