@@ -42,9 +42,16 @@ class Passa(BaseLlm):
             yield _text(f"Resumo. {feitas[0].response.get('error', '')}")
 
 
+def _meta(request):
+    from google.protobuf.json_format import MessageToDict
+
+    return MessageToDict(request).get("metadata") or MessageToDict(request.message).get("metadata") or {}
+
+
 async def pedir(rede, monkeypatch, tmp_path, chamar, entregar):  # noqa: F811
     async def enviar(card_json, request):
         rede.enviado = request.message.parts[0].text
+        rede.partes = {**getattr(rede, "partes", {}), card_json["name"]: _meta(request).get("parte", "")}
         return RESPOSTAS[card_json["name"]], "ctx"
 
     monkeypatch.setattr(a2a_tools, "enviar", enviar)
@@ -251,3 +258,53 @@ async def test_a_rececao_do_chat_entrega_a_resposta_da_area_palavra_por_palavra(
     r = await chat.Chat(model=RececaoQueResume()).pedido("ana@empresa.pt", "Ana", "pergunta", "c1")
     assert r["resposta"] == RESPOSTAS["principal_juridico"] and r["areas"] == ["Jurídico"]
 
+
+
+def _com(ctx, por_area):
+    for nome, area, texto in por_area:
+        a2a_tools.guardar_resposta(ctx, nome, area, texto)
+    return ctx
+
+
+SALDO, LEI = ("saldos", "Férias", "Tem 4 dias."), ("p_juridico", "Jurídico", "Até 30 de abril, por acordo.")
+
+
+def test_se_o_principal_reescreve_seguem_as_respostas_como_vieram():
+    ctx = _com(_ctx(), [SALDO, LEI])
+    assert a2a_tools.entregar_em_vez_de("Tem 4 dias. Confirme com a chefia.", ctx)
+    assert a2a_tools.resposta_a_entregar(ctx) == "**Férias**\n\nTem 4 dias.\n\n**Jurídico**\n\nAté 30 de abril, por acordo."
+
+
+def test_fica_o_texto_do_principal_quando_diz_o_que_nao_esta_nas_respostas():
+    assert not a2a_tools.entregar_em_vez_de("Olá.", _ctx())  # ninguém respondeu
+    assert not a2a_tools.entregar_em_vez_de("Tem 4 dias. Que dias quer marcar?", _com(_ctx(), [SALDO]))
+    ctx = _com(_ctx(), [SALDO])
+    a2a_tools.marcar_por_dizer(ctx)  # um agente falhou, ou registou um pedido sem dono
+    assert not a2a_tools.entregar_em_vez_de("Tem 4 dias. Do salário não trata nenhuma área.", ctx)
+    assert not a2a_tools.entregar_em_vez_de("Junto as duas.", _com(_ctx(), [LEI, (*LEI[:2], "Outra.")]))
+
+
+def test_quem_recebe_so_uma_parte_nao_comenta_o_resto():
+    from types import SimpleNamespace
+
+    ctx = _com(_ctx(), [LEI])
+    ctx.run_config = SimpleNamespace(custom_metadata={"a2a_metadata": {"parte": "1", "caller": "principal_ferias"}})
+    a2a_tools.marcar_por_dizer(ctx)
+    assert a2a_tools.entregar_em_vez_de("Até 30 de abril. Não consegui o saldo.", ctx)
+    assert a2a_tools.entregar_respostas(["p_juridico"], ctx, ["saldo"], "Falta o saldo.")["status"] == "ok"
+    assert a2a_tools.nota_a_entregar(ctx) == ""
+
+
+async def test_o_principal_que_escreve_por_si_entrega_as_respostas(rede, monkeypatch, tmp_path):  # noqa: F811
+    class Escreve(Passa):
+        async def generate_content_async(self, llm_request, stream=False):
+            async for r in super().generate_content_async(llm_request, stream):
+                chamada = r.content.parts[0].function_call
+                yield _text("Resumo meu, com conselhos.") if chamada and chamada.name == "entregar_respostas" else r
+
+    monkeypatch.setattr("test_entrega.Passa", Escreve)
+    os_dois = ["saldos_ferias", "principal_juridico"]
+    r, *_ = await pedir(rede, monkeypatch, tmp_path, os_dois, os_dois)
+    assert r["resposta"] == f"**Férias**\n\n{RESPOSTAS['saldos_ferias']}\n\n**Jurídico**\n\n{RESPOSTAS['principal_juridico']}"
+    # Só o principal de outra área é que fica a saber que recebe uma parte.
+    assert rede.partes == {"saldos_ferias": "", "principal_juridico": "1"}
