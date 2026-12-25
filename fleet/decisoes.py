@@ -71,10 +71,11 @@ def _mensagem(d: dict[str, Any], ctx: Any, na_pagina: dict[str, float]) -> str:
 
 
 def confirmar(decisoes: list[dict[str, Any]], ctx: Any, anteriores: list[dict[str, Any]] | None = None,
-              na_pagina: dict[str, float] | None = None) -> tuple[list[dict[str, Any]], list[str]]:
+              na_pagina: dict[str, float] | None = None, com_a_ultima: bool = False) -> tuple[list[dict[str, Any]], list[str]]:
     """(as decisões que a pessoa tomou, com a mensagem dela; o que dizer ao assistente sobre as outras).
 
     anteriores: as que já foram confirmadas e guardadas. na_pagina: quando a página explicou um ponto à pessoa.
+    com_a_ultima: junta a última mensagem dela, com que confirmou o resumo: é muitas vezes aí que dá a razão.
     """
     guardadas = {_chave(d): d for d in anteriores or [] if d.get("mensagem")}
     validas, erros = [], []
@@ -85,6 +86,9 @@ def confirmar(decisoes: list[dict[str, Any]], ctx: Any, anteriores: list[dict[st
                 mensagem = f"{guardada['mensagem']} / {mensagem}"
             elif guardada:
                 mensagem = guardada["mensagem"]
+            ultima = [texto.strip() for _, pessoa, texto in _falas(ctx) if pessoa][-1]
+            if com_a_ultima and ultima not in mensagem:
+                mensagem = f"{mensagem} / {ultima}"
             validas.append({**d, "mensagem": mensagem})
         elif guardada:
             validas.append(guardada)

@@ -234,6 +234,19 @@ def test_a_razao_dada_mais_tarde_junta_se_a_decisao():
         assert outra["mensagem"] == d["mensagem"] and not erros
 
 
+def test_a_razao_dada_ao_confirmar_o_resumo_fica_no_historico():
+    from fleet import decisoes
+
+    c = Conversa()
+    decisoes.mostrar(c, [P])
+    c.diz("model", "O saldos já faz isto.")
+    c.diz("user", "Quero manter os dois")
+    c.diz("model", "Resumo. Posso criar?")
+    c.diz("user", "Sim, é só até março")
+    [d], _ = decisoes.confirmar([{**P, "palavras": "quero manter os dois"}], c, com_a_ultima=True)
+    assert d["mensagem"] == "Quero manter os dois / Sim, é só até março"
+
+
 async def test_numa_conversa_real_do_adk(home, modelo):  # noqa: F811
     """Com o Runner do ADK: a decisão inventada é recusada; a escrita pela pessoa, no turno seguinte, vale."""
     from typing import AsyncGenerator

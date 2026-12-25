@@ -344,7 +344,7 @@ async def _verificar(erros: list[str], decisoes: list[dict[str, Any]], ctx: Any,
         return ""
     encontrados = {(p["com"], p["problema"]) for p in r["pontos"]}
     decisoes, inventadas = decisoes_da_pessoa.confirmar(
-        [d for d in decisoes if (d.get("com"), d.get("problema")) in encontrados], ctx)
+        [d for d in decisoes if (d.get("com"), d.get("problema")) in encontrados], ctx, com_a_ultima=True)
     erros += inventadas
     decisoes_da_pessoa.mostrar(ctx, r["pontos"])
     if abertos := sobreposicao.por_decidir(r["pontos"], decisoes):
