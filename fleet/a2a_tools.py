@@ -172,9 +172,9 @@ def entregar_respostas(agentes: list[str], tool_context: ToolContext,
     falta = [str(p) for p in partes_sem_resposta or [] if str(p).strip()]
     if falta and not nota.strip() and (recusa := _recusar(tool_context, falta)):
         return recusa
-    # A nota só serve para uma parte sem dono, e essa fica sempre registada.
-    sem_dono, recusada = (f"{_chave_entrega(tool_context)}:{k}" for k in ("sem_dono", "nota_recusada"))
-    if nota.strip() and not tool_context.state.get(sem_dono) and not tool_context.state.get(recusada):
+    # A nota só serve para uma parte sem resposta, e essa passa sempre por registar_sem_dono.
+    com_nota, recusada = (f"{_chave_entrega(tool_context)}:{k}" for k in ("com_nota", "nota_recusada"))
+    if nota.strip() and not tool_context.state.get(com_nota) and not tool_context.state.get(recusada):
         tool_context.state[recusada] = True
         return {"status": "error", "error": (
             "nota is only for something the person asked and that no area handles, and no such part was logged. If there is "
@@ -206,15 +206,20 @@ def entregar_respostas(agentes: list[str], tool_context: ToolContext,
     return {"status": "ok"}
 
 
-def marcar_sem_dono(contexto: Any) -> None:
+def marcar_sem_dono(contexto: Any, pedido: str) -> None:
     """Ficou registada uma parte que nenhuma área trata: a nota no fim da resposta pode dizê-lo."""
-    contexto.state[f"{_chave_entrega(contexto)}:sem_dono"] = True
-    marcar_por_dizer(contexto)
+    contexto.state[f"{_chave_entrega(contexto)}:registados"] = [*registados(contexto), pedido]
+    permitir_nota(contexto)
+
+
+def registados(contexto: Any) -> list[str]:
+    """O que ficou registado neste pedido como sem dono ou para triagem."""
+    return list(contexto.state.get(f"{_chave_entrega(contexto)}:registados") or [])
 
 
 def permitir_nota(contexto: Any) -> None:
-    """Uma área trata do assunto mas não tem a informação: a nota pode dizê-lo, sem nada registado."""
-    contexto.state[f"{_chave_entrega(contexto)}:sem_dono"] = True
+    """Uma parte ficou sem resposta, porque ninguém trata dela ou porque a área não tem a informação: a nota di-lo."""
+    contexto.state[f"{_chave_entrega(contexto)}:com_nota"] = True
     marcar_por_dizer(contexto)
 
 

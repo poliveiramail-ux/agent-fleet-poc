@@ -55,6 +55,21 @@ async def test_o_que_nao_faz_falta_pode_sair_todo():
     assert await rever("DELETE: 1, 2", "Não sei. Contacte os RH.") == ""  # o principal pergunta então a outra área
 
 
+async def test_a_nota_nao_diz_que_ficou_registado_o_que_nao_ficou():
+    async def nota(diz, registados=()):
+        modelo = Revisor(diz=diz, pedidos=[])
+        r = await revisao.rever_nota(modelo, None, "Jurídico", "E depois do prazo?", "Nenhuma área trata disto; ficou registado.",
+                                     "Pode gozar até 30 de abril.", list(registados))
+        return r, modelo.pedidos[0].contents[0].parts[0].text
+
+    r, texto = await nota("NOTE: As fontes não dizem o que acontece depois.\nVERDICT: REWRITE")
+    assert r == "As fontes não dizem o que acontece depois."
+    assert "<logged>\nNOTHING\n" in texto and "até 30 de abril" in texto
+    r, texto = await nota("VERDICT: KEEP", ["salário"])
+    assert r.startswith("Nenhuma área") and "<logged>\n- salário\n" in texto
+    assert (await nota("VERDICT: REWRITE"))[0].startswith("Nenhuma área")  # sem frase nova, fica a que havia
+
+
 async def test_so_se_regista_sem_dono_o_que_e_mesmo_de_ninguem():
     async def falta(diz, pergunta="Posso passar férias?"):
         modelo = Revisor(diz=diz, pedidos=[])
@@ -64,7 +79,7 @@ async def test_so_se_regista_sem_dono_o_que_e_mesmo_de_ninguem():
             assert "até 30 de abril" in texto and "- Férias: Saldos de cada pessoa" in texto
         return r
 
-    assert await falta("VERDICT: ANSWERED") == revisao.RESPONDIDO
+    assert await falta("VERDICT: ANSWERED") == await falta("VERDICT: NOT_ASKED") == revisao.RESPONDIDO
     assert await falta("VERDICT: HANDLED") == revisao.SEM_INFORMACAO
     for diz in ("VERDICT: NOBODY", "erro", "não sei"):  # na dúvida, o pedido não se perde
         assert await falta(diz) == revisao.SEM_DONO
