@@ -74,8 +74,13 @@ def _chave_entrega(contexto: Any) -> str:
 # A linha com que um especialista diz, a quem reparte o pedido, que uma parte não é com ele. A pessoa nunca a vê.
 POR_COBRIR = re.compile(r"^[ \t*_`>#-]*NOT COVERED:[ \t*_`]*(.*?)[ \t*_`]*$\n?", re.M | re.I)
 
+# A linha com que um passo de um processo diz como acabou (fleet/execucao.py).
+FIM_DE_PASSO = re.compile(r"^[ \t*_`>#-]*RESULT:[ \t*_`]*(?:DONE|WAITING FOR|MISSING|FAILED)\b.*$\n?", re.M)
+
 # "NOT COVERED: none" quer dizer que não falta nada.
-NADA = re.compile(r"[\W_]*(none|nothing|n/?a|not applicable|nenhuma?|nada)\b(?: (?:of it|parts?|parte))?[\W_]*", re.I)
+NADA = re.compile(r"[\W_]*(none|nothing|n/?a|not applicable|nenhuma?|nada)\b(?: (?:of it|parts?|parte))?[\W_]*"
+                  # Às vezes diz por extenso que não falta nada: "none of the parts fall outside", "nenhuma parte ficou fora".
+                  r"|[\W_]*(?:(?:none|no|nenhuma)(?: of the| das)? part[es]*|nothing|nada)\b.*\b(?:outside|out of|fora)\b.*", re.I)
 
 
 # Vai no fim do pedido, e não nas instruções do especialista: junto da pergunta pesa mais do que as regras dele.
@@ -85,7 +90,8 @@ REPARTE_NOTA = """
 already answering that part. Answer yours only. Don't mention the other part, don't say that you can't answer or
 confirm it, and don't send the person to HR for it, even if your instructions tell you to. Tell me instead, in one extra
 last line that the person won't see, always starting with these two English words:
-NOT COVERED: the part that is not your job]"""
+NOT COVERED: the part that is not your job
+Leave that line out if the whole request is your job.]"""
 
 
 def separar_por_cobrir(texto: str) -> tuple[str, list[str]]:
@@ -419,6 +425,8 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
             tool_context.state[context_key] = context_id
         tool_context.state[task_key] = pergunta
         events.log("resposta_agente", f"{agent_name}: {answer}", process_id=process_id)
+        if PASSO_KEY not in meta:  # fora de um processo, a linha do resultado de um passo não diz nada a ninguém
+            answer = FIM_DE_PASSO.sub("", answer).strip()
         answer, por_cobrir = separar_por_cobrir(answer) if encaminha else (answer, [])
         # O principal revê o que a sua área responde; as outras áreas já reviram o seu.
         if rever and answer.strip() and not e_principal(card_json):

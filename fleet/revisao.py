@@ -27,20 +27,22 @@ What the other areas do:
 {outras}
 
 The answer has one numbered sentence per line. Go through them one by one. Delete:
-A. every sentence about a subject that isn't in what your area's cards say it does. The usual ones say that
-   the subject can't be answered or confirmed, that it isn't covered or isn't in the data, or that the person should
-   contact HR or someone else about it. Rules and facts about that subject go too. It is for another area to answer;
+A. every sentence about a subject that isn't in what your area's cards say it does: rules and facts about it, that it
+   can't be answered or confirmed, that it isn't in the data, or that the person should contact someone about it. It is
+   for another area to answer. Go by the subject, never by the wording: "I can't confirm X" goes only if X is another
+   area's subject. The subject is the kind of information: what the law says about holidays belongs to the area that
+   answers about the law, and how many days someone has belongs to the area that has the balances;
 B. every sentence that says something has no answer when the person never asked about that thing;
 C. every sentence about how the request was split or who answers which part;
 D. every sentence that only promises that someone will be notified or will get back to the person.
 
 Keep everything else:
+- a sentence that says your area can't answer or confirm something that is your area's own kind of information, even if it
+  also says to contact HR or someone else. Without it, the person wouldn't know that this part has no answer;
 - every fact, figure, condition, limit and rule about your area's own subjects, even if the person didn't ask for it;
 - data about somebody else, on your area's own subjects, even if the cards speak of each person's own data: whoever
   answered already checked who may see it. A manager asking about someone in their team is still your area's subject;
 - a refusal to show somebody's data, on your area's own subjects;
-- a sentence that says your area has no answer to something that is your area's own subject, even if it also says to
-  contact HR or someone else;
 - general legal notices about your area's answer, greetings, headings and lists.
 Keep a sentence that also gives a fact, a figure or a rule about your area's own subjects.
 

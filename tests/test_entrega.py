@@ -136,6 +136,10 @@ def test_o_que_um_especialista_nao_cobre_nao_chega_a_pessoa():
     texto, falta = a2a_tools.separar_por_cobrir("Tem 4 dias.\n\n**NOT COVERED: passar dias para o ano seguinte**\nNOT COVERED: subsídio\n")
     assert texto == "Tem 4 dias." and falta == ["passar dias para o ano seguinte", "subsídio"]
     assert a2a_tools.separar_por_cobrir("Tem 4 dias.") == ("Tem 4 dias.", [])
+    for nada in ("none", "nenhuma parte", "nenhuma parte do pedido ficou fora do meu âmbito.",
+                 "none of the parts of this request fall outside my job"):
+        assert a2a_tools.separar_por_cobrir(f"Tem 4 dias.\nNOT COVERED: {nada}") == ("Tem 4 dias.", [])
+    assert a2a_tools.separar_por_cobrir("Tem 4.\nNOT COVERED: no pay for days left")[1] == ["no pay for days left"]
     ctx = _ctx()
     a2a_tools.guardar_resposta(ctx, "saldos", "Férias", texto, falta)
     r = a2a_tools.entregar_respostas(["saldos"], ctx, [])
@@ -146,7 +150,7 @@ def test_o_que_um_especialista_nao_cobre_nao_chega_a_pessoa():
 
 
 async def test_o_principal_recebe_a_parte_o_que_falta(rede, monkeypatch, tmp_path):  # noqa: F811
-    monkeypatch.setitem(RESPOSTAS, "saldos_ferias", "Tem 4 dias.\nNOT COVERED: a lei")
+    monkeypatch.setitem(RESPOSTAS, "saldos_ferias", "Tem 4 dias.\nRESULT: DONE\nNOT COVERED: a lei")
     r, modelo, _ = await pedir(rede, monkeypatch, tmp_path, ["saldos_ferias"], ["saldos_ferias"])
     assert a2a_tools.REPARTE_NOTA in rede.enviado
     chamada = [p.function_response for p in modelo.pedidos[2].contents[-1].parts if p.function_response][0].response
