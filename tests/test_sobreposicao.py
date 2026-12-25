@@ -103,6 +103,21 @@ async def test_as_instrucoes_dos_outros_so_se_leem_para_ver_contradicoes_no_mesm
     assert "REGRA: 22" not in str(comparacao) and "FROTA" not in str(contradicao)
 
 
+async def test_a_quem_cada_um_pede_ajuda_nao_e_contradicao(home, modelo, monkeypatch):  # noqa: F811
+    _agente(home[0], **SALDOS)
+    modelo.relacoes = {"holiday balance": s.TEMA}
+    pedir = s._pedir_ao_modelo
+
+    async def com_assuntos(instrucao, texto, esquema, m):
+        if esquema is not s.Contradicoes:
+            return await pedir(instrucao, texto, esquema, m)
+        return s.Contradicoes(contradicoes=[s.Contradicao(numero=1, regra_nova=a, regra_existente="x", assunto=a)
+                                            for a in ("ajuda", "limite", "origem_dos_dados", "outra_situacao")])
+
+    monkeypatch.setattr(s, "_pedir_ao_modelo", com_assuntos)
+    assert [p["regra_nova"] for p in (await _verificar())["pontos"]] == ["limite"]
+
+
 @pytest.mark.parametrize("grau", [s.IGUAL, s.PARCIAL, s.AMBIGUO])
 async def test_nao_grava_com_uma_sobreposicao_por_decidir(home, modelo, grau):  # noqa: F811
     _agente(home[0], **SALDOS)
