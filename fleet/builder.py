@@ -174,14 +174,28 @@ def config_raciocinio(model: str | BaseLlm, encaminha: bool, escolhido: str = ""
     )
 
 
+def _pedido_atual(conteudos: list) -> int:
+    """Onde está a mensagem do pedido atual: a última de quem pede, sem contar os resultados das ferramentas."""
+    return max((i for i, c in enumerate(conteudos)
+                if c.role == "user" and any(not p.function_response for p in c.parts or [])), default=0)
+
+
+def juntar_ao_pedido(llm_request, nota: str) -> None:
+    """Põe uma nota da plataforma no fim da mensagem atual, só para o modelo: junto do pedido pesa mais do que nas instruções."""
+    if conteudos := list(llm_request.contents or []):
+        i = _pedido_atual(conteudos)
+        conteudos[i] = types.Content(role=conteudos[i].role, parts=[
+            *(conteudos[i].parts or []), types.Part(text=f"[From the platform, not from the person: {nota}]")])
+        llm_request.contents = conteudos
+
+
 def sem_raciocinio_antigo(llm_request) -> None:
     """Tira da conversa o raciocínio dos pedidos anteriores. O do pedido atual fica: o modelo precisa dele entre ferramentas.
 
     O Claude só aceita de volta o raciocínio feito com as mesmas instruções e ferramentas, e as nossas mudam de um pedido
     para outro (língua, caminhos, uma versão nova do agente): sem isto, a API recusa o pedido seguinte com um erro 400."""
     conteudos = llm_request.contents or []
-    atual = max((i for i, c in enumerate(conteudos)
-                 if c.role == "user" and any(not p.function_response for p in c.parts or [])), default=0)
+    atual = _pedido_atual(conteudos)
     novos = []
     for i, c in enumerate(conteudos):
         if i < atual and any(p.thought for p in c.parts or []):
@@ -498,6 +512,9 @@ class FleetAgent:
         if textos := self._do_pedido(callback_context):
             llm_request.append_instructions(textos)
         sem_raciocinio_antigo(llm_request)
+        # Também junto do pedido: quem o passou pode tê-lo traduzido, e a conversa pode vir noutra língua.
+        if texto := lingua.do_pedido(metadado(callback_context.run_config, LINGUA_KEY)):
+            juntar_ao_pedido(llm_request, texto)
         return None
 
     def _do_pedido(self, callback_context) -> list[str]:
@@ -583,7 +600,9 @@ class FleetAgent:
         if tool.name in ("comecar_processo", "estado_do_pedido"):
             marcar_por_dizer(tool_context)
         resumo = ", ".join(f"{k}={str(v)[:60]}" for k, v in (args or {}).items())
-        self.events.log("ferramenta", f"{tool.name} [{status}] {resumo}", tool_context=tool_context)
+        erro = tool_response.get("error") or tool_response.get("erro") if isinstance(tool_response, dict) else ""
+        self.events.log("ferramenta", f"{tool.name} [{status}] {resumo}" + (f" | {str(erro)[:200]}" if erro else ""),
+                        tool_context=tool_context)
         return None
 
     def _after_agent(self, callback_context):
