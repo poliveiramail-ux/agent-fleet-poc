@@ -51,6 +51,8 @@ class AgentConfig(BaseModel):
     instruction: str = ""
     # Palavras-chave pelas quais outros agentes descobrem este no registo.
     capabilities: list[str] = Field(default_factory=list)
+    # Duas ou três perguntas a que responde, como uma pessoa as faria: vão no cartão A2A e mostram o que faz.
+    exemplos: list[str] = Field(default_factory=list)
     # Nomes das skills a incluir (pastas dentro de skills/).
     skills: list[str] = Field(default_factory=list)
     # Ferramentas locais do agente, no formato "ficheiro.py:funcao".

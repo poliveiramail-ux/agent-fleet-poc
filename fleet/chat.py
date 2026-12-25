@@ -201,7 +201,7 @@ class Chat:
                 lista = await areas_em_producao()
             except Exception as e:  # noqa: BLE001
                 return {"status": "error", "error": f"The areas can't be reached right now: {e}"}
-            return {"status": "ok", "areas": [{k: a[k] for k in ("area", "trata", "palavras_chave")} for a in lista]}
+            return {"status": "ok", "areas": [{k: a[k] for k in ("area", "trata", "exemplos", "palavras_chave") if k in a} for a in lista]}
 
         return areas_disponiveis
 

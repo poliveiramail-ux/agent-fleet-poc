@@ -47,7 +47,8 @@ def _summary(entry: dict[str, Any]) -> dict[str, Any]:
         "name": card["name"],
         "description": card.get("description", ""),
         "skills": [
-            {"name": s.get("name"), "description": s.get("description"), "tags": s.get("tags", [])}
+            {"name": s.get("name"), "description": s.get("description"), "tags": s.get("tags", []),
+             **({"examples": s["examples"]} if s.get("examples") else {})}
             for s in card.get("skills", [])
         ],
     }

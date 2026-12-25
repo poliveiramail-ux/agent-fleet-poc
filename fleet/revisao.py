@@ -131,7 +131,9 @@ def numerar(texto: str) -> list[str]:
 
 
 def _ambito(a: dict[str, Any]) -> str:
-    return f"- {a['area']}: " + ("; ".join(a.get("trata") or a.get("palavras_chave") or []) or "(its card doesn't say)")
+    faz = "; ".join(a.get("trata") or a.get("palavras_chave") or []) or "(its card doesn't say)"
+    exemplos = "".join(f'\n  e.g. "{x}"' for x in a.get("exemplos") or [])
+    return f"- {a['area']}: {faz}{exemplos}"
 
 
 async def _perguntar(modelo: Any, config: Any, area: str, texto: str) -> str:

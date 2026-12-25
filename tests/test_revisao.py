@@ -16,7 +16,7 @@ FERIAS = """Em 2026 o seu saldo é de **4 dias**:
 - Dias aprovados: 20
 
 Passar dias não é coberto pela minha resposta. Para 2027 tem um saldo de 22."""
-TODAS = [{"area": "Férias", "trata": ["Saldos de cada pessoa"]},
+TODAS = [{"area": "Férias", "trata": ["Saldos de cada pessoa"], "exemplos": ["Quantos dias tenho?"]},
          {"area": "Jurídico", "trata": ["O que diz o Código do Trabalho"]}]
 
 
@@ -41,7 +41,7 @@ async def test_o_principal_tira_o_que_nao_e_da_sua_area():
     assert await rever("", modelo=modelo) == FERIAS.replace("Passar dias não é coberto pela minha resposta. ", "")
     # Revê com o âmbito que os cartões dão.
     texto = modelo.pedidos[0].contents[0].parts[0].text
-    assert "- Férias: Saldos de cada pessoa" in texto and "O que diz o Código do Trabalho" in texto
+    assert '- Férias: Saldos de cada pessoa\n  e.g. "Quantos dias tenho?"' in texto and "O que diz o Código do Trabalho" in texto
     assert "4. Passar dias não é coberto" in texto
 
 
@@ -100,3 +100,15 @@ def test_not_covered_none_nao_e_uma_parte_em_falta():
     for nada in ("none", "None.", "**none**", "nothing", "N/A", "nenhuma", "none of it"):
         assert a2a_tools.separar_por_cobrir(f"Tem 4 dias.\nNOT COVERED: {nada}") == ("Tem 4 dias.", []), nada
     assert a2a_tools.separar_por_cobrir("Ok.\nNOT COVERED: nothing about salary was found")[1]
+
+
+def test_os_exemplos_vao_no_cartao():
+    from a2a.client.card_resolver import parse_agent_card
+
+    from fleet.agent_card import apresentacao, build_card_dict
+    from fleet.cartoes import _resumo
+    from fleet.config import AgentConfig
+
+    cartao = build_card_dict(AgentConfig(name="saldos", description="Consulta o saldo", exemplos=["Quantos dias tenho?"]), [])
+    assert list(parse_agent_card(cartao).skills[0].examples) == ["Quantos dias tenho?"] == _resumo(cartao, "", "registry")["exemplos"]
+    assert "Quantos dias tenho?" in apresentacao(cartao)

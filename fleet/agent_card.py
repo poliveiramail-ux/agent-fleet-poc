@@ -78,6 +78,7 @@ def build_card_dict(cfg: AgentConfig, skills: list[LoadedSkill]) -> dict[str, An
             "name": cfg.name,
             "description": cfg.description,
             "tags": (list(cfg.capabilities) + etiquetas_de_papel(cfg)) or [cfg.name],
+            **({"examples": list(cfg.exemplos)} if cfg.exemplos else {}),
         }
     ]
     for s in skills:
