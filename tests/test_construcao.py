@@ -358,12 +358,20 @@ def test_aceitar_compara_os_novos_com_os_que_existem_e_entre_si(portal, modelo, 
     assert len(entre_si) == len(set(entre_si)) == 6
     assert all(any(v[0] == n and v[1] not in novos for v in vistos) for n in novos)
 
-    # A pessoa decide manter os dois e diz porquê: a decisão fica na proposta.
-    propor(portal, modelo, NOME, decisoes_sobreposicao=[
-        {"de": "contas_acessos", "com": "registo_salarial", "problema": "sobreposicao", "decisao": "São sistemas diferentes"}])
-    assert "recusado" not in processos.ler(NOME)
+    # Uma decisão que a pessoa não escreveu não se guarda. A que ela escreve, depois de a página lho explicar, fica na proposta.
+    d = {"de": "contas_acessos", "com": "registo_salarial", "problema": "sobreposicao", "decisao": "São sistemas diferentes"}
+    modelo.propostas.append(admissao(decisoes_sobreposicao=[{**d, "palavras": "decidiu manter os dois"}]))
+    assert "not taken by the person" in dizer(portal, "propõe", processo=NOME)["resposta"]
+    assert not processos.ler(NOME)["decisoes_sobreposicao"]
+    modelo.propostas.append(admissao(decisoes_sobreposicao=[{**d, "palavras": "são sistemas diferentes"}]))
+    dizer(portal, "propõe na mesma, são sistemas diferentes", processo=NOME)
+    [guardada] = processos.ler(NOME)["decisoes_sobreposicao"]
+    assert guardada["mensagem"] == "propõe na mesma, são sistemas diferentes"
+    propor(portal, modelo, NOME)  # uma versão nova que não fala dela mantém-na
+    assert processos.ler(NOME)["decisoes_sobreposicao"] == [guardada]
     fazer(portal, "/aceitar")
-    assert all(agente(n).existe for n in NOVOS)
+    assert all(agente(n).existe for n in NOVOS) and "recusado" not in processos.ler(NOME)
+    assert any("são sistemas diferentes" in h["detalhe"] for h in agente("contas_acessos").ler_ciclo()["historico"])
 
 
 def test_aceitar_tambem_ve_se_as_regras_dos_novos_se_contradizem(portal, modelo, cartoes_parecidos):

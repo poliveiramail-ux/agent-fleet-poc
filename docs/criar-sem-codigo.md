@@ -57,7 +57,8 @@ Before saving something new **or a change**, it **checks for overlaps and contra
   This is the only point where it reads instructions, because cards have no rules.
 
 It explains what it found and suggests a solution: teach the existing one, or make one of the cards more precise. Nothing is
-saved while a point is open, unless you decide to keep it and say why, or if the check can't be done. The result
+saved while a point is open, or if the check can't be done. You can decide to keep things as they are and say why: the platform
+only accepts that decision if you wrote it in the chat after the assistant explained the point (`fleet/decisoes.py`). The result
 and your decisions are kept in the history.
 
 The card says **what the agent does and on which data**, with two or three example questions, and never what it doesn't

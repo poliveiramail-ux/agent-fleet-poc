@@ -16,7 +16,7 @@ from google.adk.models import BaseLlm
 from google.adk.tools import ToolContext
 from pydantic import BaseModel, Field
 
-from . import cartoes, construcao, processos, sobreposicao
+from . import cartoes, construcao, decisoes, processos, sobreposicao
 from .builder import resolve_model
 from .criador import Decisao, Ferramenta, construir_ferramentas, modelo_por_omissao
 
@@ -110,8 +110,12 @@ HOW YOU WORK
    add one or change what one does. It compares each of them, by meaning, with everything that exists and with the others
    of this proposal. Correct the cards yourself (corrigir_no_cartao has suggestions: amounts, limits and system names stay off the card). For each of its pontos: use the existing agent, join the two new ones, or
    make the cards more precise if the work really is different; explain it to the person and recommend one. Accepting the
-   proposal repeats the check, also with the rules, and is REFUSED while a point is open (recusado says why). Only if the person,
-   having understood it, decides to keep a point as it is, put it in decisoes_sobreposicao with their reason; keep it there in later versions.
+   proposal repeats the check and is REFUSED while a point is open (recusado says why the last time). It also compares the rules,
+   which only exist once the instructions are written, when accepting: so never say that a proposal is validated or sure to be
+   accepted. If the person, having understood a point, decides to keep it as it is, put it in decisoes_sobreposicao with their exact
+   words in palavras. The platform looks for them in what they wrote after you explained the point naming the other agent, and
+   refuses a decision that isn't theirs. Insisting on a new agent is not yet a decision: explain the overlap, say that they can keep both
+   if they have a reason, and ask. Leave the field out to keep the decisions already saved; an empty list removes them.
 7. After saving, say in two or three sentences what changed, which existing agents are reused (if any), and ask ONE OR TWO questions about what is
    missing, the most important first: who authorises and by when, what happens on a refusal,
    exceptions, which system is used, what data is needed, what happens when a system fails.
@@ -248,13 +252,23 @@ def guardar_proposta(
             "skills": _dicts(skills, SkillNovo), "requisitos": _dicts(requisitos, Requisito),
             "casos_de_teste": _dicts(casos_de_teste, CasoTeste),
             "suposicoes": [s.strip() for s in suposicoes or [] if s.strip()],
-            "decisoes_sobreposicao": _dicts(decisoes_sobreposicao, DecisaoDoProcesso),
         })
     except ValueError as e:  # pydantic: a field is missing or has the wrong type
         return {"status": "erro", "erros": [str(e)]}
     nome = tool_context.state.get(PROCESSO_KEY) or ""
     if nome and not processos.existe(nome):
         nome = ""  # deleted meanwhile in the portal
+    antes = processos.ler(nome) if nome else {}
+    guardadas = antes.get("decisoes_sobreposicao") or []
+    if decisoes_sobreposicao is None:
+        proposta["decisoes_sobreposicao"] = guardadas
+    else:
+        recusado = antes.get("recusado") or {"em": 0, "pontos": []}
+        validas, inventadas = decisoes.confirmar(_dicts(decisoes_sobreposicao, DecisaoDoProcesso), tool_context, guardadas,
+                                                 decisoes.chaves(recusado["pontos"], recusado["em"]))
+        if inventadas:
+            return {"status": "erro", "erros": inventadas}
+        proposta["decisoes_sobreposicao"] = validas
     erros = processos.validar(proposta, processos.ler(nome) if nome else None)
     if erros:
         return {"status": "erro", "erros": erros}
@@ -324,7 +338,10 @@ def criar_arquiteto(model: str | BaseLlm | None = None) -> LlmAgent:
             r = await construcao.sobreposicoes(p, model)
         except sobreposicao.NaoVerificado as e:
             return {"status": "erro", "erro": f"The check could not be done: don't conclude that there is no overlap. ({e})"}
-        return {"status": "ok", **r, **({"recusado": p["recusado"]} if p.get("recusado") else {})}
+        decisoes.mostrar(tool_context, r["pontos"])
+        return {"status": "ok", "pontos": r["pontos"], "corrigir_no_cartao": r["corrigir_no_cartao"],
+                "nota": "The rules are only compared when the proposal is accepted.",
+                **({"recusado": [x["texto"] for x in p["recusado"]["pontos"]]} if p.get("recusado") else {})}
 
     # Dos agentes, só vê os cartões: as pesquisas do criador comparam nomes e definições.
     leitura = [f for f in construir_ferramentas(None) if f.__name__ in LEITURA]

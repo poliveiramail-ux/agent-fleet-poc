@@ -375,7 +375,7 @@ def guardar(proposta: dict[str, Any], nome: str = "", alteracao: str = "") -> di
             raise FileExistsError(nome)
         anterior = {"criado": agora, "historico": [], "conversa": []}
     novo = {
-        **proposta, "nome": nome, **{k: anterior[k] for k in DA_CONSTRUCAO if k in anterior},
+        **proposta, "nome": nome, **{k: anterior[k] for k in (*DA_CONSTRUCAO, "recusado") if k in anterior},
         "criado": anterior["criado"], "alterado": agora,
         "historico": [*anterior["historico"], {"em": agora, "detalhe": alteracao.strip() or "saved"}],
         "conversa": anterior.get("conversa", []),

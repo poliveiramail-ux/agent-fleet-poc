@@ -1,6 +1,8 @@
 """Ao criar ou alterar, o criador compara o cartão com o de todos os que existem e não grava sem resolver."""
 
 import json
+import time
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -57,6 +59,17 @@ def modelo(monkeypatch):
     return m
 
 
+class Conversa(SimpleNamespace):
+    """O que as ferramentas veem de uma conversa do ADK."""
+
+    def __init__(self):
+        super().__init__(state={}, session=SimpleNamespace(events=[]))
+
+    def diz(self, quem, texto):
+        self.session.events.append(SimpleNamespace(
+            author=quem, timestamp=time.time(), content=SimpleNamespace(parts=[SimpleNamespace(text=texto)])))
+
+
 def _t():
     return {f.__name__: f for f in construir_ferramentas(None)}
 
@@ -96,17 +109,22 @@ async def test_nao_grava_com_uma_sobreposicao_por_decidir(home, modelo, grau):  
     modelo.relacoes = {"holiday balance": grau}
     guardar = _t()["guardar_agente"]
     comp = ciclo.Componente(ciclo.AGENTE, NOVO["nome"])
-    r = await guardar(**NOVO)
+    conversa = Conversa()
+    r = await guardar(**NOVO, tool_context=conversa)
     assert r["status"] == "erro" and "saldos" in r["erros"][0] and "quantos dias tenho?" in r["erros"][0]
     assert not comp.existe
+    conversa.diz("model", "O agente saldos já faz isto. Quer manter os dois?")
+    conversa.diz("user", "Sim, quero os dois até março, que o antigo acaba.")
+    boa = {"com": "saldos", "problema": s.SOBREPOSICAO, "decisao": "Ficam os dois até março", "palavras": "quero os dois até março"}
     # Uma decisão sobre outro problema, ou sem dizer o quê, não serve.
-    for d in ({"com": "saldos", "problema": s.CONTRADICAO, "decisao": "fica"}, {"com": "saldos", "problema": s.SOBREPOSICAO, "decisao": " "}):
-        assert (await guardar(**NOVO, decisoes_sobreposicao=[d]))["status"] == "erro"
-    r = await guardar(**NOVO, decisoes_sobreposicao=[
-        {"com": "saldos", "problema": s.SOBREPOSICAO, "decisao": "O Pedro quer os dois até março"}])
+    for d in ({**boa, "problema": s.CONTRADICAO}, {**boa, "decisao": " "}):
+        assert (await guardar(**NOVO, decisoes_sobreposicao=[d], tool_context=conversa))["status"] == "erro"
+    r = await guardar(**NOVO, decisoes_sobreposicao=[boa], tool_context=conversa, simular=True)
+    assert r["status"] == "simulado" and not comp.existe
+    r = await guardar(**NOVO, decisoes_sobreposicao=[boa], tool_context=conversa)
     assert r["status"] == "ok"
     antes = (await _verificar(nome=NOVO["nome"]))["decisoes_anteriores"]
-    assert "O Pedro quer os dois até março" in antes and "Compared with 1" in antes
+    assert "Sim, quero os dois até março, que o antigo acaba." in antes and "Compared with 1" in antes
 
 
 async def test_uma_alteracao_tambem_e_verificada_mas_nao_contra_si_propria(home, modelo):  # noqa: F811
@@ -171,3 +189,63 @@ async def test_o_cartao_precisa_de_exemplos_de_perguntas(home):  # noqa: F811
     assert r["status"] == "erro" and "example questions" in r["erros"][0]
     assert (await _t()["guardar_agente"](**NOVO))["status"] == "ok"
     assert ciclo.Componente(ciclo.AGENTE, NOVO["nome"]).definicao()["exemplos"] == NOVO["exemplos"]
+
+
+P = {"com": "saldos", "problema": s.SOBREPOSICAO, "decisao": "x"}
+
+
+@pytest.mark.parametrize("falas, palavras, vale", [
+    ([("model", "O saldos já faz isto."), ("user", "Mantém os dois até março")], "mantem os dois ATÉ março", True),
+    ([("model", "O saldos já faz isto. Mantemos os dois?"), ("user", "Sim")], "sim", True),
+    ([("model", "O saldos já faz isto."), ("user", "sim mas explica melhor")], "sim", False),  # curta demais para citar em parte
+    ([("model", "O saldos já faz isto."), ("user", "Quero mesmo um agente novo")], "quero manter os dois", False),  # inventada
+    ([("model", "O saldos já faz isto. Ficam os dois até março")], "ficam os dois até março", False),  # disse-o o assistente
+    ([("model", "Já existe quem faça isto."), ("user", "Mantém os dois")], "mantém os dois", False),  # não disse com quem
+    ([("user", "Mantém os dois"), ("model", "O saldos já faz isto.")], "mantém os dois", False),  # ainda não sabia
+    ([("model", "O saldos já faz isto."), ("user", '[Context]{"x": "mantém os dois agora"}\n[The person now says]\nnão sei')],
+     "mantém os dois agora", False),  # escreveu-o a plataforma
+    ([("model", "O saldos já faz isto."), ("user", "Mantém os dois")], "", False),
+])
+def test_so_vale_uma_decisao_que_a_pessoa_escreveu(falas, palavras, vale):
+    from fleet import decisoes
+
+    c = Conversa()
+    c.diz("user", "Mantém os dois até março, sim")  # antes de se saber da sobreposição: nunca conta
+    decisoes.mostrar(c, [P])
+    for f in falas:
+        c.diz(*f)
+    validas, erros = decisoes.confirmar([{**P, "palavras": palavras}], c)
+    assert bool(validas) == vale and bool(erros) != vale
+
+
+async def test_numa_conversa_real_do_adk(home, modelo):  # noqa: F811
+    """Com o Runner do ADK: a decisão inventada é recusada; a escrita pela pessoa, no turno seguinte, vale."""
+    from typing import AsyncGenerator
+
+    from google.adk.models import BaseLlm, LlmRequest, LlmResponse
+    from google.adk.runners import Runner
+    from google.adk.sessions import InMemorySessionService
+
+    from fleet.criador import criar_criador
+    from fleet.plataforma import conversar
+    from tests.test_criador_ciclo import _call, _text
+
+    _agente(home[0], **SALDOS)
+    modelo.relacoes = {"holiday balance": s.IGUAL}
+    decisao = [{**P, "decisao": "os dois", "palavras": "fica com os dois"}]
+
+    class Guiao(BaseLlm):
+        model: str = "guiao"
+
+        async def generate_content_async(self, llm_request: LlmRequest, stream: bool = False) -> AsyncGenerator[LlmResponse, None]:
+            resposta = [p.function_response for p in llm_request.contents[-1].parts if p.function_response]
+            yield _text("O agente saldos já faz isto. " + str(resposta[0].response)) if resposta else _call(
+                "guardar_agente", {**NOVO, "decisoes_sobreposicao": decisao})
+
+    runner = Runner(app_name="t", agent=criar_criador(None, Guiao()), session_service=InMemorySessionService())
+    r1 = await conversar(runner, "cria e fica com os dois", None, "portal")
+    assert "not taken by the person" in r1["resposta"]
+    r2 = await conversar(runner, "não sei", r1["sessao"], "portal")
+    assert "not taken by the person" in r2["resposta"]
+    r3 = await conversar(runner, "pronto, fica com os dois", r1["sessao"], "portal")
+    assert r3["ferramentas"][0]["status"] == "ok", r3

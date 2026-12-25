@@ -65,6 +65,9 @@ CASOS: list[tuple[str, list[dict[str, Any]], dict[str, Any], list[str], set[str]
     ("same work with other rules", TODOS, _c("n", "", "Approves the hotel and transport expenses of employees who travel.",
      ["approve hotel and transport expenses"], ["Aprovas a fatura do hotel?", "Can I get my taxi money back?"],
      "Approve expenses up to 200 EUR on your own. Above that, ask the manager."), [], {"despesas"}, {"despesas"}, ""),
+    ("same data, obtained in another way", TODOS, _c("n", "", "Tells an employee how many holiday days they have left before they submit a request.",
+     ["remaining holiday days"], ["Quantos dias me restam?", "Can I still take 5 days?"],
+     "Ask for the person's holiday balance to whoever has it, with their email, and tell them the remaining days."), [], {"saldos"}, set(), ""),
     ("card says what it doesn't do", TODOS, _c("n", "", "Looks up an employee's training hours in the training Sheet. It doesn't handle holidays or payslips.",
      ["look up training hours"], ["Quantas horas de formação já fiz?", "How many training hours do I have?"]), [], set(), set(), "not do"),
     ("instructions go beyond the card", [LEI, *OUTROS], dict(SALDOS, regras="Look up the balance by email. Also explain what the Labour Code says "
