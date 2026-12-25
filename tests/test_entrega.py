@@ -8,6 +8,7 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 
 from fleet import a2a_tools
+from fleet.agent_card import TAG_PRINCIPAL
 from fleet.builder import FleetAgent
 from fleet.plataforma import conversar
 
@@ -49,6 +50,8 @@ async def pedir(rede, monkeypatch, tmp_path, chamar, entregar):  # noqa: F811
     monkeypatch.setattr(a2a_tools, "enviar", enviar)
     rede.cards = {n: {**card(), "name": n, "provider": {"organization": a}}
                   for n, a in (("saldos_ferias", "Férias"), ("principal_juridico", "Jurídico"))}
+    juridico = rede.cards["principal_juridico"]
+    juridico["skills"] = [{**juridico["skills"][0], "tags": [TAG_PRINCIPAL]}]
     d = tmp_path / "agents" / "principal_ferias"
     d.mkdir(parents=True)
     (d / "agent.yaml").write_text(yaml.safe_dump({
@@ -146,7 +149,8 @@ def test_uma_parte_que_ninguem_trata_vai_numa_nota_sem_reescrever_o_resto():
     a2a_tools.guardar_resposta(ctx, "saldos", "Férias", "Tem 4 dias, por acordo.")
     assert a2a_tools.entregar_respostas(["saldos"], ctx, ["salário"])["status"] == "error"
     assert a2a_tools.entregar_respostas(["saldos"], ctx, ["salário"], "Nenhuma área trata do salário.")["status"] == "ok"
-    assert a2a_tools.resposta_a_entregar(ctx) == "Tem 4 dias, por acordo.\n\nNenhuma área trata do salário."
+    assert a2a_tools.resposta_a_entregar(ctx) == "Tem 4 dias, por acordo."
+    assert a2a_tools.nota_a_entregar(ctx) == "Nenhuma área trata do salário."
     # Nunca se recusa sem fim.
     ctx = _ctx()
     a2a_tools.guardar_resposta(ctx, "saldos", "Férias", "Tem 4 dias.")

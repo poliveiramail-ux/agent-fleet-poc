@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 import re
 import uuid
-from typing import Any
+from typing import Any, Awaitable, Callable
 
 import httpx
 
@@ -220,21 +220,16 @@ def entregar_respostas(agentes: list[str], tool_context: ToolContext,
     por_area: dict[str, list[str]] = {}
     for nome, (r,) in respostas.items():
         por_area.setdefault(r["area"] or nome, []).append(r["texto"])
-    entregar(tool_context, montar(por_area, nota))
-    tool_context.state[f"{_chave_entrega(tool_context)}:partes"] = {"por_area": por_area, "nota": nota.strip()}
+    texto = ("\n\n".join(t for textos in por_area.values() for t in textos) if len(por_area) == 1 else
+             "\n\n".join(f"**{area}**\n\n" + "\n\n".join(textos) for area, textos in por_area.items()))
+    entregar(tool_context, texto)
+    tool_context.state[f"{_chave_entrega(tool_context)}:nota"] = nota.strip()
     return {"status": "ok"}
 
 
-def montar(por_area: dict[str, list[str]], nota: str = "") -> str:
-    """As respostas seguidas; se forem de mais do que uma área, cada uma por baixo do nome da sua."""
-    blocos = [t for textos in por_area.values() for t in textos] if len(por_area) == 1 else [
-        f"**{area}**\n\n" + "\n\n".join(textos) for area, textos in por_area.items()]
-    return "\n\n".join([*blocos, *([nota.strip()] if nota.strip() else [])])
-
-
-def partes_a_entregar(contexto: Any) -> dict[str, Any]:
-    """O mesmo que resposta_a_entregar, ainda separado por área ({} se a resposta não veio de entregar_respostas)."""
-    return contexto.state.get(f"{_chave_entrega(contexto)}:partes") or {}
+def nota_a_entregar(contexto: Any) -> str:
+    """A frase que o principal quer juntar no fim da resposta, ou ""."""
+    return str(contexto.state.get(f"{_chave_entrega(contexto)}:nota") or "")
 
 
 def resposta_a_entregar(callback_context: Any) -> str:
@@ -242,7 +237,8 @@ def resposta_a_entregar(callback_context: Any) -> str:
     return str(callback_context.state.get(_chave_entrega(callback_context)) or "")
 
 
-def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = False):
+def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = False,
+                   rever: Callable[[str, ToolContext], Awaitable[str]] | None = None):
     """find_agents, call_agent e forget_agent para um agente numa fase.
 
     Em produção só se veem agentes de produção. Numa cópia de teste veem-se
@@ -386,6 +382,9 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
             tool_context.state[context_key] = context_id
         events.log("resposta_agente", f"{agent_name}: {answer}", process_id=process_id)
         answer, por_cobrir = separar_por_cobrir(answer) if encaminha else (answer, [])
+        # O principal revê o que a sua área responde; as outras áreas já reviram o seu.
+        if rever and answer.strip() and not e_principal(card_json):
+            answer = await rever(answer, tool_context)
         if encaminha:
             guardar_resposta(tool_context, agent_name, area_do_cartao(card_json), answer, por_cobrir)
         if ref and ref.get("nasceu_com") and answer.strip():

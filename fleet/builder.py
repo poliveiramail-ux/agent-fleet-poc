@@ -18,7 +18,7 @@ from google.adk.tools.skill_toolset import SkillToolset
 from google.genai import types
 
 from . import caminhos, cartoes, catalogo, entradas, execucao, identidade, lingua, registry_client, revisao, travao
-from .a2a_tools import REPARTE_NOTA, anotar_listados, entregar_respostas, make_a2a_tools, montar, partes_a_entregar, resposta_a_entregar
+from .a2a_tools import REPARTE_NOTA, anotar_listados, entregar_respostas, make_a2a_tools, nota_a_entregar, resposta_a_entregar
 from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
 from .events import get_event_logger
@@ -395,7 +395,8 @@ class FleetAgent:
             _, call_agent, _ = make_a2a_tools(self.stage, cfg.area, True)
             tools += [call_agent, entregar_respostas, self._ferramenta_areas(), *self._ferramentas_pendentes()]
         elif self.calls_agents:
-            tools += list(make_a2a_tools(self.stage, cfg.area, cfg.papel == "principal"))
+            tools += list(make_a2a_tools(self.stage, cfg.area, cfg.papel == "principal",
+                                        self._rever if cfg.papel == "principal" else None))
         if cfg.papel == "principal":
             tools.append(entregar_respostas)
             tools.append(self._ferramenta_especialistas())
@@ -462,7 +463,10 @@ class FleetAgent:
 
         Se o principal ou a receção já entregou as respostas dos outros agentes, são elas a resposta: não se chama o modelo."""
         if self.config.encaminha and (pronta := resposta_a_entregar(callback_context)):
-            pronta = await self._rever(callback_context, pronta)
+            if nota := nota_a_entregar(callback_context):
+                if self.config.papel == "principal":
+                    nota = await self._rever(nota, callback_context, nota=True)
+                pronta = f"{pronta}\n\n{nota}".strip()
             callback_context.state[LAST_ANSWER_KEY] = pronta
             return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=pronta)]))
         if texto := identidade.de_quem_e(metadado(callback_context.run_config, PESSOA_KEY)):
@@ -473,23 +477,18 @@ class FleetAgent:
             llm_request.append_instructions([texto])
         return None
 
-    async def _rever(self, callback_context, pronta: str) -> str:
-        """O principal revê a resposta da sua área antes de a entregar: não leva temas de outras áreas (fleet/revisao.py)."""
-        partes = partes_a_entregar(callback_context)
-        if self.config.papel != "principal" or not partes:
-            return pronta
+    async def _rever(self, texto: str, contexto: Any, nota: bool = False) -> str:
+        """O principal revê o que a sua área responde: não leva temas de outras áreas (fleet/revisao.py)."""
         try:
             todas = await cartoes.areas_com_principal(_fases_visiveis(self.stage))
         except Exception as e:  # noqa: BLE001
             logger.warning("%s couldn't read the cards to review its answer: %s", self.config.name, e)
-            return pronta
-        por_area, nota = await revisao.rever(
-            self.agent.canonical_model, self.agent.generate_content_config, self.config.area, todas,
-            texto_de(callback_context.user_content), partes["por_area"], partes["nota"])
-        revista = montar(por_area, nota)
-        if revista != pronta:
-            self.events.log("resposta_revista", f"antes: {pronta}", tool_context=callback_context)
-        return revista
+            return texto
+        revisto = await revisao.rever(self.agent.canonical_model, self.agent.generate_content_config, self.config.area,
+                                      todas, texto_de(contexto.user_content), texto, nota)
+        if revisto != texto:
+            self.events.log("resposta_revista", f"antes: {texto}", tool_context=contexto)
+        return revisto
 
     def _after_model(self, callback_context, llm_response):
         """Guarda o último texto do modelo, para registar a resposta enviada."""

@@ -16,8 +16,6 @@ FERIAS = """Em 2026 o seu saldo é de **4 dias**:
 - Dias aprovados: 20
 
 Passar dias não é coberto pela minha resposta. Para 2027 tem um saldo de 22."""
-LEI = "Segundo o art. 240.º, podem ser gozadas até 30 de abril. Não sei quantos dias tem."
-POR_AREA = {"Férias": [FERIAS], "Jurídico": [LEI]}
 TODAS = [{"area": "Férias", "trata": ["Saldos de cada pessoa"], "nao_trata": ["regras da lei sobre férias"]},
          {"area": "Jurídico", "trata": ["O que diz o Código do Trabalho"], "nao_trata": []}]
 
@@ -34,34 +32,27 @@ class Revisor(BaseLlm):
         yield _text(self.diz)
 
 
-async def rever(diz, por_area=POR_AREA, nota="", modelo=None):
-    return await revisao.rever(modelo or Revisor(diz=diz, pedidos=[]), None, "Férias", TODAS, "Quantos dias tenho?", por_area, nota)
+async def rever(diz, texto=FERIAS, nota=False, modelo=None):
+    return await revisao.rever(modelo or Revisor(diz=diz, pedidos=[]), None, "Férias", TODAS, "Quantos dias tenho?", texto, nota)
 
 
-async def test_cada_principal_so_mexe_na_resposta_da_sua_area():
+async def test_o_principal_tira_o_que_nao_e_da_sua_area():
     modelo = Revisor(diz="A.\nDELETE: 4", pedidos=[])
-    ficam, _ = await rever("", modelo=modelo)
-    assert ficam == {"Férias": [FERIAS.replace("Passar dias não é coberto pela minha resposta. ", "")], "Jurídico": [LEI]}
-    # Revê com o âmbito dos cartões, e vê o que as outras áreas já responderam sem o poder apagar.
+    assert await rever("", modelo=modelo) == FERIAS.replace("Passar dias não é coberto pela minha resposta. ", "")
+    # Revê com o âmbito que os cartões dão.
     texto = modelo.pedidos[0].contents[0].parts[0].text
     assert "It does NOT handle: regras da lei sobre férias" in texto and "O que diz o Código do Trabalho" in texto
-    assert "4. Passar dias não é coberto" in texto and LEI in texto and "6. " not in texto
+    assert "4. Passar dias não é coberto" in texto
 
 
-async def test_a_nota_tambem_se_reve():
-    assert await rever("DELETE: 6", nota="As regras internas não têm resposta.") == (POR_AREA, "")
-
-
-async def test_uma_area_que_so_falou_do_que_nao_e_dela_sai():
-    ficam, _ = await rever("DELETE: 1", {"Férias": ["Não respondo a isso."], "Jurídico": [LEI]})
-    assert ficam == {"Jurídico": [LEI]}
-    so_ela = {"Férias": [FERIAS]}
-    assert (await rever("DELETE: 1, 2, 3, 4", so_ela))[0] == so_ela  # nunca fica a pessoa sem resposta
+async def test_so_a_nota_pode_sair_toda():
+    assert await rever("DELETE: 1", "As regras internas não têm resposta.", nota=True) == ""
+    assert await rever("DELETE: 1, 2", "Não sei. Contacte os RH.") == "Não sei. Contacte os RH."
 
 
 @pytest.mark.parametrize("diz", ["DELETE: none", "erro", "", "não sei", "DELETE: 3 e talvez 4"])
 async def test_em_caso_de_erro_nada_muda(diz):
-    assert await rever(diz) == (POR_AREA, "")
+    assert await rever(diz) == FERIAS
 
 
 async def test_o_principal_reve_antes_de_entregar(rede, monkeypatch, tmp_path):  # noqa: F811
@@ -96,6 +87,7 @@ def test_um_titulo_que_ficou_sem_nada_sai_e_as_frases_partem_bem():
     assert revisao.apagar(texto, {2}) == "**Jurídico**\n\nAté 30 de abril."
     # "art. 249.º" e "n.º 2" não acabam a frase.
     assert revisao.numerar("Ver o art. 249.º, n.º 2 do Código. Sim.") == ["Ver o art. 249.º, n.º 2 do Código.", "Sim."]
+    assert revisao.numerar("**2. Passar dias** Até abril.") == ["**2. Passar dias** Até abril."]
     assert revisao.apagar(FERIAS, set()) == FERIAS
 
 
