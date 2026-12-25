@@ -156,7 +156,8 @@ A2A call, so it isn't lost when an agent rewords the request.
   the MCP server refuses the call. When the approver confirms, the draft clears on its own.
   Without the tab, the prototype doesn't restrict anything; create it with
   `python scripts/preparar_aprovadores.py --ferramentas` (already filled with the tools
-  the existing agents use).
+  the existing agents use). If the tab exists but can't be read (Google's limit, the network), the last
+  permissions read still apply; with none read yet, every tool that needs one is refused.
 - Another area's data is obtained by asking the owning agent (that area's main agent), not
   by sharing the tool.
 - The server knows who is calling from HTTP headers (agent, area, stage, process); in the
