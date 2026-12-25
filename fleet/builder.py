@@ -18,7 +18,8 @@ from google.genai import types
 
 from . import caminhos, cartoes, catalogo, chave, entradas, execucao, identidade, lingua, registry_client, revisao, travao
 from .a2a_tools import (REPARTE_NOTA, anotar_listados, entregar_em_vez_de, entregar_respostas, make_a2a_tools,
-                        marcar_por_dizer, marcar_sem_dono, nota_a_entregar, resposta_a_entregar, respostas_recebidas)
+                        ficou_registado, juntar, marcar_por_dizer, marcar_sem_dono, nota_a_entregar, partes_a_escolher, permitir_nota,
+                        resposta_a_entregar, respostas_recebidas)
 from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
 from .events import get_event_logger
@@ -381,10 +382,14 @@ class FleetAgent:
             Returns:
                 status and what to do next.
             """
-            if principal and not await revisao.foi_pedido(
-                    self.agent.canonical_model, self.agent.generate_content_config, area,
-                    texto_de(getattr(tool_context, "user_content", None)), f"{pedido.strip()} ({motivo.strip()})",
-                    respostas_recebidas(tool_context)):
+            falta = await self._o_que_falta(f"{pedido.strip()} ({motivo.strip()})", tool_context) if principal else revisao.SEM_DONO
+            if falta == revisao.SEM_INFORMACAO:
+                permitir_nota(tool_context)
+                return {"status": "error", "error": (
+                    "Not logged: an area does handle this subject. If that area hasn't been asked for this part, ask it. If it "
+                    "was asked and doesn't have the information, finish with entregar_respostas and say in \"nota\", in one "
+                    "sentence, what its sources don't say. Don't say that no area handles it or that it was logged.")}
+            if falta == revisao.RESPONDIDO:
                 return {"status": "error", "error": (
                     "Not logged: the person didn't ask for that, or an answer you already have deals with it. "
                     "If the answers you have cover what they asked, finish with entregar_respostas, without nota, and don't mention it.")}
@@ -509,10 +514,12 @@ class FleetAgent:
             callback_context.state[LAST_ANSWER_KEY] = pergunta
             return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=pergunta)]))
         if self.config.encaminha and (pronta := resposta_a_entregar(callback_context)):
+            pronta = await self._sem_repetir(pronta, callback_context)
             if nota := nota_a_entregar(callback_context):
                 if self.config.papel == "principal":
                     nota = await revisao.rever_nota(self.agent.canonical_model, self.agent.generate_content_config,
-                                                    self.config.area, texto_de(callback_context.user_content), nota)
+                                                    self.config.area, texto_de(callback_context.user_content), nota, pronta,
+                                                    ficou_registado(callback_context))
                 pronta = f"{pronta}\n\n{nota}".strip()
             callback_context.state[LAST_ANSWER_KEY] = pronta
             return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=pronta)]))
@@ -536,6 +543,16 @@ class FleetAgent:
             callback_context.state[chave_] = textos
         return textos
 
+    async def _o_que_falta(self, registo: str, contexto: Any) -> str:
+        """Se o que o principal vai registar não é mesmo de nenhuma área (fleet/revisao.py)."""
+        try:
+            todas = await cartoes.areas_com_principal(_fases_visiveis(self.stage))
+        except Exception as e:  # noqa: BLE001
+            logger.warning("%s couldn't read the cards to check what it logs: %s", self.config.name, e)
+            todas = []
+        return await revisao.o_que_falta(self.agent.canonical_model, self.agent.generate_content_config, self.config.area, todas,
+                                         texto_de(getattr(contexto, "user_content", None)), registo, respostas_recebidas(contexto))
+
     async def _rever(self, texto: str, contexto: Any) -> str:
         """O principal revê o que a sua área responde: não leva temas de outras áreas (fleet/revisao.py)."""
         try:
@@ -545,6 +562,17 @@ class FleetAgent:
             return texto
         revisto = await revisao.rever(self.agent.canonical_model, self.agent.generate_content_config, self.config.area,
                                       todas, texto_de(contexto.user_content), texto)
+        if revisto != texto:
+            self.events.log("resposta_revista", f"antes: {texto}", tool_context=contexto)
+        return revisto
+
+    async def _sem_repetir(self, texto: str, contexto: Any) -> str:
+        """Se um agente respondeu mais de uma vez, ficam só as respostas dele que chegam para dizer tudo (fleet/revisao.py)."""
+        if not (partes := partes_a_escolher(contexto)):
+            return texto
+        revisto = juntar([p if len(p["textos"]) == 1 else {**p, "textos": await revisao.escolher(
+            self.agent.canonical_model, self.agent.generate_content_config, self.config.area,
+            texto_de(contexto.user_content), p["textos"])} for p in partes])
         if revisto != texto:
             self.events.log("resposta_revista", f"antes: {texto}", tool_context=contexto)
         return revisto
@@ -569,7 +597,7 @@ class FleetAgent:
                 if (self.config.papel == "principal" and not getattr(llm_response, "partial", False)
                         and not any(p.function_call for p in content.parts) and entregar_em_vez_de(text, callback_context, self.config.area)):
                     self.events.log("resposta_revista", f"antes: {text.strip()}", tool_context=callback_context)
-                    pronta = resposta_a_entregar(callback_context)
+                    pronta = await self._sem_repetir(resposta_a_entregar(callback_context), callback_context)
                     callback_context.state[LAST_ANSWER_KEY] = pronta
                     return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=pronta)]),
                                        usage_metadata=llm_response.usage_metadata)

@@ -74,8 +74,16 @@ def _chave_entrega(contexto: Any) -> str:
 # A linha com que um especialista diz, a quem reparte o pedido, que uma parte não é com ele. A pessoa nunca a vê.
 POR_COBRIR = re.compile(r"^[ \t*_`>#-]*NOT COVERED:[ \t*_`]*(.*?)[ \t*_`]*$\n?", re.M | re.I)
 
+# A linha com que um passo de um processo diz como acabou (fleet/execucao.py).
+FIM_DE_PASSO = re.compile(r"^[ \t*_`>#-]*RESULT:[ \t*_`]*(?:DONE|WAITING FOR|MISSING|FAILED)\b.*$\n?", re.M)
+
 # "NOT COVERED: none" quer dizer que não falta nada.
-NADA = re.compile(r"[\W_]*(none|nothing|n/?a|not applicable|nenhuma?|nada)\b(?: (?:of it|parts?|parte))?[\W_]*", re.I)
+NADA = re.compile(
+    r"(?!.*\b(?:except|but|apart from|exceto|salvo|a não ser|mas)\b)[\W_]*(?:"
+    r"(?:none|nothing|n/?a|not applicable|nenhuma?|nada)\b(?: (?:of it|parts?|parte|identified))?(?:[\W_]*|\s*[.;,].*)"
+    # Às vezes diz por extenso que não falta nada: "none of the parts fall outside", "nenhuma parte ficou fora".
+    r"|(?:(?:none|no|nenhuma)(?: of the| das)? part[es]*|nothing (?:is|was|falls?|fell)|nada (?:está|fica|ficou|cai))\b.*"
+    r"\b(?:outside|out of|fora)\b.*)", re.I)
 
 
 # Vai no fim do pedido, e não nas instruções do especialista: junto da pergunta pesa mais do que as regras dele.
@@ -85,7 +93,8 @@ REPARTE_NOTA = """
 already answering that part. Answer yours only. Don't mention the other part, don't say that you can't answer or
 confirm it, and don't send the person to HR for it, even if your instructions tell you to. Tell me instead, in one extra
 last line that the person won't see, always starting with these two English words:
-NOT COVERED: the part that is not your job]"""
+NOT COVERED: the part that is not your job
+Leave that line out if the whole request is your job.]"""
 
 
 def separar_por_cobrir(texto: str) -> tuple[str, list[str]]:
@@ -160,7 +169,8 @@ def entregar_respostas(agentes: list[str], tool_context: ToolContext,
         partes_sem_resposta: always check it: the parts the person asked for that these answers don't cover, such as
             one in not_covered. Only what the person asked, not what you would add. An empty list when every part is
             answered.
-        nota: only when no area handles a part: one sentence for the person, in their language, that says so. It goes
+        nota: only when a part has no answer, because no area handles it or its area doesn't have the information: one
+            sentence for the person, in their language, that says so. It goes
             after the answers. Never for something the person didn't ask. Don't talk about agents, tools or the platform in it.
 
     Returns:
@@ -171,9 +181,9 @@ def entregar_respostas(agentes: list[str], tool_context: ToolContext,
     falta = [str(p) for p in partes_sem_resposta or [] if str(p).strip()]
     if falta and not nota.strip() and (recusa := _recusar(tool_context, falta)):
         return recusa
-    # A nota só serve para uma parte sem dono, e essa fica sempre registada.
-    sem_dono, recusada = (f"{_chave_entrega(tool_context)}:{k}" for k in ("sem_dono", "nota_recusada"))
-    if nota.strip() and not tool_context.state.get(sem_dono) and not tool_context.state.get(recusada):
+    # A nota só serve para uma parte sem resposta, e essa passa sempre por registar_sem_dono.
+    com_nota, recusada = (f"{_chave_entrega(tool_context)}:{k}" for k in ("com_nota", "nota_recusada"))
+    if nota.strip() and not tool_context.state.get(com_nota) and not tool_context.state.get(recusada):
         tool_context.state[recusada] = True
         return {"status": "error", "error": (
             "nota is only for something the person asked and that no area handles, and no such part was logged. If there is "
@@ -184,22 +194,16 @@ def entregar_respostas(agentes: list[str], tool_context: ToolContext,
         return {"status": "error", "error": f"No answer from {', '.join(falta)} in this request: call them first."}
     if not respostas:
         return {"status": "error", "error": "Say which agents' answers to give."}
-    if varias := [n for n, r in respostas.items() if len(r) > 1]:
-        return {"status": "error", "error": (
-            f"{', '.join(varias)} answered more than once in this request. Write the reply yourself, from all the answers: "
-            "every part once, with every figure, condition and legal article exactly as it came.")}
     # Um agente disse que uma parte não é com ele e não se perguntou a mais ninguém: essa parte ficou por responder.
-    por_cobrir = [p for r in respostas.values() for p in r[0].get("por_cobrir") or []]
+    por_cobrir = [p for r in respostas.values() for x in r for p in x.get("por_cobrir") or []]
     if (por_cobrir and not nota.strip() and not metadado(getattr(tool_context, "run_config", None), PARTE_KEY)
             and len({r["de"] for r in _respostas(tool_context)}) == 1 and (recusa := _recusar(tool_context, por_cobrir))):
         return recusa
-    por_area: dict[str, list[str]] = {}
-    for nome, (r,) in respostas.items():
-        por_area.setdefault(r["area"] or nome, []).append(r["texto"])
-    texto = ("\n\n".join(t for textos in por_area.values() for t in textos) if len(por_area) == 1 else
-             "\n\n".join(f"**{area}**\n\n" + "\n\n".join(textos) for area, textos in por_area.items()))
-    entregar(tool_context, texto)
-    if any(r.get("pergunta") for (r,) in respostas.values()):
+    partes = [{"area": r[0]["area"] or nome, "textos": [x["texto"] for x in r]} for nome, r in respostas.items()]
+    entregar(tool_context, juntar(partes))
+    # Um agente respondeu mais de uma vez: a revisão escolhe as respostas que chegam para dizer tudo (fleet/revisao.py).
+    tool_context.state[f"{_chave_entrega(tool_context)}:partes"] = partes if any(len(r) > 1 for r in respostas.values()) else []
+    if any(x.get("pergunta") for r in respostas.values() for x in r):
         marcar_pergunta(tool_context)  # um dos agentes precisa da resposta da pessoa para continuar
     tool_context.state[f"{_chave_entrega(tool_context)}:nota"] = nota.strip()
     return {"status": "ok"}
@@ -207,7 +211,18 @@ def entregar_respostas(agentes: list[str], tool_context: ToolContext,
 
 def marcar_sem_dono(contexto: Any) -> None:
     """Ficou registada uma parte que nenhuma área trata: a nota no fim da resposta pode dizê-lo."""
-    contexto.state[f"{_chave_entrega(contexto)}:sem_dono"] = True
+    contexto.state[f"{_chave_entrega(contexto)}:registado"] = True
+    permitir_nota(contexto)
+
+
+def ficou_registado(contexto: Any) -> bool:
+    """Se neste pedido ficou alguma coisa registada como sem dono ou para triagem."""
+    return bool(contexto.state.get(f"{_chave_entrega(contexto)}:registado"))
+
+
+def permitir_nota(contexto: Any) -> None:
+    """Uma parte ficou sem resposta, porque ninguém trata dela ou porque a área não tem a informação: a nota di-lo."""
+    contexto.state[f"{_chave_entrega(contexto)}:com_nota"] = True
     marcar_por_dizer(contexto)
 
 
@@ -220,8 +235,8 @@ def entregar_em_vez_de(texto: str, contexto: Any, area: str = "") -> bool:
     """O principal escreveu ele a resposta, em vez de entregar as que recebeu: entregam-se essas, se dizem tudo.
 
     Reescrever fazia-o juntar conclusões, conselhos e "não consegui" que nenhuma área disse (medido a 2026-12-25).
-    Fica o texto dele quando pergunta alguma coisa, quando falta uma parte, quando um agente falhou ou respondeu
-    mais de uma vez, ou quando registou um pedido ou começou um processo."""
+    Fica o texto dele quando pergunta alguma coisa, quando falta uma parte, quando um agente falhou, ou quando registou
+    um pedido ou começou um processo."""
     respostas = _respostas(contexto)
     if not respostas:
         return False
@@ -230,6 +245,20 @@ def entregar_em_vez_de(texto: str, contexto: Any, area: str = "") -> bool:
         return False
     primeiro = sorted(respostas, key=lambda r: normalize(r["area"]) != normalize(area))  # a sua área vem primeiro
     return entregar_respostas([r["de"] for r in primeiro], contexto)["status"] == "ok"
+
+
+def juntar(partes: list[dict[str, Any]]) -> str:
+    """As respostas de cada agente ({area, textos}), debaixo do nome da área quando há mais de uma."""
+    por_area: dict[str, list[str]] = {}
+    for p in partes:
+        por_area.setdefault(p["area"], []).extend(p["textos"])
+    return ("\n\n".join(t for textos in por_area.values() for t in textos) if len(por_area) == 1 else
+            "\n\n".join(f"**{area}**\n\n" + "\n\n".join(textos) for area, textos in por_area.items()))
+
+
+def partes_a_escolher(contexto: Any) -> list[dict[str, Any]]:
+    """As partes da resposta pronta, se algum agente respondeu mais de uma vez: podem dizer o mesmo."""
+    return list(contexto.state.get(f"{_chave_entrega(contexto)}:partes") or [])
 
 
 def nota_a_entregar(contexto: Any) -> str:
@@ -399,6 +428,8 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
             tool_context.state[context_key] = context_id
         tool_context.state[task_key] = pergunta
         events.log("resposta_agente", f"{agent_name}: {answer}", process_id=process_id)
+        if PASSO_KEY not in meta:  # fora de um processo, a linha do resultado de um passo não diz nada a ninguém
+            answer = FIM_DE_PASSO.sub("", answer).strip()
         answer, por_cobrir = separar_por_cobrir(answer) if encaminha else (answer, [])
         # O principal revê o que a sua área responde; as outras áreas já reviram o seu.
         if rever and answer.strip() and not e_principal(card_json):

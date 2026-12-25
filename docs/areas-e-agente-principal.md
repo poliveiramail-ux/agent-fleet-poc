@@ -48,13 +48,15 @@ A2A call, so it isn't lost when an agent rewords the request.
 - The answers reach the requester **word for word**: the main agent finishes with `entregar_respostas`, and
   the platform puts them together, each under its area when there are several. It only writes the reply
   itself when it has to ask something, an agent failed, or a process was started. Otherwise, if it writes its own
-  version anyway, the requester still gets the answers as they came.
+  version anyway, the requester still gets the answers as they came. If one agent
+  answered more than once, a review picks the answers that are enough to say everything, and they go whole.
 - A main agent that gets a part from **another area's main agent** answers only that part: it can't ask other areas or
   log the rest as having no owner, because the one that passed it on takes care of that.
   The email reception does the same, and in the chat the area's answer goes straight to the employee.
 - A request can have **any number of parts**: several areas, several specialists of the same area, several skills of
   one agent. The main agent splits it, sends each agent only its part, gets first the answers that other parts depend
-  on, and is sent back when a part has no answer (`partes_sem_resposta`). If no area handles it, a note says so.
+  on, and is sent back when a part has no answer (`partes_sem_resposta`). If no area handles it, a note says so. If an area handles the
+  subject but its sources don't give that part, nothing is logged and the note says what the sources don't give.
 - A specialist that gets a part that isn't its job says so in a separate `NOT COVERED:` line. The platform takes it
   out of the answer and tells the main agent.
 - **Each main agent reviews what its own area's specialists answer** before it uses it (`fleet/revisao.py`). From what the

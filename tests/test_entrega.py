@@ -125,14 +125,24 @@ def test_duas_respostas_do_mesmo_agente_nao_se_apagam():
     a2a_tools.guardar_resposta(ctx, "p_juridico", "Jurídico", "Sobre férias.")
     assert a2a_tools.entregar_respostas(["p_juridico"], ctx)["status"] == "ok"  # iguais: conta uma vez
     a2a_tools.guardar_resposta(ctx, "p_juridico", "Jurídico", "Sobre faltas.")
-    r = a2a_tools.entregar_respostas(["p_juridico"], ctx)
-    assert r["status"] == "error" and "more than once" in r["error"]
+    assert not a2a_tools.partes_a_escolher(ctx)
+    # Diferentes: vão as duas como vieram, e a revisão escolhe as que chegam. Reescritas, a lei saía mudada.
+    assert a2a_tools.entregar_respostas(["p_juridico"], ctx)["status"] == "ok"
+    assert a2a_tools.resposta_a_entregar(ctx) == "Sobre férias.\n\nSobre faltas."
+    assert a2a_tools.partes_a_escolher(ctx) == [{"area": "Jurídico", "textos": ["Sobre férias.", "Sobre faltas."]}]
 
 
 def test_o_que_um_especialista_nao_cobre_nao_chega_a_pessoa():
     texto, falta = a2a_tools.separar_por_cobrir("Tem 4 dias.\n\n**NOT COVERED: passar dias para o ano seguinte**\nNOT COVERED: subsídio\n")
     assert texto == "Tem 4 dias." and falta == ["passar dias para o ano seguinte", "subsídio"]
     assert a2a_tools.separar_por_cobrir("Tem 4 dias.") == ("Tem 4 dias.", [])
+    for nada in ("none", "nenhuma parte", "nenhuma parte do pedido ficou fora do meu âmbito.",
+                 "none of the parts of this request fall outside my job", "nothing; the whole question is about holidays.",
+                 "none. The whole request is about holidays.", "none identified; the whole question is about holidays."):
+        assert a2a_tools.separar_por_cobrir(f"Tem 4 dias.\nNOT COVERED: {nada}") == ("Tem 4 dias.", [])
+    for parte in ("no pay for days left", "nothing about the salary date, which is outside my area",
+                  "nada sobre o portátil: está fora da minha área", "nenhuma parte ficou fora, exceto a data do salário"):
+        assert a2a_tools.separar_por_cobrir(f"Tem 4.\nNOT COVERED: {parte}")[1] == [parte]
     ctx = _ctx()
     a2a_tools.guardar_resposta(ctx, "saldos", "Férias", texto, falta)
     r = a2a_tools.entregar_respostas(["saldos"], ctx, [])
@@ -143,7 +153,7 @@ def test_o_que_um_especialista_nao_cobre_nao_chega_a_pessoa():
 
 
 async def test_o_principal_recebe_a_parte_o_que_falta(rede, monkeypatch, tmp_path):  # noqa: F811
-    monkeypatch.setitem(RESPOSTAS, "saldos_ferias", "Tem 4 dias.\nNOT COVERED: a lei")
+    monkeypatch.setitem(RESPOSTAS, "saldos_ferias", "Tem 4 dias.\nRESULT: DONE\nNOT COVERED: a lei")
     r, modelo, _ = await pedir(rede, monkeypatch, tmp_path, ["saldos_ferias"], ["saldos_ferias"])
     assert a2a_tools.REPARTE_NOTA in rede.enviado
     chamada = [p.function_response for p in modelo.pedidos[2].contents[-1].parts if p.function_response][0].response
@@ -158,7 +168,9 @@ def test_uma_parte_que_ninguem_trata_vai_numa_nota_sem_reescrever_o_resto():
     # Uma nota só serve para o que ficou registado como sem dono: recusa-se uma vez.
     outro = _com(_ctx(), [("saldos", "Férias", "Tem 4 dias.")])
     assert [a2a_tools.entregar_respostas(["saldos"], outro, [], "É só informação.")["status"] for _ in range(2)] == ["error", "ok"]
+    assert not a2a_tools.ficou_registado(ctx)
     a2a_tools.marcar_sem_dono(ctx)
+    assert a2a_tools.ficou_registado(ctx)
     assert a2a_tools.entregar_respostas(["saldos"], ctx, ["salário"], "Nenhuma área trata do salário.")["status"] == "ok"
     assert a2a_tools.resposta_a_entregar(ctx) == "Tem 4 dias, por acordo."
     assert a2a_tools.nota_a_entregar(ctx) == "Nenhuma área trata do salário."
@@ -285,7 +297,7 @@ def test_fica_o_texto_do_principal_quando_diz_o_que_nao_esta_nas_respostas():
     ctx = _com(_ctx(), [SALDO])
     a2a_tools.marcar_por_dizer(ctx)  # um agente falhou, ou registou um pedido sem dono
     assert not a2a_tools.entregar_em_vez_de("Tem 4 dias. Do salário não trata nenhuma área.", ctx)
-    assert not a2a_tools.entregar_em_vez_de("Junto as duas.", _com(_ctx(), [LEI, (*LEI[:2], "Outra.")]))
+    assert a2a_tools.entregar_em_vez_de("Junto as duas.", _com(_ctx(), [LEI, (*LEI[:2], "Outra.")]))
 
 
 def test_quem_recebe_so_uma_parte_nao_comenta_o_resto():
