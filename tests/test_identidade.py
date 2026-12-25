@@ -50,7 +50,7 @@ def pedido(**estado):
     return SimpleNamespace(state=estado, agent_name="agente", invocation_id="i", run_config=None)
 
 
-CTX = pedido(simular="1")  # um teste que não diz quem pede: sem o limite de quem pode ver (test_acesso.py)
+CTX = pedido(passo="1")  # um passo de um processo: sem o limite de quem pode ver (test_acesso.py)
 
 
 def test_o_saldo_de_alguem_com_o_mesmo_nome_nunca_aparece(ferramentas):

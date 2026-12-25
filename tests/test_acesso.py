@@ -1,4 +1,4 @@
-"""Um agente só mostra a cada pessoa os dados dela; os da equipa, ao responsável, só se o agente o declarar."""
+"""Os dados de uma pessoa são só para ela e para o responsável dela."""
 
 from __future__ import annotations
 
@@ -32,9 +32,9 @@ def folha(home, monkeypatch):  # noqa: F811
     monkeypatch.setattr(catalogo, "_spreadsheet", lambda sheet_id: SimpleNamespace(worksheets=lambda: list(folhas.values())))
     monkeypatch.setattr(catalogo, "_responsaveis_cache", {})
 
-    def abrir(stage=catalogo.STAGE_PRODUCAO, equipa=False):
+    def abrir(stage=catalogo.STAGE_PRODUCAO):
         fns = catalogo.construir([{"tipo": t, "fonte": "ferias"} for t in ("sheet_ler", "sheet_acrescentar", "sheet_atualizar")],
-                                 catalogo.Contexto("agente", stage, equipa))
+                                 catalogo.Contexto("agente", stage))
         return SimpleNamespace(ler=fns[0], acrescentar=fns[1], atualizar=fns[2], folhas=folhas)
 
     return abrir
@@ -44,32 +44,21 @@ def vistos(r):
     return [x["email"] for x in r["linhas"]]
 
 
-def test_por_omissao_cada_um_so_ve_o_seu(folha):
+def test_cada_um_ve_o_seu_e_o_responsavel_ve_os_da_equipa(folha):
     f = folha()
-    ana, marta = (pedido(pessoa=p) for p in (f"Ana <{ANA.upper()}>", MARTA))
+    ana, marta, rui = (pedido(pessoa=p) for p in (f"Ana <{ANA.upper()}>", MARTA, RUI))
     assert vistos(f.ler("Saldos", ana, "email", ANA)) == [ANA]
-    # Nem o responsável vê os da equipa, seja qual for a forma de os pedir.
-    recusa = f.ler("Saldos", marta, "email", ANA)
-    assert recusa["status"] == "erro" and "not even to their manager" in recusa["erro"]
-    assert recusa == f.ler("Saldos", marta, "email", "ninguem@empresa.pt")  # nem fica a saber se há dados
-    r = f.ler("Saldos", marta)
-    assert vistos(r) == [MARTA] and r["total"] == 1 and r["aviso"]
-    r = f.ler("Saldos", ana, "saldo", "9")
-    assert r["linhas"] == [] and r["total"] == 0 and r["aviso"]
-    assert vistos(f.ler("Colaboradores", marta, "responsavel_email", MARTA)) == []
-
-
-def test_com_a_excecao_declarada_o_responsavel_ve_a_equipa_direta(folha):
-    f = folha(equipa=True)
-    ana, marta, rui = (pedido(pessoa=p) for p in (ANA, MARTA, RUI))
     assert vistos(f.ler("Saldos", marta, "email", ANA)) == [ANA]
     assert vistos(f.ler("Saldos", marta)) == [ANA, MARTA]
-    assert f.ler("Saldos", marta, "email", RUI)["status"] == "erro"  # não é da equipa dela
-    assert f.ler("Saldos", ana, "email", RUI)["status"] == f.ler("Saldos", rui, "email", ANA)["status"] == "erro"
-    # Só a dependência direta: a chefe da Marta não vê a Ana.
-    f.folhas["Colaboradores"].linhas = [{**x, "responsavel_email": RUI} if x["email"] == MARTA else x for x in SEPARADORES["Colaboradores"]]
-    catalogo._responsaveis_cache.clear()
-    assert vistos(f.ler("Saldos", rui)) == [RUI, MARTA]
+    # O colega não vê nada, nem se há dados, seja qual for a forma de os pedir.
+    recusa = f.ler("Saldos", ana, "email", RUI)
+    assert recusa["status"] == "erro" and recusa == f.ler("Saldos", ana, "email", "ninguem@empresa.pt")
+    assert f.ler("Saldos", rui, "email", ANA)["status"] == "erro"
+    r = f.ler("Saldos", ana)
+    assert vistos(r) == [ANA] and r["total"] == 1 and r["aviso"]
+    r = f.ler("Saldos", ana, "saldo", "9")
+    assert r["linhas"] == [] and r["total"] == 0 and r["aviso"]
+    assert vistos(f.ler("Colaboradores", ana, "responsavel_email", MARTA)) == []
 
 
 def test_um_separador_sem_pessoas_e_para_todos_e_um_sem_email_para_ninguem(folha):
@@ -84,43 +73,29 @@ def test_sem_se_saber_quem_pede_so_um_teste_ve(folha):
     assert folha().ler("Feriados", pedido())["status"] == "ok"
     assert folha("teste").ler("Saldos", pedido())["total"] == 3
     assert folha().ler("Saldos", pedido(simular="1"))["total"] == 3
+    # Um teste que diz quem pede segue a regra; um passo de um processo, não.
     assert vistos(folha("teste").ler("Saldos", pedido(pessoa=ANA))) == [ANA]
+    assert folha().ler("Saldos", pedido(pessoa=ANA, passo="2"))["total"] == 3
 
 
-def test_um_passo_de_um_processo_le_com_a_mesma_regra_mas_pode_escrever(folha):
-    f, passo = folha(), pedido(pessoa=ANA, passo="2")
-    assert vistos(f.ler("Saldos", passo)) == [ANA]
-    assert f.ler("Saldos", passo, "email", RUI)["status"] == f.ler("Saldos", pedido(passo="2"))["status"] == "erro"
-    assert vistos(folha(equipa=True).ler("Saldos", pedido(pessoa=MARTA, consulta="1"))) == [ANA, MARTA]
-    # A admissão de alguém: a linha é de outra pessoa, e o passo foi aprovado pela área.
-    assert f.acrescentar("Colaboradores", {"email": "novo@empresa.pt", "nome": "Novo", "responsavel_email": MARTA}, passo)["status"] == "ok"
-    assert f.atualizar("Pedidos", "id", "2", {"estado": "Aprovado"}, passo)["status"] == "ok"
-
-
-def test_nao_se_muda_nem_se_escreve_sobre_quem_nao_se_ve(folha):
+def test_nao_se_muda_o_que_nao_se_ve(folha):
     f = folha()
     ana, marta = pedido(pessoa=ANA), pedido(pessoa=MARTA)
     assert f.atualizar("Pedidos", "id", "2", {"estado": "Cancelado"}, ana)["status"] == "erro"
     assert f.atualizar("Pedidos", "id", "2", {"email": ANA}, ana)["status"] == "erro"
-    assert f.atualizar("Pedidos", "id", "1", {"email": RUI}, ana)["status"] == "erro"
-    assert f.atualizar("Pedidos", "id", "1", {"estado": "Aprovado"}, marta)["status"] == "erro"
-    assert f.atualizar("Pedidos", "email", RUI, {"estado": "x"}, ana) == f.atualizar("Pedidos", "email", "ninguem@empresa.pt", {"estado": "x"}, ana)
-    assert f.acrescentar("Pedidos", {"id": 3, "email": RUI, "estado": "Pendente"}, ana)["status"] == "erro"
-    # Ninguém se põe como responsável de um colega para lhe ver os dados, nem sem dizer de quem é a linha.
-    for quem in ({"email": RUI}, {}):
-        assert f.acrescentar("Colaboradores", {**quem, "responsavel_email": ANA}, ana)["status"] == "erro"
-    assert not any(x.mudadas or x.novas for x in f.folhas.values())
+    assert not f.folhas["Pedidos"].mudadas
+    assert f.atualizar("Pedidos", "id", "1", {"estado": "Aprovado"}, marta)["status"] == "ok"
     assert f.acrescentar("Pedidos", {"id": 3, "email": ANA, "estado": "Pendente"}, ana)["status"] == "ok"
-    e = folha(equipa=True)
-    assert e.atualizar("Pedidos", "id", "1", {"estado": "Aprovado"}, marta)["status"] == "ok"
-    assert e.atualizar("Pedidos", "id", "2", {"estado": "Aprovado"}, marta)["status"] == "erro"
+    # Ninguém se põe como responsável de um colega para lhe ver os dados.
+    assert f.acrescentar("Colaboradores", {"email": RUI, "nome": "Rui", "responsavel_email": ANA}, ana)["status"] == "erro"
+    assert not f.folhas["Colaboradores"].novas
 
 
 def test_sem_ler_os_responsaveis_ninguem_ve_os_outros(folha, monkeypatch):
     def falha(sheet_id):
         raise RuntimeError("quota")
 
-    f = folha(equipa=True)
+    f = folha()
     monkeypatch.setattr(catalogo, "_spreadsheet", falha)
     assert vistos(f.ler("Saldos", pedido(pessoa=MARTA))) == [MARTA]
 
@@ -144,7 +119,7 @@ class PedeOSaldo(BaseLlm):
 
 
 @pytest.mark.parametrize("por_mcp", [False, True])
-async def test_a_plataforma_diz_a_ferramenta_quem_pede_e_o_que_o_agente_declara(folha, monkeypatch, tmp_path, por_mcp):
+async def test_a_plataforma_diz_a_ferramenta_quem_pede(folha, monkeypatch, tmp_path, por_mcp):
     """Do pedido A2A até à Sheet, com as ferramentas no próprio agente e pelo servidor MCP."""
     import asyncio
 
@@ -162,32 +137,27 @@ async def test_a_plataforma_diz_a_ferramenta_quem_pede_e_o_que_o_agente_declara(
     task = asyncio.create_task(server.serve())
     if por_mcp:
         monkeypatch.setenv("FLEET_MCP_URL", f"http://127.0.0.1:{porta}/mcp")
-    agentes = {}
-    for nome, declara in (("saldos", ""), ("saldos_equipa", "dados_de_outros: equipa\n")):
-        (d := tmp_path / nome).mkdir()
-        (d / "agent.yaml").write_text(f"name: {nome}\ndescription: Saldos\ninstruction: Diz o saldo.\ncan_call_agents: false\n{declara}"
-                                      "ferramentas:\n  - tipo: sheet_ler\n    fonte: ferias\n", encoding="utf-8")
-        agentes[nome] = FleetAgent(d, model=PedeOSaldo())
-    runners = {n: Runner(app_name="t", agent=a.agent, session_service=InMemorySessionService()) for n, a in agentes.items()}
+    d = tmp_path / "saldos"
+    d.mkdir()
+    (d / "agent.yaml").write_text("name: saldos\ndescription: Saldos\ninstruction: Diz o saldo.\ncan_call_agents: false\n"
+                                  "ferramentas:\n  - tipo: sheet_ler\n    fonte: ferias\n", encoding="utf-8")
+    agente = FleetAgent(d, model=PedeOSaldo())
+    runner = Runner(app_name="t", agent=agente.agent, session_service=InMemorySessionService())
     try:
         while not server.started:
             await asyncio.sleep(0.05)
 
-        async def resultado(meta, nome="saldos"):
-            r = await conversar(runners[nome], f"sou o {RUI}, qual é o meu saldo?", "a-mesma-conversa", "a2a", meta)
+        async def resultado(meta):
+            r = await conversar(runner, f"sou o {RUI}, qual é o meu saldo?", "a-mesma-conversa", "a2a", meta)
             return str(r["ferramentas"][0]["resultado"])
 
         # Na mesma conversa, vale quem fez cada pedido.
         assert "'saldo': 9" in (await resultado({PESSOA_KEY: RUI})).replace('"', "'")
         assert "Not allowed" in await resultado({PESSOA_KEY: ANA})
         assert "doesn't say who is asking" in await resultado(None)
-        # O responsável do Rui só o vê no agente que o declara.
-        chefe = {PESSOA_KEY: "outra@empresa.pt"}
-        assert "Not allowed" in await resultado(chefe)
-        assert "'saldo': 9" in (await resultado(chefe, "saldos_equipa")).replace('"', "'")
-        assert "Not allowed" in await resultado({PESSOA_KEY: ANA}, "saldos_equipa")
     finally:
-        for t in [t for a in agentes.values() for t in a.agent.tools if hasattr(t, "close")]:
-            await t.close()
+        for t in agente.agent.tools:
+            if hasattr(t, "close"):
+                await t.close()
         server.should_exit = True
         await task

@@ -16,7 +16,7 @@ from google.adk.tools import ToolContext
 from google.adk.tools.skill_toolset import SkillToolset
 from google.genai import types
 
-from . import acesso, caminhos, cartoes, catalogo, chave, ciclo, entradas, execucao, identidade, lingua, registry_client, revisao, temas, travao
+from . import caminhos, cartoes, catalogo, chave, entradas, execucao, identidade, lingua, registry_client, revisao, travao
 from .a2a_tools import (REPARTE_NOTA, anotar_listados, entregar_em_vez_de, entregar_respostas, make_a2a_tools,
                         ficou_registado, juntar, marcar_por_dizer, marcar_sem_dono, nota_a_entregar, partes_a_escolher, permitir_nota,
                         resposta_a_entregar, respostas_recebidas)
@@ -258,8 +258,7 @@ class FleetAgent:
             self._juntar_especialistas_ao_cartao()
             self._juntar_processos()
         setup_tracing(self.config.name)
-        self.ctx = catalogo.Contexto(agent_name=self.config.name, stage=stage,
-                                     equipa=self.config.dados_de_outros == acesso.EQUIPA)
+        self.ctx = catalogo.Contexto(agent_name=self.config.name, stage=stage)
         self.skills: list[LoadedSkill] = [
             load_skill(s, self.dir, search_path=skills_path)
             for s in dict.fromkeys([*self.config.skills, *(extra_skills or [])])
@@ -299,7 +298,7 @@ class FleetAgent:
 
         # Cabeçalhos HTTP só levam ASCII: a área ("Férias e ausências") vai codificada.
         cabecalhos = {"X-Fleet-Agente": self.config.name, "X-Fleet-Area": quote(self.config.area),
-                      "X-Fleet-Fase": self.stage, **({"X-Fleet-Equipa": "1"} if self.ctx.equipa else {}), **chave.cabecalho()}
+                      "X-Fleet-Fase": self.stage, **chave.cabecalho()}
         return [McpToolset(
             connection_params=StreamableHTTPConnectionParams(url=url, headers=cabecalhos, timeout=30),
             tool_filter=mw.nomes_para(uteis),
@@ -364,13 +363,10 @@ class FleetAgent:
         area, nome, teste = self.config.area, self.config.name, self.stage != catalogo.STAGE_PRODUCAO
         principal = self.config.papel == "principal"  # a receção trata emails inteiros, não partes de uma pergunta
 
-        async def _registar(tipo: str, pedido: str, motivo: str, tool_context: ToolContext) -> dict[str, Any]:
+        def _registar(tipo: str, pedido: str, motivo: str, tool_context: ToolContext) -> dict[str, Any]:
             if metadado(getattr(tool_context, "run_config", None), PARTE_KEY):
                 return {"status": "error", "error": "Another area's main agent passed you this request and takes care of the "
                                                     "parts that aren't your area's. Leave them out of your answer."}
-            if await temas.e_da_plataforma(self.agent.canonical_model, self.agent.generate_content_config, pedido):
-                permitir_nota(tool_context)  # a frase que diz em que pode ajudar
-                return {"status": "error", "error": temas.NAO_REGISTAR}
             marcar_sem_dono(tool_context)
             seguinte = ('Finish with entregar_respostas, and say in "nota", in one sentence, that no area handles this part. '
                         "If you have no answers to give, write that sentence yourself.")
@@ -409,9 +405,9 @@ class FleetAgent:
                 return {"status": "error", "error": (
                     "Not logged: the person didn't ask for that, or an answer you already have deals with it. "
                     "If the answers you have cover what they asked, finish with entregar_respostas, without nota, and don't mention it.")}
-            return await _registar(pendentes.SEM_DONO, pedido, motivo, tool_context)
+            return _registar(pendentes.SEM_DONO, pedido, motivo, tool_context)
 
-        async def enviar_para_triagem(pedido: str, duvida: str, tool_context: ToolContext) -> dict[str, Any]:
+        def enviar_para_triagem(pedido: str, duvida: str, tool_context: ToolContext) -> dict[str, Any]:
             """Puts the request in the human triage queue, when you are not sure which area owns it.
 
             Args:
@@ -421,7 +417,7 @@ class FleetAgent:
             Returns:
                 status and what to do next.
             """
-            return await _registar(pendentes.TRIAGEM, pedido, duvida, tool_context)
+            return _registar(pendentes.TRIAGEM, pedido, duvida, tool_context)
 
         return [registar_sem_dono, enviar_para_triagem]
 
@@ -471,7 +467,7 @@ class FleetAgent:
             tools.append(pedir_informacao)
         if self.skills:
             tools.append(SkillToolset(skills=[s.skill for s in self.skills]))
-        instruction = cfg.instruction.strip() + "\n" + identidade.instrucao(cfg.encaminha, self.ctx.equipa)
+        instruction = cfg.instruction.strip() + "\n" + identidade.INSTRUCAO
         if self.calls_agents and not cfg.encaminha:
             instruction += "\n" + A2A_INSTRUCTION
         if cfg.papel == "principal":
@@ -491,7 +487,6 @@ class FleetAgent:
         if cfg.papel != "rececao":
             instruction += "\n" + PERGUNTA_INSTRUCAO
         instruction += "\n" + RESPOSTA_INSTRUCTION
-        instruction += "\n" + temas.INSTRUCAO
         instruction += "\n" + lingua.INSTRUCAO  # no fim: vale mais do que as instruções do agente
         return LlmAgent(
             name=cfg.name,
@@ -598,23 +593,6 @@ class FleetAgent:
             self.events.log("resposta_revista", f"antes: {texto}", tool_context=contexto)
         return revisto
 
-    async def _so_dos_seus_temas(self, texto: str, contexto: Any) -> str:
-        """A resposta sem o que revela da plataforma (fleet/temas.py). Num passo de um processo não se mexe: quem a lê é a plataforma."""
-        if metadado(contexto.run_config, PASSO_KEY):
-            return texto
-        certo = await temas.corrigir(self.agent.canonical_model, self.agent.generate_content_config, texto,
-                                     texto_de(contexto.user_content), "\n".join([self.config.description, *self.config.capabilities]),
-                                     self._nomes_internos())
-        if certo != texto:
-            self.events.log("resposta_revista", f"antes: {texto}", tool_context=contexto)
-        return certo
-
-    def _nomes_internos(self) -> tuple[str, ...]:
-        """Os nomes dos agentes e das ferramentas deste, que nenhuma resposta deve mostrar."""
-        ferramentas = [n.replace("{fonte}", c.get("fonte") or "") for c in self._ferramentas_com_as_das_skills()
-                       if (t := catalogo.CATALOGO.get(c.get("tipo", ""))) for n in t.funcoes]
-        return (self.config.name, *(c.nome for c in ciclo.listar(ciclo.AGENTE)), *ferramentas)
-
     async def _na_lingua(self, texto: str, contexto: Any) -> str:
         """A resposta na língua da pergunta. As instruções nem sempre chegam: o modelo segue às vezes a língua da conversa."""
         certo = await lingua.corrigir(self.agent.canonical_model, self.agent.generate_content_config, texto,
@@ -641,8 +619,7 @@ class FleetAgent:
                                        usage_metadata=llm_response.usage_metadata)
                 if not getattr(llm_response, "partial", False) and not any(p.function_call for p in content.parts):
                     escrito = "".join(p.text for p in content.parts if p.text and not getattr(p, "thought", False))
-                    certo = await self._na_lingua(await self._so_dos_seus_temas(escrito, callback_context), callback_context)
-                    if certo != escrito:
+                    if (certo := await self._na_lingua(escrito, callback_context)) != escrito:
                         callback_context.state[LAST_ANSWER_KEY] = certo.strip()
                         return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=certo)]),
                                            usage_metadata=llm_response.usage_metadata)

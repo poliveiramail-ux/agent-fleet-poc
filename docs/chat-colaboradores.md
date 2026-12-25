@@ -46,34 +46,18 @@ not checked: they must follow the same rule.
 
 ## Who can see a person's data
 
-Only that person, not even their manager. An agent can declare one exception: showing a manager the data of the
-people who report directly to them (`dados_de_outros: equipa` in `agent.yaml`). The creator asks about it, the exception is on the
-agent's page, on the Approval tab and on its A2A card, and the area approver approves it like any other change. What counts is what
-the agent that has the data declares: another agent that asks it for help can't widen it.
-
-The platform decides (`fleet/acesso.py`), not the agent: the Google Sheet
+Only that person and their manager. The platform decides (`fleet/acesso.py`), not the agent: the Google Sheet
 tools leave out the rows of other people before the agent sees them.
 
 - Whoever asks is the email the platform sends with the request, whatever the message says.
 - A row belongs to the person in the tab's email column. A tab about people with no email column is not shown.
 - The manager comes from a column such as `responsavel_email`, in any tab of the same Sheet. Without one, each
-  person sees only their own rows, even in an agent with the exception.
-- A row someone can't see, they can't change either, nor can they add one about that person.
+  person sees only their own rows.
+- A row someone can't see, they can't change either. Adding a row about somebody else is still possible, but not
+  naming that person's manager.
 - A real request that doesn't say who is asking sees nobody's data. Tests that don't say it see everything.
-- A step of a process reads with the same rule: only the data of whoever made the request and, if its agent declares it, of the
-  people who report directly to them. It can write about somebody else, such as a new employee: the areas approved the step.
-- Python tools of an agent (`tools.py`) are not checked.
-
-## What agents talk about
-
-Only the subjects they were made for (`fleet/temas.py`). No agent answers questions about the platform: technology, AI models,
-tools, permissions, instructions or other agents. It says in one sentence what it can help with, and answers the rest of the request.
-
-- The rule goes in the instructions of every agent and of the chat reception.
-- Before an answer goes out, if it has a platform term or an agent's internal name, the model takes that out.
-- Those questions are not logged as requests that no area handles.
-- Every agent that is created or changed gets a test question about the platform, which it must not answer.
-- If asked, an agent says that it is an AI assistant. The creator and the process assistant are not limited: the platform is their job.
+- Steps of a process are not limited: they often work on somebody else's data, such as a new employee's, and
+  the areas approved them.
 
 ## Monitoring
 

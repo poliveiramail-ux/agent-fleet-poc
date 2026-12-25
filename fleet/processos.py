@@ -94,8 +94,7 @@ def assinatura(p: dict[str, Any]) -> str:
     recusa são requisitos: preenchem-se depois de aceitar."""
     return resumo_de([
         p["area"], [{k: v for k, v in x.items() if k not in ("prazo", "se_recusar")} for x in p["passos"]],
-        [[a["nome"], a["descricao"], a.get("capacidades") or [], *([a["exemplos"]] if a.get("exemplos") else []),
-          *(["dados_da_equipa"] if a.get("dados_da_equipa") else [])] for a in p["agentes"]], p["skills"],
+        [[a["nome"], a["descricao"], a.get("capacidades") or [], *([a["exemplos"]] if a.get("exemplos") else [])] for a in p["agentes"]], p["skills"],
     ])
 
 

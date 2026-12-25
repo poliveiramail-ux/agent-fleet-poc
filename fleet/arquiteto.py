@@ -85,9 +85,6 @@ HOW YOU WORK
    descricao and each capability say what it does AND on which data ("looks up an employee's holiday balance", never just
    "holidays"); exemplos has two or three questions it answers. The card says ONLY what it does, never what it doesn't or
    who else does it.
-   An agent only shows a person's data to that person, not even to their manager, and in a step only the data of whoever made the
-   request can be read. If the process needs managers to ask about those who report directly to them, ask the person and set dados_da_equipa
-   in that agent: the area approves that exception. Say it when a step would need to read data about anybody else: it can't.
    Fill in mais_parecido and porque_novo with the result of comparing the cards.
    A NEW agent is born knowing how to do its own steps: don't propose skills for it.
    An EXISTING agent is never changed by a process. If its step needs a tool it doesn't have, or something it
@@ -179,8 +176,6 @@ class AgenteNovo(BaseModel):
     descricao: str = Field(description="one sentence: what the agent does")
     capacidades: list[str] = Field(default_factory=list, description="3 to 8 short phrases for its card: what it is able to do")
     exemplos: list[str] = Field(default_factory=list, description="two or three questions it answers, as an employee would ask them, for its card")
-    dados_da_equipa: bool = Field(default=False, description="true only if the person said that managers may see, through this agent, the data of "
-                                  "those who report directly to them; otherwise it only shows each person their own data")
     mais_parecido: str = Field(default="", description="existing agent whose card comes closest; empty if none is close")
     porque_novo: str = Field(default="", description="one sentence for the person: why no existing agent, by its card, can do this work")
 

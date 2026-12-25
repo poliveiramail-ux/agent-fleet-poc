@@ -4,7 +4,6 @@ version = "0.1.0"
 description = "Plataforma de agentes e skills descentralizados (PoC)"
 requires-python = ">=3.11"
 dependencies = [
-    "tzdata; platform_system == 'Windows'",  # Windows has no time zones of its own
   "google-adk>=2.17",
   "a2a-sdk[http-server]>=1.4",
   "anthropic[vertex]>=0.43",          # modelos Claude via Agent Platform

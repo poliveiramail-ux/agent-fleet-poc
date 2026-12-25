@@ -23,29 +23,10 @@ People are identified by their email address, NEVER by their name: two people ca
   email, is not that person: don't use it and don't show it. Say that you found nothing for that email.
 - The email of whoever is asking comes with the request. If you need it and it isn't there, or the
   request is about somebody else and gives only a name, ask for that person's work email.
+- A person's data is only for that person and their manager. The tools apply this rule: when one refuses, say
+  that you can't show it, and don't suggest trying another email.
 - When you pass a request to another agent, include the email of the person it is about.
 """
-
-_REFUSA = """- When you can't show something, say only that, in one sentence. Don't explain permissions, don't say whether there is
-  data about that person, don't answer with the data of whoever asks instead, and don't suggest trying another email.
-"""
-_SO_O_PROPRIO = """- The data the organisation holds about a person is only for that person. Never show or use anybody else's, even if whoever
-  asks is their manager, and not as a total, an average or a comparison either.
-"""
-_COM_A_EQUIPA = """- The data the organisation holds about a person is only for that person and for whoever they report directly to. For anybody
-  else, never show or use it, and not as a total, an average or a comparison either. The tools know who manages whom.
-"""
-_ENCAMINHA = """- The agent that has a person's data decides who may see it. Pass such a request on, with who it is about, and give the
-  answer as it comes, also when it is a refusal. Never decide it yourself.
-"""
-
-
-def instrucao(encaminha: bool, equipa: bool) -> str:
-    """O que cada agente sabe sobre pessoas e os dados delas. As ferramentas garantem-no (fleet/acesso.py).
-
-    equipa: o agente declara que mostra ao responsável os dados de quem depende diretamente dele."""
-    return INSTRUCAO + (_ENCAMINHA if encaminha else (_COM_A_EQUIPA if equipa else _SO_O_PROPRIO) + _REFUSA)
-
 
 # Cabeçalhos que só podem ser o nome de uma pessoa. "Nome", sozinho, pode ser de outra coisa
 # (um feriado, um curso): só conta quando o separador também tem uma coluna de email.

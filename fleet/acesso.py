@@ -1,21 +1,16 @@
-"""De quem são os dados que um agente pode mostrar: só os de quem faz o pedido (Pedro, 2026-12-25).
+"""Quem pode ver os dados de uma pessoa: só ela e o responsável dela (Pedro, 2026-12-24).
 
-Nem o responsável de uma pessoa vê os dados dela, a não ser num agente que o declare (dados_de_outros: equipa, no
-agent.yaml, que se testa e aprova como o resto) e só os de quem depende diretamente de quem pede.
-
-Quem decide é a plataforma, nas ferramentas das Sheets, e não o modelo: as linhas de outras pessoas nem lhe chegam.
-Vale o que declara o agente que tem os dados: outro agente que lhe peça ajuda não alarga o que ele mostra.
+Quem decide é a plataforma, nas ferramentas das Sheets, e não o agente: as linhas de outras pessoas nem lhe chegam.
 
 - Quem pede é o email que segue nos metadados A2A (PESSOA_KEY), escreva a pessoa o que escrever no pedido.
 - De quem é uma linha: a coluna de email do separador que não é a do responsável.
 - Quem é o responsável: a coluna do responsável (ex.: responsavel_email), em qualquer separador da mesma Sheet.
   Sem essa coluna, cada pessoa só vê o que é seu.
-- Quem não pode ver uma linha também não a muda, nem acrescenta outra sobre essa pessoa.
 
-Um passo de um processo lê com a mesma regra, mas pode escrever sobre outra pessoa (a admissão de alguém, por exemplo):
-os passos foram aprovados pelas áreas, e escrever não mostra os dados que já lá estão.
-
-Não se aplica a um teste que não diz quem pede. Um pedido real que não o diga não vê dados de ninguém.
+Não se aplica:
+- a um passo de um processo: trata muitas vezes dos dados de outra pessoa (a admissão de alguém, por exemplo), e os
+  passos do processo foram aprovados pelas áreas;
+- a um teste que não diz quem pede. Um pedido real que não o diga não vê dados de ninguém.
 """
 
 from __future__ import annotations
@@ -25,21 +20,14 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from .identidade import coluna_de_email, colunas_de_nome, email_de, palavras, tem_pessoa
-from .process import PASSO_KEY, PESSOA_KEY, SIMULAR_KEY
+from .process import CONSULTA_KEY, PASSO_KEY, PESSOA_KEY, SIMULAR_KEY
 
 _RESPONSAVEL = {"responsavel", "chefe", "chefia", "gestor", "gestora", "manager", "supervisor", "supervisora", "superior",
                 "diretor", "diretora", "lider", "boss"}
 _DA_PESSOA = {"email", "mail", "trabalho", "work", "empresa", "profissional", "address", "endereco"}
 
-EQUIPA = "equipa"  # o valor de dados_de_outros que abre a exceção (fleet/config.py)
-# O que a exceção acrescenta à descrição do agente no cartão A2A.
-NO_CARTAO = "It does this for whoever asks and, if they manage people, also for those who report directly to them."
-
-
-def de_quem(dados_de_outros: str) -> str:
-    """De quem são os dados que um agente com esta definição mostra, para o portal e para o criador."""
-    return ("The person's own and, for a manager, those of the people who report directly to them." if dados_de_outros == EQUIPA
-            else "Only the data of whoever asks, not even to their manager.")
+AVISO = ("Only the rows this person may see are here: their own and those of the people they are the manager of. Rows of "
+         "other people were left out, so don't draw conclusions about anybody else from what is missing.")
 
 
 def coluna_do_responsavel(coluna: str) -> bool:
@@ -73,36 +61,24 @@ def responsaveis_em(linhas: list[dict[str, Any]]) -> dict[str, set[str]]:
 
 @dataclass
 class Acesso:
-    """O que o pedido atual pode ver e mudar numa Sheet."""
+    """O que o pedido atual pode ver numa Sheet."""
 
     quem: str
     livre: bool
     responsaveis: Callable[[], dict[str, set[str]]] = field(repr=False)
-    equipa: bool = False  # o agente declara que também mostra os dados de quem depende diretamente de quem pede
-    passo: bool = False
-
-    @property
-    def _de_quem(self) -> str:
-        return ("a person's data is only shown to that person and to whoever they report directly to" if self.equipa
-                else "this agent only shows a person's data to that person, not even to their manager")
 
     def ve(self, pessoa: Any) -> bool:
         if self.livre:
             return True
         dono = email_de(pessoa)
-        return bool(self.quem and dono) and (
-            dono == self.quem or (self.equipa and self.quem in self.responsaveis().get(dono, ())))
+        return bool(self.quem and dono) and (dono == self.quem or self.quem in self.responsaveis().get(dono, ()))
 
     def recusa(self) -> str:
         if not self.quem:
-            return f"Nothing was done: this request doesn't say who is asking, and {self._de_quem}. Say so in your answer."
-        return (f"Not allowed: {self.quem} is asking, and {self._de_quem}. Say that you can't show or change it. Don't say if there "
-                "is data about the other person, don't use the data of whoever asks instead, and don't suggest giving another email.")
-
-    def aviso(self) -> str:
-        quais = "their own" + (" and those of the people who report directly to them" if self.equipa else "")
-        return (f"Only the rows this person may see are here: {quais}. Rows of other people were left out, so don't draw "
-                "conclusions, totals or comparisons about anybody else from what is missing.")
+            return ("Nothing was read: this request doesn't say who is asking, and a person's data is only shown to that "
+                    "person and their manager. Say so in your answer.")
+        return (f"Not allowed: {self.quem} is asking, and a person's data is only for that person and their manager. "
+                "Say so in your answer. Don't say if there is data about the other person, and don't suggest giving another email.")
 
     def erro_ao_ler(self, cabecalho: list[str], coluna: str, valor: Any) -> str:
         """Porque é que não se pode ler este separador com este filtro, ou ""."""
@@ -118,28 +94,27 @@ class Acesso:
         dono = coluna_do_dono(cabecalho)
         if self.livre or not dono:
             return linhas, ""
-        return [r for r in linhas if self.ve(r.get(dono))], self.aviso()
+        return [r for r in linhas if self.ve(r.get(dono))], AVISO
 
     def erro_ao_escrever(self, cabecalho: list[str], linha: dict[str, Any] | None, valores: dict[str, Any]) -> str:
         """Porque é que não se pode mudar a linha (None: uma nova) com estes valores, ou "".
 
-        Não se muda a linha que não se pode ver, nem se escreve uma sobre outra pessoa: um pedido em nome dela, por
-        exemplo, ou quem é o responsável dela, para a passar a ver."""
+        Não se muda a linha que não se pode ver, nem alguém se põe como responsável de outra pessoa para a ver."""
         dono = coluna_do_dono(cabecalho)
-        if self.livre or self.passo or not dono:
+        if self.livre or not dono:
             return ""
         if linha is not None and not self.ve(linha.get(dono)):
             return self.recusa()
-        pessoa = valores.get(dono)
-        if pessoa and not self.ve(pessoa):
-            return self.recusa()
-        if not pessoa and linha is None and any(_emails(v) for c, v in valores.items() if coluna_do_responsavel(c)):
-            return f"Nothing was written: fill in '{dono}' with the email of the person this row is about."
+        pessoa = valores.get(dono, (linha or {}).get(dono))
+        if email_de(pessoa) != self.quem and not self.ve(pessoa) and any(
+                _emails(v) for c, v in valores.items() if coluna_do_responsavel(c)):
+            return "Nothing was written: only that person's current manager, or a process, can say who the manager is. Say so in your answer."
         return ""
 
 
-def do_pedido(estado: Any, em_teste: bool, responsaveis: Callable[[], dict[str, set[str]]], equipa: bool = False) -> Acesso:
+def do_pedido(estado: Any, em_teste: bool, responsaveis: Callable[[], dict[str, set[str]]]) -> Acesso:
     """estado: o da sessão do agente, onde a plataforma põe estes metadados em cada pedido (fleet/builder.py)."""
     quem = email_de(estado.get(PESSOA_KEY))
     teste = em_teste or bool(estado.get(SIMULAR_KEY))
-    return Acesso(quem, teste and not quem, responsaveis, equipa, bool(estado.get(PASSO_KEY)))
+    livre = bool(estado.get(PASSO_KEY) or estado.get(CONSULTA_KEY)) or (teste and not quem)
+    return Acesso(quem, livre, responsaveis)
