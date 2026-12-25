@@ -206,15 +206,15 @@ def entregar_respostas(agentes: list[str], tool_context: ToolContext,
     return {"status": "ok"}
 
 
-def marcar_sem_dono(contexto: Any, pedido: str) -> None:
+def marcar_sem_dono(contexto: Any) -> None:
     """Ficou registada uma parte que nenhuma área trata: a nota no fim da resposta pode dizê-lo."""
-    contexto.state[f"{_chave_entrega(contexto)}:registados"] = [*registados(contexto), pedido]
+    contexto.state[f"{_chave_entrega(contexto)}:registado"] = True
     permitir_nota(contexto)
 
 
-def registados(contexto: Any) -> list[str]:
-    """O que ficou registado neste pedido como sem dono ou para triagem."""
-    return list(contexto.state.get(f"{_chave_entrega(contexto)}:registados") or [])
+def ficou_registado(contexto: Any) -> bool:
+    """Se neste pedido ficou alguma coisa registada como sem dono ou para triagem."""
+    return bool(contexto.state.get(f"{_chave_entrega(contexto)}:registado"))
 
 
 def permitir_nota(contexto: Any) -> None:

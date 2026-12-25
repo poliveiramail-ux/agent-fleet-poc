@@ -18,7 +18,7 @@ from google.genai import types
 
 from . import caminhos, cartoes, catalogo, chave, entradas, execucao, identidade, lingua, registry_client, revisao, travao
 from .a2a_tools import (REPARTE_NOTA, anotar_listados, entregar_em_vez_de, entregar_respostas, make_a2a_tools,
-                        marcar_por_dizer, marcar_sem_dono, nota_a_entregar, permitir_nota, registados, resposta_a_entregar,
+                        ficou_registado, marcar_por_dizer, marcar_sem_dono, nota_a_entregar, permitir_nota, resposta_a_entregar,
                         respostas_recebidas)
 from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
@@ -342,7 +342,7 @@ class FleetAgent:
             if metadado(getattr(tool_context, "run_config", None), PARTE_KEY):
                 return {"status": "error", "error": "Another area's main agent passed you this request and takes care of the "
                                                     "parts that aren't your area's. Leave them out of your answer."}
-            marcar_sem_dono(tool_context, pedido.strip())
+            marcar_sem_dono(tool_context)
             seguinte = ('Finish with entregar_respostas, and say in "nota", in one sentence, that no area handles this part. '
                         "If you have no answers to give, write that sentence yourself.")
             pid = current_process_id(tool_context) or ""
@@ -506,7 +506,7 @@ class FleetAgent:
                 if self.config.papel == "principal":
                     nota = await revisao.rever_nota(self.agent.canonical_model, self.agent.generate_content_config,
                                                     self.config.area, texto_de(callback_context.user_content), nota, pronta,
-                                                    registados(callback_context))
+                                                    ficou_registado(callback_context))
                 pronta = f"{pronta}\n\n{nota}".strip()
             callback_context.state[LAST_ANSWER_KEY] = pronta
             return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=pronta)]))

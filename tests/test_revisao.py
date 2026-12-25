@@ -56,25 +56,26 @@ async def test_o_que_nao_faz_falta_pode_sair_todo():
 
 
 async def test_a_nota_nao_diz_que_ficou_registado_o_que_nao_ficou():
-    async def nota(diz, registados=()):
+    async def nota(diz, registado=False):
         modelo = Revisor(diz=diz, pedidos=[])
         r = await revisao.rever_nota(modelo, None, "Jurídico", "E depois do prazo?", "Nenhuma área trata disto; ficou registado.",
-                                     "Pode gozar até 30 de abril.", list(registados))
+                                     "Pode gozar até 30 de abril.", registado)
         return r, modelo.pedidos[0].contents[0].parts[0].text
 
     r, texto = await nota("NOTE: As fontes não dizem o que acontece depois.\nVERDICT: REWRITE")
     assert r == "As fontes não dizem o que acontece depois."
-    assert "<logged>\nNOTHING\n" in texto and "até 30 de abril" in texto
-    r, texto = await nota("VERDICT: KEEP", ["salário"])
-    assert r.startswith("Nenhuma área") and "<logged>\n- salário\n" in texto
+    assert "nothing was logged" in texto and "até 30 de abril" in texto
+    r, texto = await nota("VERDICT: KEEP", registado=True)  # aí a nota é verdade: não se reescreve
+    assert r.startswith("Nenhuma área") and "REWRITE" not in texto
     assert (await nota("VERDICT: REWRITE"))[0].startswith("Nenhuma área")  # sem frase nova, fica a que havia
 
 
 async def test_so_se_regista_sem_dono_o_que_e_mesmo_de_ninguem():
-    async def falta(diz, pergunta="Posso passar férias?"):
+    async def falta(diz, pergunta="Posso passar férias?", respostas=("Pode, até 30 de abril.",)):
         modelo = Revisor(diz=diz, pedidos=[])
-        r = await revisao.o_que_falta(modelo, None, "Férias", TODAS, pergunta, "regras da empresa", ["Pode, até 30 de abril."])
-        if modelo.pedidos:  # vê também o que já foi respondido e o que cada área faz
+        r = await revisao.o_que_falta(modelo, None, "Férias", TODAS, pergunta, "regras da empresa",
+                                      list(respostas))
+        if modelo.pedidos and respostas:  # vê também o que já foi respondido e o que cada área faz
             texto = modelo.pedidos[0].contents[0].parts[0].text
             assert "até 30 de abril" in texto and "- Férias: Saldos de cada pessoa" in texto
         return r
@@ -83,6 +84,7 @@ async def test_so_se_regista_sem_dono_o_que_e_mesmo_de_ninguem():
     assert await falta("VERDICT: HANDLED") == revisao.SEM_INFORMACAO
     for diz in ("VERDICT: NOBODY", "erro", "não sei"):  # na dúvida, o pedido não se perde
         assert await falta(diz) == revisao.SEM_DONO
+    assert await falta("VERDICT: NOT_ASKED", respostas=()) == revisao.SEM_DONO  # nada foi respondido
     assert await falta("VERDICT: ANSWERED", pergunta="") == revisao.SEM_DONO
 
 

@@ -158,8 +158,9 @@ def test_uma_parte_que_ninguem_trata_vai_numa_nota_sem_reescrever_o_resto():
     # Uma nota só serve para o que ficou registado como sem dono: recusa-se uma vez.
     outro = _com(_ctx(), [("saldos", "Férias", "Tem 4 dias.")])
     assert [a2a_tools.entregar_respostas(["saldos"], outro, [], "É só informação.")["status"] for _ in range(2)] == ["error", "ok"]
-    a2a_tools.marcar_sem_dono(ctx, "salário")
-    assert a2a_tools.registados(ctx) == ["salário"]
+    assert not a2a_tools.ficou_registado(ctx)
+    a2a_tools.marcar_sem_dono(ctx)
+    assert a2a_tools.ficou_registado(ctx)
     assert a2a_tools.entregar_respostas(["saldos"], ctx, ["salário"], "Nenhuma área trata do salário.")["status"] == "ok"
     assert a2a_tools.resposta_a_entregar(ctx) == "Tem 4 dias, por acordo."
     assert a2a_tools.nota_a_entregar(ctx) == "Nenhuma área trata do salário."
