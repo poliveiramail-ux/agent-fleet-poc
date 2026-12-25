@@ -185,22 +185,20 @@ def entregar_respostas(agentes: list[str], tool_context: ToolContext,
         return {"status": "error", "error": f"No answer from {', '.join(falta)} in this request: call them first."}
     if not respostas:
         return {"status": "error", "error": "Say which agents' answers to give."}
-    if varias := [n for n, r in respostas.items() if len(r) > 1]:
-        return {"status": "error", "error": (
-            f"{', '.join(varias)} answered more than once in this request. Write the reply yourself, from all the answers: "
-            "every part once, with every figure, condition and legal article exactly as it came.")}
     # Um agente disse que uma parte não é com ele e não se perguntou a mais ninguém: essa parte ficou por responder.
-    por_cobrir = [p for r in respostas.values() for p in r[0].get("por_cobrir") or []]
+    por_cobrir = [p for r in respostas.values() for x in r for p in x.get("por_cobrir") or []]
     if (por_cobrir and not nota.strip() and not metadado(getattr(tool_context, "run_config", None), PARTE_KEY)
             and len({r["de"] for r in _respostas(tool_context)}) == 1 and (recusa := _recusar(tool_context, por_cobrir))):
         return recusa
     por_area: dict[str, list[str]] = {}
-    for nome, (r,) in respostas.items():
-        por_area.setdefault(r["area"] or nome, []).append(r["texto"])
+    for nome, r in respostas.items():
+        por_area.setdefault(r[0]["area"] or nome, []).extend(x["texto"] for x in r)
     texto = ("\n\n".join(t for textos in por_area.values() for t in textos) if len(por_area) == 1 else
              "\n\n".join(f"**{area}**\n\n" + "\n\n".join(textos) for area, textos in por_area.items()))
     entregar(tool_context, texto)
-    if any(r.get("pergunta") for (r,) in respostas.values()):
+    # Um agente respondeu mais de uma vez: vai tudo, e a revisão tira o que vier repetido (fleet/revisao.py).
+    tool_context.state[f"{_chave_entrega(tool_context)}:repetida"] = any(len(r) > 1 for r in respostas.values())
+    if any(x.get("pergunta") for r in respostas.values() for x in r):
         marcar_pergunta(tool_context)  # um dos agentes precisa da resposta da pessoa para continuar
     tool_context.state[f"{_chave_entrega(tool_context)}:nota"] = nota.strip()
     return {"status": "ok"}
@@ -232,8 +230,8 @@ def entregar_em_vez_de(texto: str, contexto: Any, area: str = "") -> bool:
     """O principal escreveu ele a resposta, em vez de entregar as que recebeu: entregam-se essas, se dizem tudo.
 
     Reescrever fazia-o juntar conclusões, conselhos e "não consegui" que nenhuma área disse (medido a 2026-12-25).
-    Fica o texto dele quando pergunta alguma coisa, quando falta uma parte, quando um agente falhou ou respondeu
-    mais de uma vez, ou quando registou um pedido ou começou um processo."""
+    Fica o texto dele quando pergunta alguma coisa, quando falta uma parte, quando um agente falhou, ou quando registou
+    um pedido ou começou um processo."""
     respostas = _respostas(contexto)
     if not respostas:
         return False
@@ -242,6 +240,11 @@ def entregar_em_vez_de(texto: str, contexto: Any, area: str = "") -> bool:
         return False
     primeiro = sorted(respostas, key=lambda r: normalize(r["area"]) != normalize(area))  # a sua área vem primeiro
     return entregar_respostas([r["de"] for r in primeiro], contexto)["status"] == "ok"
+
+
+def pode_repetir(contexto: Any) -> bool:
+    """A resposta pronta junta mais de uma resposta do mesmo agente, que podem dizer o mesmo."""
+    return bool(contexto.state.get(f"{_chave_entrega(contexto)}:repetida"))
 
 
 def nota_a_entregar(contexto: Any) -> str:

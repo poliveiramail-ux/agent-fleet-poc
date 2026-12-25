@@ -70,6 +70,16 @@ async def test_a_nota_nao_diz_que_ficou_registado_o_que_nao_ficou():
     assert (await nota("VERDICT: REWRITE"))[0].startswith("Nenhuma área")  # sem frase nova, fica a que havia
 
 
+async def test_duas_respostas_do_mesmo_agente_ficam_sem_repeticoes():
+    async def sem_repetir(diz):
+        return await revisao.sem_repetir(Revisor(diz=diz, pedidos=[]), None, "Jurídico", "Até quando?",
+                                         "Até 30 de abril.\n\nPor acordo, até 30 de abril.")
+
+    assert await sem_repetir("DELETE: 1") == "Por acordo, até 30 de abril."
+    for diz in ("DELETE: none", "erro", "DELETE: 1, 2"):  # nunca fica sem nada
+        assert await sem_repetir(diz) == "Até 30 de abril.\n\nPor acordo, até 30 de abril."
+
+
 async def test_so_se_regista_sem_dono_o_que_e_mesmo_de_ninguem():
     async def falta(diz, pergunta="Posso passar férias?", respostas=("Pode, até 30 de abril.",)):
         modelo = Revisor(diz=diz, pedidos=[])

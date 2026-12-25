@@ -125,8 +125,10 @@ def test_duas_respostas_do_mesmo_agente_nao_se_apagam():
     a2a_tools.guardar_resposta(ctx, "p_juridico", "Jurídico", "Sobre férias.")
     assert a2a_tools.entregar_respostas(["p_juridico"], ctx)["status"] == "ok"  # iguais: conta uma vez
     a2a_tools.guardar_resposta(ctx, "p_juridico", "Jurídico", "Sobre faltas.")
-    r = a2a_tools.entregar_respostas(["p_juridico"], ctx)
-    assert r["status"] == "error" and "more than once" in r["error"]
+    assert not a2a_tools.pode_repetir(ctx)
+    # Diferentes: vão as duas como vieram, e a revisão tira o que se repete. Reescritas, a lei saía mudada.
+    assert a2a_tools.entregar_respostas(["p_juridico"], ctx)["status"] == "ok"
+    assert a2a_tools.resposta_a_entregar(ctx) == "Sobre férias.\n\nSobre faltas." and a2a_tools.pode_repetir(ctx)
 
 
 def test_o_que_um_especialista_nao_cobre_nao_chega_a_pessoa():
@@ -287,7 +289,7 @@ def test_fica_o_texto_do_principal_quando_diz_o_que_nao_esta_nas_respostas():
     ctx = _com(_ctx(), [SALDO])
     a2a_tools.marcar_por_dizer(ctx)  # um agente falhou, ou registou um pedido sem dono
     assert not a2a_tools.entregar_em_vez_de("Tem 4 dias. Do salário não trata nenhuma área.", ctx)
-    assert not a2a_tools.entregar_em_vez_de("Junto as duas.", _com(_ctx(), [LEI, (*LEI[:2], "Outra.")]))
+    assert a2a_tools.entregar_em_vez_de("Junto as duas.", _com(_ctx(), [LEI, (*LEI[:2], "Outra.")]))
 
 
 def test_quem_recebe_so_uma_parte_nao_comenta_o_resto():

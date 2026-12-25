@@ -18,8 +18,8 @@ from google.genai import types
 
 from . import caminhos, cartoes, catalogo, chave, entradas, execucao, identidade, lingua, registry_client, revisao, travao
 from .a2a_tools import (REPARTE_NOTA, anotar_listados, entregar_em_vez_de, entregar_respostas, make_a2a_tools,
-                        ficou_registado, marcar_por_dizer, marcar_sem_dono, nota_a_entregar, permitir_nota, resposta_a_entregar,
-                        respostas_recebidas)
+                        ficou_registado, marcar_por_dizer, marcar_sem_dono, nota_a_entregar, permitir_nota, pode_repetir,
+                        resposta_a_entregar, respostas_recebidas)
 from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
 from .events import get_event_logger
@@ -502,6 +502,7 @@ class FleetAgent:
             callback_context.state[LAST_ANSWER_KEY] = pergunta
             return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=pergunta)]))
         if self.config.encaminha and (pronta := resposta_a_entregar(callback_context)):
+            pronta = await self._sem_repetir(pronta, callback_context)
             if nota := nota_a_entregar(callback_context):
                 if self.config.papel == "principal":
                     nota = await revisao.rever_nota(self.agent.canonical_model, self.agent.generate_content_config,
@@ -553,6 +554,16 @@ class FleetAgent:
             self.events.log("resposta_revista", f"antes: {texto}", tool_context=contexto)
         return revisto
 
+    async def _sem_repetir(self, texto: str, contexto: Any) -> str:
+        """Se um agente respondeu mais de uma vez, tira o que as respostas dele dizem duas vezes (fleet/revisao.py)."""
+        if not pode_repetir(contexto):
+            return texto
+        revisto = await revisao.sem_repetir(self.agent.canonical_model, self.agent.generate_content_config, self.config.area,
+                                            texto_de(contexto.user_content), texto)
+        if revisto != texto:
+            self.events.log("resposta_revista", f"antes: {texto}", tool_context=contexto)
+        return revisto
+
     async def _na_lingua(self, texto: str, contexto: Any) -> str:
         """A resposta na língua da pergunta. As instruções nem sempre chegam: o modelo segue às vezes a língua da conversa."""
         certo = await lingua.corrigir(self.agent.canonical_model, self.agent.generate_content_config, texto,
@@ -573,7 +584,7 @@ class FleetAgent:
                 if (self.config.papel == "principal" and not getattr(llm_response, "partial", False)
                         and not any(p.function_call for p in content.parts) and entregar_em_vez_de(text, callback_context, self.config.area)):
                     self.events.log("resposta_revista", f"antes: {text.strip()}", tool_context=callback_context)
-                    pronta = resposta_a_entregar(callback_context)
+                    pronta = await self._sem_repetir(resposta_a_entregar(callback_context), callback_context)
                     callback_context.state[LAST_ANSWER_KEY] = pronta
                     return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=pronta)]),
                                        usage_metadata=llm_response.usage_metadata)

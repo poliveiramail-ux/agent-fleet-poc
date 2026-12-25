@@ -48,7 +48,8 @@ A2A call, so it isn't lost when an agent rewords the request.
 - The answers reach the requester **word for word**: the main agent finishes with `entregar_respostas`, and
   the platform puts them together, each under its area when there are several. It only writes the reply
   itself when it has to ask something, an agent failed, or a process was started. Otherwise, if it writes its own
-  version anyway, the requester still gets the answers as they came.
+  version anyway, the requester still gets the answers as they came. If one agent answered more than once, all its answers go and a
+  review deletes the sentences that say the same twice.
 - A main agent that gets a part from **another area's main agent** answers only that part: it can't ask other areas or
   log the rest as having no owner, because the one that passed it on takes care of that.
   The email reception does the same, and in the chat the area's answer goes straight to the employee.
