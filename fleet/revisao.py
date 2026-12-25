@@ -36,6 +36,9 @@ D. every sentence that only promises that someone will be notified or will get b
 
 Keep everything else:
 - every fact, figure, condition, limit and rule about your area's own subjects, even if the person didn't ask for it;
+- data about somebody else, on your area's own subjects, even if the cards speak of each person's own data: whoever
+  answered already checked who may see it. A manager asking about someone in their team is still your area's subject;
+- a refusal to show somebody's data, on your area's own subjects;
 - a sentence that says your area has no answer to something that is your area's own subject, even if it also says to
   contact HR or someone else;
 - general legal notices about your area's answer, greetings, headings and lists.
