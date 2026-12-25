@@ -628,6 +628,9 @@ class FleetAgent:
     async def _before_tool(self, tool, args, tool_context):
         """Trava as alterações que este pedido não pode fazer (ver SIMULAR_KEY em fleet/process.py e fleet/travao.py)."""
         if tool.name not in REGISTOS_DO_PRINCIPAL and not catalogo.altera_dados(tool.name):
+            if motivo := await self._de_quem(tool_context, dict(args or {})):
+                self.events.log("acao_travada", f"{tool.name}: {motivo}", tool_context=tool_context)
+                return {"status": "error", "error": motivo}
             return None
         pedido = getattr(tool_context, "run_config", None)
         if metadado(pedido, CONSULTA_KEY) and tool.name not in REGISTOS_DO_PRINCIPAL:
@@ -640,6 +643,22 @@ class FleetAgent:
         if self.stage == catalogo.STAGE_PRODUCAO and metadado(pedido, SIMULAR_KEY):
             return self.ctx.simulado(tool_context, tool.name, dict(args or {}))
         return None
+
+    async def _de_quem(self, tool_context, args: dict[str, Any]) -> str:
+        """Porque é que um passo de um processo não pode ler os dados desta pessoa, ou "". Pergunta-se uma vez por pessoa em cada pedido."""
+        pedido = getattr(tool_context, "run_config", None)
+        email = identidade.email_de(args.get("valor_filtro"))
+        if not (passo := metadado(pedido, PASSO_KEY)) or not email:
+            return ""
+        chave_ = f"temp:fleet_de_quem:{getattr(tool_context, 'invocation_id', '')}:{email}"
+        if (motivo := tool_context.state.get(chave_)) is None:
+            try:
+                motivo = await travao.falta_saber_de_quem(metadado(pedido, PROCESS_ID_KEY), int(passo), args, self.agent.canonical_model,
+                                                          self.agent.generate_content_config)
+            except LookupError:
+                motivo = ""
+            tool_context.state[chave_] = motivo
+        return motivo
 
     async def _travao(self, pedido, funcao: str, args: dict[str, Any]) -> str:
         """Porque é que esta alteração não pode ser feita sem uma autorização, ou ""."""

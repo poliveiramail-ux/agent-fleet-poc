@@ -107,6 +107,41 @@ async def test_fora_do_processo_o_que_ele_criou_nao_altera_nada(a_serio, monkeyp
     assert await usar("enviar_email") is None  # ninguém autoriza nada neste processo
 
 
+@pytest.mark.parametrize("resposta,passa", [
+    ("The colleague isn't identified.\nVERDICT: UNKNOWN", False), ("VERDICT: FINE", True), ("It could be UNKNOWN.\nVERDICT: FINE", True), ("", True), ("erro", True)])
+async def test_nao_se_leem_os_dados_de_quem_pede_por_outra_pessoa(a_serio, resposta, passa):  # noqa: F811
+    id_ = await a_meio(a_serio)
+    execucao.gravar({**(ex := execucao.ler(id_)), "pedido": "Férias para uma colega"})
+    juiz = Juiz(resposta=resposta, vistos=[])
+    ler = {"separador": "Saldos", "coluna_filtro": "email", "valor_filtro": "ana@empresa.pt"}
+    motivo = await travao.falta_saber_de_quem(id_, 1, ler, juiz)
+    assert (motivo == "") is passa and "Férias para uma colega" in juiz.vistos[0] and ex["email"] in juiz.vistos[0]
+    assert passa or "RESULT: MISSING" in motivo
+    # Sem o email de ninguém, não há o que perguntar.
+    assert await travao.falta_saber_de_quem(id_, 1, {"separador": "Feriados"}, juiz) == "" and len(juiz.vistos) == 1
+
+
+async def test_a_resposta_de_quem_pediu_conta(a_serio):  # noqa: F811
+    id_ = await a_meio(a_serio)
+    await decidir(id_, 1, "responder", "É a Rita, rita@empresa.pt")
+    juiz = Juiz(resposta="VERDICT: FINE", vistos=[])
+    await travao.falta_saber_de_quem(id_, 1, {"valor_filtro": "rita@empresa.pt"}, juiz)
+    assert "É a Rita, rita@empresa.pt" in juiz.vistos[0]
+
+
+async def test_o_travao_da_leitura_so_vale_nos_passos(a_serio, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("FLEET_EVENTS_FILE", str(a_serio.casa / "events.csv"))
+    id_ = await a_meio(a_serio)
+    fa = FleetAgent(a_serio.casa / "agents" / "saldos_ferias", model=(juiz := Juiz(resposta="VERDICT: UNKNOWN", vistos=[])))
+    ctx = lambda **meta: SimpleNamespace(state={}, run_config=pedido(**meta), agent_name="saldos_ferias", invocation_id="i")  # noqa: E731
+    ler = {"separador": "Saldos", "coluna_filtro": "email", "valor_filtro": "ana@empresa.pt"}
+    no_passo = ctx(passo="1", process_id=id_)
+    assert "Look nobody up" in (await fa._before_tool(SimpleNamespace(name="ler_ferias"), ler, no_passo))["error"]
+    await fa._before_tool(SimpleNamespace(name="ler_ferias"), {**ler, "separador": "Colaboradores"}, no_passo)
+    assert len(juiz.vistos) == 1  # a mesma pessoa, no mesmo pedido: pergunta-se uma vez
+    assert await fa._before_tool(SimpleNamespace(name="ler_ferias"), ler, ctx()) is None and len(juiz.vistos) == 1
+
+
 def test_a_caixa_nao_responde_a_si_propria(monkeypatch):
     mensagens = {i: {"id": i, "payload": {"headers": [{"name": "From", "value": de}]}}
                  for i, de in (("1", "RH <Caixa@rh.pt>"), ("2", "Ana <ana@empresa.pt>"))}

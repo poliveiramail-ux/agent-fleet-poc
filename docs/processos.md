@@ -173,7 +173,7 @@ A request can start in three ways. All of them run the approved version:
 People are recognised by their email, never by their name, because two people can have the same one. A real request needs the email of who makes it, and an agent that
 only has the name of someone asks for the email before it looks up or changes their data. The same goes for a request about someone else that doesn't
 say who it is ("holidays for a colleague"): the agent asks, and doesn't go on with the data of who made the request.
-`scripts/ensaiar_para_quem.py` tries this with the real model: run it after changing the text each step receives (`PEDIDO` in `fleet/execucao.py`).
+`scripts/ensaiar_para_quem.py` tries this with the real model: run it after changing the text each step receives (`PEDIDO` in `fleet/execucao.py`) or the check in `fleet/travao.py`.
 
 It works like a run in testing, with these differences:
 
@@ -191,6 +191,9 @@ When a person has to approve something, the platform checks every action that ch
   it and ask it questions, but someone who writes to the inbox can't get the action done without the approval. Agents that already existed keep doing what they did.
 - **Ahead of time.** In a step, an agent can't do what a later step does while an approval is missing, even if it has the tool. When both steps use the
   same tool, for example to send two different emails, the model is asked which step the action belongs to, and without a clear answer it isn't done.
+
+Before a step looks up a person by email in a Sheet, the platform also asks the model, apart from everything else, whether the request is for someone else
+who hasn't been identified. If so, nothing is read, and the agent asks who it is. The text of the step says the same, but wasn't enough on its own.
 
 What was stopped is in Monitoring, as *Stopped by the platform*. This also applies in testing. The code is in `fleet/travao.py`.
 
