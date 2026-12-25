@@ -102,6 +102,8 @@ each agent's A2A card declares; without it the answer is 401. Only the card and 
 - The key proves that a request comes from the platform, not which person or agent made it. Traffic is still HTTP:
   use HTTPS when the platform moves to a server.
 - The portal and the employee chat are not covered: they have no login.
+- What the platform adds to each request (who is asking, the process it belongs to) is described in
+  [the platform's A2A extension](extensao-a2a.md).
 
 ## How to grow
 

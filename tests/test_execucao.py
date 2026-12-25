@@ -462,7 +462,7 @@ def test_todas_as_skills_do_cartao_levam_etiquetas():
     from fleet.config import AgentConfig
 
     cfg = AgentConfig.model_validate({"name": "agente_a", "description": "x", "instruction": "x"})
-    cartao_ = build_card_dict(cfg, [SimpleNamespace(name="nova", description="y", tags=[], examples=[])])
+    cartao_ = build_card_dict(cfg, [SimpleNamespace(name="nova", description="y", tags=[], examples=[], skill=SimpleNamespace(instructions="z"))])
     assert [s["tags"] for s in cartao_["skills"]] == [["agente_a"], ["nova"]]
 
 

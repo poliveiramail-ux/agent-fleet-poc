@@ -15,6 +15,8 @@ from typing import Any
 
 from opentelemetry import trace
 
+# A extensão A2A com que a plataforma junta estes dados a um pedido (docs/extensao-a2a.md).
+EXTENSAO = "urn:agent-fleet:request-context:v1"
 # Chave usada nos metadados A2A e no estado da sessão ADK.
 PROCESS_ID_KEY = "process_id"
 # Atributo dos spans OpenTelemetry.
@@ -42,14 +44,16 @@ def new_process_id() -> str:
     return f"proc-{uuid.uuid4().hex[:12]}"
 
 
+def _metadados(run_config: Any) -> dict[str, Any]:
+    """Os dados da plataforma no pedido recebido. Por A2A vêm dentro da extensão; dentro do mesmo processo, soltos."""
+    meta = (getattr(run_config, "custom_metadata", None) or {}).get("a2a_metadata") or {}
+    extensao = meta.get(EXTENSAO)
+    return extensao if isinstance(extensao, dict) else meta
+
+
 def process_id_from_a2a_metadata(run_config: Any) -> str | None:
     """Lê o process id que veio nos metadados da mensagem A2A recebida."""
-    if run_config is None:
-        return None
-    custom = getattr(run_config, "custom_metadata", None) or {}
-    a2a_meta = custom.get("a2a_metadata") or {}
-    value = a2a_meta.get(PROCESS_ID_KEY)
-    return str(value) if value else None
+    return metadado(run_config, PROCESS_ID_KEY) or None
 
 
 def ensure_process_id(callback_context: Any) -> str:
@@ -69,8 +73,7 @@ def ensure_process_id(callback_context: Any) -> str:
 
 def metadado(run_config: Any, chave: str) -> str:
     """Um metadado da mensagem A2A recebida ("" se não veio)."""
-    custom = getattr(run_config, "custom_metadata", None) or {}
-    return str((custom.get("a2a_metadata") or {}).get(chave) or "")
+    return str(_metadados(run_config).get(chave) or "")
 
 
 def lingua_valida(lingua: Any) -> str:
@@ -96,19 +99,13 @@ def que_segue(run_config: Any, em_teste: bool, encaminha: bool) -> dict[str, str
 
 def caller_from_a2a_metadata(run_config: Any) -> str | None:
     """Nome do agente que fez o pedido por A2A (metadado "caller"), se houver."""
-    if run_config is None:
-        return None
-    custom = getattr(run_config, "custom_metadata", None) or {}
-    value = (custom.get("a2a_metadata") or {}).get("caller")
-    return str(value) if value else None
+    return metadado(run_config, "caller") or None
 
 
 def cadeia_de_chamadas(run_config: Any) -> list[str]:
     """Agentes por onde este pedido já passou até chegar aqui (metadado "cadeia" ou, sem ele, "caller")."""
-    custom = getattr(run_config, "custom_metadata", None) or {}
-    valor = (custom.get("a2a_metadata") or {}).get("cadeia")
-    if valor:
-        return [n for n in str(valor).split(",") if n]
+    if valor := metadado(run_config, "cadeia"):
+        return [n for n in valor.split(",") if n]
     quem = caller_from_a2a_metadata(run_config)
     return [quem] if quem else []
 

@@ -45,6 +45,7 @@ from .events import get_event_logger
 from .identidade import email_de
 from .paths import home
 from .process import CANAL_KEY, LINGUA_KEY, PESSOA_KEY, PROCESS_ID_KEY, current_process_id, ensure_process_id, lingua_valida
+from .protocolo import Desistiu, Resposta
 from .texto import normalize, texto_de
 
 logger = logging.getLogger(__name__)
@@ -268,15 +269,20 @@ class Chat:
                 meta[LINGUA_KEY] = da_pessoa
             if process_id:
                 meta[PROCESS_ID_KEY] = process_id
-            chave = f"a2a_context:{principal}"
+            chave, tarefa = f"a2a_context:{principal}", f"a2a_task:{principal}"
             events.log("chamada_agente", f"{principal}: {mensagem}", process_id=process_id)
             try:
-                resposta, context_id = await enviar(card, pedido_a2a(mensagem, meta, tool_context.state.get(chave)))
+                resposta, context_id, pergunta = Resposta(*await enviar(card, pedido_a2a(
+                    mensagem, meta, tool_context.state.get(chave), tool_context.state.get(tarefa))))
             except Exception as e:  # noqa: BLE001
                 events.log("erro_chamada_agente", f"{principal}: {e}", process_id=process_id)
+                tool_context.state[tarefa] = ""
+                if isinstance(e, Desistiu):
+                    tool_context.state[chave] = ""
                 return {"status": "error", "error": f"The {area} area did not answer: {e}"}
             if context_id:
                 tool_context.state[chave] = context_id  # a conversa com a área continua
+            tool_context.state[tarefa] = pergunta
             events.log("resposta_agente", f"{principal}: {resposta}", process_id=process_id)
             return {"status": "ok", "area": area, "response": resposta}
 

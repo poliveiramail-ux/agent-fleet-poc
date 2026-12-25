@@ -477,7 +477,7 @@ async def _tentar(id_: str, numero: int, versao: str) -> tuple[float, str] | Non
             eventos.log("chamada_agente", f"{quem}: {texto}", process_id=id_)
             pedido = True
             _agiu(id_, numero)  # o que ficou de uma tentativa anterior não conta para esta
-            resposta, _ = await enviar(card, pedido_a2a(texto, {
+            resposta, *_ = await enviar(card, pedido_a2a(texto, {
                 CALLER_KEY: ex["processo"], PROCESS_ID_KEY: id_, PASSO_KEY: str(numero),
                 **({PESSOA_KEY: f"{ex['por']} <{ex['email']}>"} if ex.get("email") else {}),
                 **({} if a_serio(ex) else {SIMULAR_KEY: "1"})}))

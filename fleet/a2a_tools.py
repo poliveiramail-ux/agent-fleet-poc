@@ -13,22 +13,15 @@ import re
 import uuid
 from typing import Any, Awaitable, Callable
 
-import httpx
-
-from a2a.client import ClientConfig, create_client
-from a2a.client.card_resolver import parse_agent_card
-from a2a.helpers.proto_helpers import get_stream_response_text, new_text_message
-from a2a.types import Role, SendMessageRequest, TaskState
 from google.adk.tools import ToolContext
-from google.protobuf.struct_pb2 import Struct
 
-from . import caminhos, chave, registry_client, relacoes
+from . import caminhos, registry_client, relacoes
 from .agent_card import area_do_cartao, e_interno, e_principal, e_rececao
 from .events import get_event_logger
 from .process import LINGUA_KEY, PARTE_KEY, PASSO_KEY, PROCESS_ID_KEY, cadeia_de_chamadas, current_process_id, lingua_valida, metadado, que_segue
+from .protocolo import Desistiu, Resposta, enviar, marcar_pergunta, pedido_a2a
 from .texto import normalize
 
-CALL_TIMEOUT = float(os.environ.get("FLEET_A2A_TIMEOUT", "120"))
 # Pesquisas no registo por pedido: sem limite, um agente pode ficar a pesquisar
 # variações da mesma palavra (cada volta custa uma chamada ao modelo e outra ao registo).
 MAX_PESQUISAS = int(os.environ.get("FLEET_MAX_PESQUISAS", "3"))
@@ -68,43 +61,6 @@ def visivel(card: dict[str, Any], area: str) -> bool:
     return bool(area.strip()) and normalize(area_do_cartao(card)).strip() == normalize(area).strip()
 
 
-def pedido_a2a(message: str, meta: dict[str, Any], context_id: str | None = None) -> SendMessageRequest:
-    """Mensagem A2A com os metadados (quem chama, process id) na mensagem e no pedido."""
-    msg = new_text_message(message, role=Role.ROLE_USER, context_id=context_id)
-    metadata = Struct()
-    metadata.update(meta)
-    msg.metadata.update(meta)
-    return SendMessageRequest(message=msg, metadata=metadata)
-
-
-async def enviar(card_json: dict[str, Any], request: SendMessageRequest) -> tuple[str, str | None]:
-    """Envia um pedido A2A ao agente do cartão. Devolve (texto da resposta, context id).
-
-    Um pedido que o agente não conseguiu acabar é uma falha, não uma resposta.
-    """
-    texts: list[str] = []
-    context_id = None
-    # O agente chamado pode demorar (modelo + ferramentas): os 5 s por omissão
-    # do httpx não chegam. FLEET_A2A_TIMEOUT (omissão 120 s).
-    http = httpx.AsyncClient(timeout=httpx.Timeout(CALL_TIMEOUT, connect=10.0), headers=chave.cabecalhos_para(card_json))
-    client = await create_client(
-        parse_agent_card(card_json),
-        client_config=ClientConfig(streaming=False, httpx_client=http),
-    )
-    async with http, client:
-        async for response in client.send_message(request):
-            if response.HasField("task"):
-                context_id = response.task.context_id or context_id
-            elif response.HasField("message"):
-                context_id = response.message.context_id or context_id
-            text = get_stream_response_text(response)
-            if text:
-                texts.append(text)
-            if response.HasField("task") and response.task.status.state == TaskState.TASK_STATE_FAILED:
-                raise RuntimeError(text or "the agent could not finish the request")
-    return "\n".join(texts), context_id
-
-
 def anotar_listados(tool_context: ToolContext, nomes: list[str]) -> None:
     """Agentes que uma lista feita a partir do registo mostrou neste pedido: podem ser chamados."""
     chave = f"temp:fleet_listados:{tool_context.invocation_id}"
@@ -137,13 +93,15 @@ def separar_por_cobrir(texto: str) -> tuple[str, list[str]]:
     return POR_COBRIR.sub("", texto).strip(), [p for p in POR_COBRIR.findall(texto) if p and not NADA.fullmatch(p)]
 
 
-def guardar_resposta(tool_context: ToolContext, de: str, area: str, texto: str, por_cobrir: list[str] | None = None) -> None:
+def guardar_resposta(tool_context: ToolContext, de: str, area: str, texto: str, por_cobrir: list[str] | None = None,
+                     pergunta: bool = False) -> None:
     """Guarda a resposta de um agente (ou de uma área) a este pedido, para entregar_respostas a poder dar.
 
     Cada chamada tem a sua chave: chamadas em paralelo, ou duas ao mesmo agente, não se apagam umas às outras."""
     if texto.strip():
         chave = f"{_prefixo_respostas(tool_context)}{getattr(tool_context, 'function_call_id', None) or uuid.uuid4().hex}"
-        tool_context.state[chave] = {"de": de, "area": area, "texto": texto.strip(), "por_cobrir": por_cobrir or []}
+        tool_context.state[chave] = {"de": de, "area": area, "texto": texto.strip(), "por_cobrir": por_cobrir or [],
+                                     "pergunta": pergunta}
 
 
 def _prefixo_respostas(tool_context: Any) -> str:
@@ -236,6 +194,8 @@ def entregar_respostas(agentes: list[str], tool_context: ToolContext,
     texto = ("\n\n".join(t for textos in por_area.values() for t in textos) if len(por_area) == 1 else
              "\n\n".join(f"**{area}**\n\n" + "\n\n".join(textos) for area, textos in por_area.items()))
     entregar(tool_context, texto)
+    if any(r.get("pergunta") for (r,) in respostas.values()):
+        marcar_pergunta(tool_context)  # um dos agentes precisa da resposta da pessoa para continuar
     tool_context.state[f"{_chave_entrega(tool_context)}:nota"] = nota.strip()
     return {"status": "ok"}
 
@@ -391,7 +351,7 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
                 "Search again with find_agents (it may still be the right one)."
             )}
 
-        context_key = f"a2a_context:{agent_name}"
+        context_key, task_key = f"a2a_context:{agent_name}", f"a2a_task:{agent_name}"
         # Um agente não se chama por se saber o nome: ou foi encontrado pelo cartão neste pedido,
         # ou há uma referência guardada, ou esta conversa já o tinha encontrado.
         if not (encontrado or ref or agent_name in _do_pedido(tool_context, "listados") or tool_context.state.get(context_key)):
@@ -409,14 +369,18 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
             meta[PARTE_KEY] = "1"
         relacoes.registar(me, agent_name, stage, message)
         reparte = encaminha and PASSO_KEY not in meta and not e_principal(card_json)
-        request = pedido_a2a(message + REPARTE_NOTA if reparte else message, meta, tool_context.state.get(context_key))
+        request = pedido_a2a(message + REPARTE_NOTA if reparte else message, meta, tool_context.state.get(context_key),
+                             tool_context.state.get(task_key))
 
         events.log("chamada_agente", f"{agent_name}: {message}", process_id=process_id)
         try:
-            answer, context_id = await enviar(card_json, request)
+            answer, context_id, pergunta = Resposta(*await enviar(card_json, request))
         except Exception as e:  # noqa: BLE001
             events.log("erro_chamada_agente", f"{agent_name}: {e}", process_id=process_id)
             marcar_por_dizer(tool_context)
+            tool_context.state[task_key] = ""
+            if isinstance(e, Desistiu):
+                tool_context.state[context_key] = ""
             # Pode ter sido apagado há pouco: a cache do registo ainda o mostraria.
             registry_client.limpar_cache()
             _anotar(tool_context, "evitar", {**_do_pedido(tool_context, "evitar"), agent_name: "failed"})
@@ -428,6 +392,7 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
         if context_id:
             # Próximas chamadas ao mesmo agente continuam a mesma conversa.
             tool_context.state[context_key] = context_id
+        tool_context.state[task_key] = pergunta
         events.log("resposta_agente", f"{agent_name}: {answer}", process_id=process_id)
         answer, por_cobrir = separar_por_cobrir(answer) if encaminha else (answer, [])
         # O principal revê o que a sua área responde; as outras áreas já reviram o seu.
@@ -438,7 +403,7 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
                         "next": "Nothing in its answer is your area's subject. Ask the area that owns what is in not_covered, "
                                 "unless you already did, and leave this agent out of entregar_respostas."}
         if encaminha:
-            guardar_resposta(tool_context, agent_name, area_do_cartao(card_json), answer, por_cobrir)
+            guardar_resposta(tool_context, agent_name, area_do_cartao(card_json), answer, por_cobrir, bool(pergunta))
         if ref and ref.get("nasceu_com") and answer.strip():
             caminhos.confirmar(me, stage, agent_name, card_json)
         # Só se guarda um caminho que este pedido descobriu por pesquisa e que respondeu.
