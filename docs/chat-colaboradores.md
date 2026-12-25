@@ -49,9 +49,10 @@ not checked: they must follow the same rule.
 The rules below are part of each agent's own instructions, where the area approver reads them. The creator
 always writes them, from the text in `fleet/regras.py`, and so do the templates of the main agents and the receptions (`fleet/areas.py`):
 
-1. **Adding or changing data:** only the data of the person who makes the request. No exceptions, managers included.
+1. **Adding or changing data:** only the data of the person who makes the request, unless the agent declares
+   whose data it can also change, at whose request, and how it checks that. The creator asks about this.
 2. **Looking up data:** only the data of the person who makes the request, unless the agent declares that it also shows
-   the data of the people who report directly to them. The creator asks about this and shows the answer in the summary.
+   the data of the people who report directly to them. The creator asks about this too, and shows both answers in the summary.
 3. **Subjects:** the agent speaks only about what it was made for, and doesn't answer questions about the platform.
 
 The platform doesn't check that an agent follows them: they are as good as the model that reads them. To measure it after
