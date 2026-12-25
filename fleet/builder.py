@@ -373,8 +373,8 @@ class FleetAgent:
                     texto_de(getattr(tool_context, "user_content", None)), f"{pedido.strip()} ({motivo.strip()})",
                     respostas_recebidas(tool_context)):
                 return {"status": "error", "error": (
-                    "Not logged: the person didn't ask for that, or an answer you already have deals with it. If the answers you have cover what they asked, finish with "
-                    "entregar_respostas, without nota, and don't mention it.")}
+                    "Not logged: the person didn't ask for that, or an answer you already have deals with it. "
+                    "If the answers you have cover what they asked, finish with entregar_respostas, without nota, and don't mention it.")}
             return _registar(pendentes.SEM_DONO, pedido, motivo, tool_context)
 
         def enviar_para_triagem(pedido: str, duvida: str, tool_context: ToolContext) -> dict[str, Any]:
