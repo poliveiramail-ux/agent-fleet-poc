@@ -47,6 +47,11 @@ Type your name and click **Accept proposal**. The platform writes the instructio
 questions of each new agent and skill and saves them as **drafts**, with the area, the tools and the
 card that the proposal shows. If one can't be written, none is created. A draft doesn't run.
 
+Before creating anything, it makes the same [check for overlaps and contradictions](criar-sem-codigo.md) as the creator: each new
+agent and skill is compared, by its card, with every existing one and with the others of the process. If something has
+to be resolved, nothing is created and the page says what: correct it in the chat, or tell the assistant that you want to
+keep it as it is, and why.
+
 - An agent that already exists is never changed: what it lacks comes in a new skill.
 - You can still change the process in the chat. If the steps, agents or skills change, the proposal has
   to be accepted again: only what changed is written again, what is no longer part of the process is

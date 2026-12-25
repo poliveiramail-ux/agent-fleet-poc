@@ -342,7 +342,7 @@ def _decisoes_anteriores(tipo: str, nome: str) -> str:
     return next((h["detalhe"] for h in reversed(comp.ler_ciclo()["historico"]) if h["evento"] == "verificacao_sobreposicao"), "")
 
 
-def _modelo_por_omissao() -> str:
+def modelo_por_omissao() -> str:
     return os.environ.get("FLEET_CRIADOR_MODEL") or os.environ.get("FLEET_DEFAULT_MODEL", DEFAULT_MODEL)
 
 
@@ -432,7 +432,7 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
         tipo = ciclo.SKILL if agentes_alvo else ciclo.AGENTE
         try:
             r = await sobreposicao.verificar(
-                descricao, instrucoes, capacidades, exemplos or [], modelo or _modelo_por_omissao(),
+                descricao, instrucoes, capacidades, exemplos or [], modelo or modelo_por_omissao(),
                 alvos=agentes_alvo, excluir=(tipo, nome) if nome else None)
         except sobreposicao.NaoVerificado as e:
             return {"status": "erro", "erro": f"The check could not be done: don't conclude that there is no overlap. Try again. ({e})"}
@@ -547,7 +547,7 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
         decisoes = _as_dicts(decisoes_sobreposicao or [])
         verificacao = "" if erros else await _verificar(  # só se o resto está certo: custa chamadas ao modelo
             erros, decisoes, descricao=descricao, instrucoes=instrucoes, capacidades=capacidades, exemplos=exemplos,
-            modelo=modelo or _modelo_por_omissao(), excluir=(ciclo.AGENTE, nome))
+            modelo=modelo or modelo_por_omissao(), excluir=(ciclo.AGENTE, nome))
         if erros:
             return {"status": "erro", "erros": erros}
         comp.dir.mkdir(parents=True, exist_ok=True)
@@ -650,7 +650,7 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
         decisoes = _as_dicts(decisoes_sobreposicao or [])
         verificacao = "" if erros else await _verificar(
             erros, decisoes, descricao=descricao, instrucoes=instrucoes, capacidades=palavras_chave, exemplos=exemplos,
-            modelo=modelo or _modelo_por_omissao(), alvos=agentes, excluir=(ciclo.SKILL, nome))
+            modelo=modelo or modelo_por_omissao(), alvos=agentes, excluir=(ciclo.SKILL, nome))
         if erros:
             return {"status": "erro", "erros": erros}
         front = {
@@ -701,7 +701,7 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
 
 
 def criar_criador(plataforma: Plataforma | None = None, model: str | BaseLlm | None = None) -> LlmAgent:
-    model = model or _modelo_por_omissao()
+    model = model or modelo_por_omissao()
     return LlmAgent(
         name="criador_agentes",
         description="Creates agents and skills from a conversation, with no code.",

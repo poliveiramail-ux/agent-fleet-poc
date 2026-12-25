@@ -318,3 +318,84 @@ def test_as_definicoes_acordadas_substituem_as_anteriores(portal, modelo, tipo):
 def test_o_redator_nao_conhece_o_titulo_da_seccao_acordada():
     # Quando o conhecia, escrevia ele próprio a secção, e o agente ficava com duas.
     assert construcao.ACORDADO not in redator.INSTRUCAO
+
+
+# --- sobreposições: a mesma verificação do criador, também entre os agentes novos ---
+@pytest.fixture
+def cartoes_parecidos(monkeypatch):
+    """Diz que dois cartões fazem parte do mesmo trabalho quando `pares` o manda; guarda o que lhe perguntam."""
+    from fleet import sobreposicao as s
+
+    pares, regras, vistos = [], [], []
+
+    async def pedir(instrucao, texto, esquema, modelo):
+        d = json.loads(texto)
+        vistos.append((esquema.__name__, d))
+        if esquema is s.Contradicoes:
+            return s.Contradicoes(contradicoes=[
+                s.Contradicao(numero=e["number"], regra_nova="5 dias", regra_existente="10 dias")
+                for e in d["existing"] for a, b in regras if a in d["new_instructions"] and b in e["instructions"]])
+        return s.Comparacoes(comparacoes=[
+            s.Comparacao(numero=e["number"], relacao=next((r for a, b, r in pares if a in d["new"]["does"] and b in e["does"]), s.NADA))
+            for e in d["existing"]])
+
+    monkeypatch.setattr(s, "_pedir_ao_modelo", pedir)
+    return SimpleNamespace(pares=pares, regras=regras, vistos=vistos)
+
+
+def test_aceitar_compara_os_novos_com_os_que_existem_e_entre_si(portal, modelo, cartoes_parecidos):
+    propor(portal, modelo)
+    # "Cria contas" (o 4.º agente) repete parte do que faz "Regista colaboradores" (o 3.º), os dois da mesma proposta.
+    cartoes_parecidos.pares.append(("Cria contas", "Regista colaboradores", "parcial"))
+    detalhe = fazer(portal, "/aceitar", 409)["detail"]
+    assert "contas_acessos would do part of the work of registo_salarial" in detalhe
+    assert modelo.escritos == [] and not any(agente(n).existe for n in NOVOS)  # parou antes de escrever
+    assert processos.ler(NOME)["recusado"]
+    # Cada par de novos só se vê uma vez, e o agente que já existia é sempre comparado.
+    vistos = [(d["new"]["does"], e["does"]) for _, d in cartoes_parecidos.vistos for e in d["existing"]]
+    novos = [a["descricao"] for a in admissao()["agentes"]]
+    entre_si = [frozenset(v) for v in vistos if set(v) <= set(novos)]
+    assert len(entre_si) == len(set(entre_si)) == 6
+    assert all(any(v[0] == n and v[1] not in novos for v in vistos) for n in novos)
+
+    # A pessoa decide manter os dois e diz porquê: a decisão fica na proposta.
+    propor(portal, modelo, NOME, decisoes_sobreposicao=[
+        {"de": "contas_acessos", "com": "registo_salarial", "problema": "sobreposicao", "decisao": "São sistemas diferentes"}])
+    assert "recusado" not in processos.ler(NOME)
+    fazer(portal, "/aceitar")
+    assert all(agente(n).existe for n in NOVOS)
+
+
+def test_aceitar_tambem_ve_se_as_regras_dos_novos_se_contradizem(portal, modelo, cartoes_parecidos):
+    propor(portal, modelo)
+    cartoes_parecidos.pares.append(("Prepara contratos", "Acompanha", "tema"))
+    cartoes_parecidos.regras.append(("steps of contratos_trabalho", "steps of admissao_colaboradores"))
+    detalhe = fazer(portal, "/aceitar", 409)["detail"]
+    assert "contratos_trabalho and admissao_colaboradores have rules that contradict each other: '5 dias' and '10 dias'" in detalhe
+    assert not any(agente(n).existe for n in NOVOS)
+    # As comparações dos cartões não se repetem depois de escrever as instruções.
+    comparados = [json.dumps(d) for n, d in cartoes_parecidos.vistos if n == "Comparacoes"]
+    assert len(comparados) == len(set(comparados))
+
+
+def test_sem_verificacao_nao_se_cria_nada(portal, modelo, monkeypatch):
+    from fleet import sobreposicao
+
+    async def falha(*_a):
+        raise RuntimeError("429")
+
+    propor(portal, modelo)
+    monkeypatch.setattr(sobreposicao, "_pedir_ao_modelo", falha)
+    assert "could not be done" in fazer(portal, "/aceitar", 409)["detail"]
+    assert not any(agente(n).existe for n in NOVOS)
+
+
+async def test_o_assistente_dos_processos_ve_as_sobreposicoes(portal, modelo, cartoes_parecidos):
+    from fleet import arquiteto
+
+    [verificar] = [t for t in arquiteto.criar_arquiteto(modelo).tools if t.__name__ == "verificar_sobreposicoes"]
+    assert (await verificar(SimpleNamespace(state={})))["status"] == "erro"
+    propor(portal, modelo)
+    cartoes_parecidos.pares.append(("Cria contas", "Prepara contratos", "ambiguo"))
+    r = await verificar(SimpleNamespace(state={arquiteto.PROCESSO_KEY: NOME}))
+    assert [(x["de"], x["com"], x["grau"]) for x in r["pontos"]] == [("contas_acessos", "contratos_trabalho", "ambiguo")]

@@ -161,11 +161,14 @@ async def _em_lotes(itens: list[Any], tamanho: int, fazer: Any) -> list[Any]:
 
 
 # --- o que existe ----------------------------------------------------------------
-def existentes(cards: list[dict[str, Any]], excluir: tuple[str, str] | None = None) -> list[dict[str, Any]]:
+def existentes(cards: list[dict[str, Any]], excluir: tuple[str, str] | None = None,
+               propostos: list[dict[str, Any]] | None = None, sem: list[tuple[str, str]] | None = None) -> list[dict[str, Any]]:
     """Cada agente e cada skill que existe, pelo que o cartão A2A diz que faz.
 
     Uma skill que ainda não está em nenhum cartão (rascunho ou em teste) conta pelo que lá vai pôr.
     excluir: (tipo, nome) do que está a ser alterado, para não se comparar consigo próprio.
+    propostos: o que se cria ao mesmo tempo (num processo), no lugar da versão que já exista (ver item_proposto).
+    sem: outros que não contam: a versão atual do que vai ser substituído.
     """
     out: dict[tuple[str, str], dict[str, Any]] = {}
     areas = {c["nome"]: c["area"] for c in cards}
@@ -192,9 +195,20 @@ def existentes(cards: list[dict[str, Any]], excluir: tuple[str, str] | None = No
             "tipo": ciclo.SKILL, "nome": s.nome, "agentes": alvos, "area": areas[alvos[0]],
             "descricao": str(d.get("description", "")), "capacidades": list(meta.get("tags") or []),
             "exemplos": list(meta.get("examples") or [])}
+    for chave in sem or []:
+        out.pop(chave, None)
+    for item in propostos or []:
+        out[(item["tipo"], item["nome"])] = item
     if excluir:
         out.pop(excluir, None)
     return list(out.values())
+
+
+def item_proposto(tipo: str, nome: str, area: str, descricao: str, capacidades: list[str], exemplos: list[str],
+                  agentes: list[str], regras: str = "") -> dict[str, Any]:
+    """Um agente ou skill que ainda não foi gravado, para os outros da mesma proposta se compararem com ele."""
+    return {"tipo": tipo, "nome": nome, "agentes": agentes, "area": area, "descricao": descricao,
+            "capacidades": capacidades, "exemplos": exemplos, "regras": regras}
 
 
 def _cartao(item: dict[str, Any]) -> dict[str, Any]:
@@ -204,6 +218,8 @@ def _cartao(item: dict[str, Any]) -> dict[str, Any]:
 
 
 def _regras(item: dict[str, Any]) -> str:
+    if "regras" in item:
+        return item["regras"].strip()
     c = ciclo.Componente(item["tipo"], item["nome"])
     if not c.existe:
         return ""
@@ -259,18 +275,23 @@ async def verificar(
     modelo: str | BaseLlm,
     alvos: list[str] | None = None,
     excluir: tuple[str, str] | None = None,
+    propostos: list[dict[str, Any]] | None = None,
+    sem: list[tuple[str, str]] | None = None,
+    instrucoes_no_cartao: bool = True,
 ) -> dict[str, Any]:
     """Compara um agente ou skill, novo ou alterado, com tudo o que existe. NaoVerificado se não se conseguir.
 
     alvos: numa skill, os agentes que a aprendem.
+    instrucoes_no_cartao: ver também se as instruções fazem mais do que o cartão diz. False compara só os
+        cartões, e a mesma pergunta serve antes e depois de haver instruções.
     """
     alvos = alvos or []
-    itens = existentes(await cartoes.do_registo(), excluir)
+    itens = existentes(await cartoes.do_registo(), excluir, propostos, sem)
     # As skills do próprio agente que está a ser alterado são trabalho dele: só interessa se as regras chocam.
     proprias = [i for i in itens if excluir and excluir[0] == ciclo.AGENTE and i["agentes"] == [excluir[1]]]
     itens = [i for i in itens if i not in proprias]
     novo = {**_cartao({"descricao": descricao.strip(), "capacidades": capacidades, "exemplos": exemplos}),
-            **({"instructions": instrucoes.strip()} if instrucoes.strip() else {})}
+            **({"instructions": instrucoes.strip()} if instrucoes_no_cartao and instrucoes.strip() else {})}
     comparacoes, correcoes = await _comparar(novo, itens, alvos, modelo)
 
     pontos, vizinhos, com_regras = [], [], []
