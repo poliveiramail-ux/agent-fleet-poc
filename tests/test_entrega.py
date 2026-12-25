@@ -125,10 +125,11 @@ def test_duas_respostas_do_mesmo_agente_nao_se_apagam():
     a2a_tools.guardar_resposta(ctx, "p_juridico", "Jurídico", "Sobre férias.")
     assert a2a_tools.entregar_respostas(["p_juridico"], ctx)["status"] == "ok"  # iguais: conta uma vez
     a2a_tools.guardar_resposta(ctx, "p_juridico", "Jurídico", "Sobre faltas.")
-    assert not a2a_tools.pode_repetir(ctx)
-    # Diferentes: vão as duas como vieram, e a revisão tira o que se repete. Reescritas, a lei saía mudada.
+    assert not a2a_tools.partes_a_escolher(ctx)
+    # Diferentes: vão as duas como vieram, e a revisão escolhe as que chegam. Reescritas, a lei saía mudada.
     assert a2a_tools.entregar_respostas(["p_juridico"], ctx)["status"] == "ok"
-    assert a2a_tools.resposta_a_entregar(ctx) == "Sobre férias.\n\nSobre faltas." and a2a_tools.pode_repetir(ctx)
+    assert a2a_tools.resposta_a_entregar(ctx) == "Sobre férias.\n\nSobre faltas."
+    assert a2a_tools.partes_a_escolher(ctx) == [{"area": "Jurídico", "textos": ["Sobre férias.", "Sobre faltas."]}]
 
 
 def test_o_que_um_especialista_nao_cobre_nao_chega_a_pessoa():

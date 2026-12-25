@@ -190,14 +190,10 @@ def entregar_respostas(agentes: list[str], tool_context: ToolContext,
     if (por_cobrir and not nota.strip() and not metadado(getattr(tool_context, "run_config", None), PARTE_KEY)
             and len({r["de"] for r in _respostas(tool_context)}) == 1 and (recusa := _recusar(tool_context, por_cobrir))):
         return recusa
-    por_area: dict[str, list[str]] = {}
-    for nome, r in respostas.items():
-        por_area.setdefault(r[0]["area"] or nome, []).extend(x["texto"] for x in r)
-    texto = ("\n\n".join(t for textos in por_area.values() for t in textos) if len(por_area) == 1 else
-             "\n\n".join(f"**{area}**\n\n" + "\n\n".join(textos) for area, textos in por_area.items()))
-    entregar(tool_context, texto)
-    # Um agente respondeu mais de uma vez: vai tudo, e a revisão tira o que vier repetido (fleet/revisao.py).
-    tool_context.state[f"{_chave_entrega(tool_context)}:repetida"] = any(len(r) > 1 for r in respostas.values())
+    partes = [{"area": r[0]["area"] or nome, "textos": [x["texto"] for x in r]} for nome, r in respostas.items()]
+    entregar(tool_context, juntar(partes))
+    # Um agente respondeu mais de uma vez: a revisão escolhe as respostas que chegam para dizer tudo (fleet/revisao.py).
+    tool_context.state[f"{_chave_entrega(tool_context)}:partes"] = partes if any(len(r) > 1 for r in respostas.values()) else []
     if any(x.get("pergunta") for r in respostas.values() for x in r):
         marcar_pergunta(tool_context)  # um dos agentes precisa da resposta da pessoa para continuar
     tool_context.state[f"{_chave_entrega(tool_context)}:nota"] = nota.strip()
@@ -242,9 +238,18 @@ def entregar_em_vez_de(texto: str, contexto: Any, area: str = "") -> bool:
     return entregar_respostas([r["de"] for r in primeiro], contexto)["status"] == "ok"
 
 
-def pode_repetir(contexto: Any) -> bool:
-    """A resposta pronta junta mais de uma resposta do mesmo agente, que podem dizer o mesmo."""
-    return bool(contexto.state.get(f"{_chave_entrega(contexto)}:repetida"))
+def juntar(partes: list[dict[str, Any]]) -> str:
+    """As respostas de cada agente ({area, textos}), debaixo do nome da área quando há mais de uma."""
+    por_area: dict[str, list[str]] = {}
+    for p in partes:
+        por_area.setdefault(p["area"], []).extend(p["textos"])
+    return ("\n\n".join(t for textos in por_area.values() for t in textos) if len(por_area) == 1 else
+            "\n\n".join(f"**{area}**\n\n" + "\n\n".join(textos) for area, textos in por_area.items()))
+
+
+def partes_a_escolher(contexto: Any) -> list[dict[str, Any]]:
+    """As partes da resposta pronta, se algum agente respondeu mais de uma vez: podem dizer o mesmo."""
+    return list(contexto.state.get(f"{_chave_entrega(contexto)}:partes") or [])
 
 
 def nota_a_entregar(contexto: Any) -> str:

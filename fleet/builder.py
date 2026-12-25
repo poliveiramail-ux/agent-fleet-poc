@@ -18,7 +18,7 @@ from google.genai import types
 
 from . import caminhos, cartoes, catalogo, chave, entradas, execucao, identidade, lingua, registry_client, revisao, travao
 from .a2a_tools import (REPARTE_NOTA, anotar_listados, entregar_em_vez_de, entregar_respostas, make_a2a_tools,
-                        ficou_registado, marcar_por_dizer, marcar_sem_dono, nota_a_entregar, permitir_nota, pode_repetir,
+                        ficou_registado, juntar, marcar_por_dizer, marcar_sem_dono, nota_a_entregar, partes_a_escolher, permitir_nota,
                         resposta_a_entregar, respostas_recebidas)
 from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
@@ -555,11 +555,12 @@ class FleetAgent:
         return revisto
 
     async def _sem_repetir(self, texto: str, contexto: Any) -> str:
-        """Se um agente respondeu mais de uma vez, tira o que as respostas dele dizem duas vezes (fleet/revisao.py)."""
-        if not pode_repetir(contexto):
+        """Se um agente respondeu mais de uma vez, ficam só as respostas dele que chegam para dizer tudo (fleet/revisao.py)."""
+        if not (partes := partes_a_escolher(contexto)):
             return texto
-        revisto = await revisao.sem_repetir(self.agent.canonical_model, self.agent.generate_content_config, self.config.area,
-                                            texto_de(contexto.user_content), texto)
+        revisto = juntar([p if len(p["textos"]) == 1 else {**p, "textos": await revisao.escolher(
+            self.agent.canonical_model, self.agent.generate_content_config, self.config.area,
+            texto_de(contexto.user_content), p["textos"])} for p in partes])
         if revisto != texto:
             self.events.log("resposta_revista", f"antes: {texto}", tool_context=contexto)
         return revisto
