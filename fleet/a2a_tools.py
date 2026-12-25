@@ -9,6 +9,7 @@ que resultou, fica guardado para os pedidos seguintes até deixar de ser válido
 from __future__ import annotations
 
 import os
+import uuid
 from typing import Any
 
 import httpx
@@ -108,22 +109,28 @@ def anotar_listados(tool_context: ToolContext, nomes: list[str]) -> None:
     tool_context.state[chave] = {**dict(tool_context.state.get(chave) or {}), **dict.fromkeys(nomes, True)}
 
 
-def _chave_resposta(tool_context: Any, agente: str) -> str:
-    return f"temp:fleet_resposta:{tool_context.invocation_id}:{agente}"
-
-
 def _chave_entrega(contexto: Any) -> str:
     return f"temp:fleet_entrega:{contexto.invocation_id}"
 
 
 def guardar_resposta(tool_context: ToolContext, de: str, area: str, texto: str) -> None:
-    """Guarda a resposta de um agente (ou de uma área) a este pedido, para entregar_respostas a poder dar."""
+    """Guarda a resposta de um agente (ou de uma área) a este pedido, para entregar_respostas a poder dar.
+
+    Cada chamada tem a sua chave: chamadas em paralelo, ou duas ao mesmo agente, não se apagam umas às outras."""
     if texto.strip():
-        tool_context.state[_chave_resposta(tool_context, de)] = {"area": area, "texto": texto.strip()}
+        chave = f"{_prefixo_respostas(tool_context)}{getattr(tool_context, 'function_call_id', None) or uuid.uuid4().hex}"
+        tool_context.state[chave] = {"de": de, "area": area, "texto": texto.strip()}
 
 
-def tem_resposta(tool_context: ToolContext, de: str) -> bool:
-    return bool(tool_context.state.get(_chave_resposta(tool_context, de)))
+def _prefixo_respostas(tool_context: Any) -> str:
+    return f"temp:fleet_resposta:{tool_context.invocation_id}:"
+
+
+def respostas_de(tool_context: ToolContext, de: str) -> list[dict[str, str]]:
+    """As respostas de um agente (ou de uma área) neste pedido, sem repetir as iguais."""
+    estado, prefixo = tool_context.state, _prefixo_respostas(tool_context)
+    todas = (estado.to_dict() if hasattr(estado, "to_dict") else estado).items()
+    return list({v["texto"]: v for k, v in todas if k.startswith(prefixo) and v["de"] == de}.values())
 
 
 def entregar_respostas(agentes: list[str], tool_context: ToolContext,
@@ -135,8 +142,8 @@ def entregar_respostas(agentes: list[str], tool_context: ToolContext,
     person's question.
 
     Args:
-        agentes: names of the agents whose answers make up the reply, in the order they should come. With more than
-            one, each answer goes under the name of its area.
+        agentes: names of the agents whose answers make up the reply, in the order they should come: as many as it
+            takes. With more than one area, the answers go under the name of each area.
         partes_sem_resposta: always check it: the parts of the request that these answers don't cover, such as one
             that an agent said is not its job. An empty list when every part is answered.
 
@@ -146,15 +153,21 @@ def entregar_respostas(agentes: list[str], tool_context: ToolContext,
     if falta := [p for p in partes_sem_resposta or [] if str(p).strip()]:
         return {"status": "error", "error": (
             f"Not finished: no answer yet to {'; '.join(map(str, falta))}. Ask the agent or the area that owns it "
-            "(areas_da_organizacao) with only that part. If no area handles it, write the reply yourself and say so.")}
-    nomes = list(dict.fromkeys(agentes))
-    respostas = {n: r for n in nomes if (r := tool_context.state.get(_chave_resposta(tool_context, n)))}
-    if falta := [n for n in nomes if n not in respostas]:
+            "with only that part. If no area handles it, write the reply yourself and say so.")}
+    respostas = {n: respostas_de(tool_context, n) for n in dict.fromkeys(agentes)}
+    if falta := [n for n, r in respostas.items() if not r]:
         return {"status": "error", "error": f"No answer from {', '.join(falta)} in this request: call them first."}
     if not respostas:
         return {"status": "error", "error": "Say which agents' answers to give."}
-    texto = (respostas[nomes[0]]["texto"] if len(nomes) == 1 else
-             "\n\n".join(f"**{r['area'] or n}**\n\n{r['texto']}" for n, r in respostas.items()))
+    if varias := [n for n, r in respostas.items() if len(r) > 1]:
+        return {"status": "error", "error": (
+            f"{', '.join(varias)} answered more than once in this request. Write the reply yourself, from all the answers: "
+            "every part once, with every figure, condition and legal article exactly as it came.")}
+    por_area: dict[str, list[str]] = {}
+    for nome, (r,) in respostas.items():
+        por_area.setdefault(r["area"] or nome, []).append(r["texto"])
+    texto = ("\n\n".join(t for textos in por_area.values() for t in textos) if len(por_area) == 1 else
+             "\n\n".join(f"**{area}**\n\n" + "\n\n".join(textos) for area, textos in por_area.items()))
     tool_context.state[_chave_entrega(tool_context)] = texto
     return {"status": "ok"}
 

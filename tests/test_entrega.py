@@ -89,6 +89,60 @@ def test_nao_se_entrega_com_partes_por_responder():
     assert a2a_tools.entregar_respostas(["saldos_ferias"], ctx, [])["status"] == "ok"
 
 
+def _ctx():
+    from types import SimpleNamespace
+
+    return SimpleNamespace(invocation_id="i", state={})
+
+
+def test_quantas_areas_e_especialistas_forem_precisos():
+    ctx = _ctx()
+    for de, area in (("saldos", "Férias"), ("marcacoes", "Férias"), ("p_juridico", "Jurídico"), ("p_salarios", "Salários")):
+        a2a_tools.guardar_resposta(ctx, de, area, f"resposta de {de}")
+    assert a2a_tools.entregar_respostas(["saldos", "p_juridico", "marcacoes", "p_salarios"], ctx, [])["status"] == "ok"
+    assert a2a_tools.resposta_a_entregar(ctx) == (
+        "**Férias**\n\nresposta de saldos\n\nresposta de marcacoes\n\n**Jurídico**\n\nresposta de p_juridico"
+        "\n\n**Salários**\n\nresposta de p_salarios")
+    # Dois especialistas da mesma área: não é preciso título.
+    assert a2a_tools.entregar_respostas(["saldos", "marcacoes"], ctx, [])["status"] == "ok"
+    assert a2a_tools.resposta_a_entregar(ctx) == "resposta de saldos\n\nresposta de marcacoes"
+
+
+def test_duas_respostas_do_mesmo_agente_nao_se_apagam():
+    ctx = _ctx()
+    a2a_tools.guardar_resposta(ctx, "p_juridico", "Jurídico", "Sobre férias.")
+    a2a_tools.guardar_resposta(ctx, "p_juridico", "Jurídico", "Sobre férias.")
+    assert a2a_tools.entregar_respostas(["p_juridico"], ctx)["status"] == "ok"  # iguais: conta uma vez
+    a2a_tools.guardar_resposta(ctx, "p_juridico", "Jurídico", "Sobre faltas.")
+    r = a2a_tools.entregar_respostas(["p_juridico"], ctx)
+    assert r["status"] == "error" and "more than once" in r["error"]
+
+
+async def test_a_rececao_nao_esconde_uma_area_que_falhou(monkeypatch):
+    from fleet import chat
+
+    async def areas_em_producao():
+        return [{"area": a, "principal": a, "trata": [], "palavras_chave": []} for a in ("Férias", "Salários")]
+
+    async def get_card(nome, stage):
+        return {**card(), "name": nome}
+
+    async def enviar(card_json, request):
+        if card_json["name"] == "Salários":
+            raise RuntimeError("em baixo")
+        return "Tem 4 dias.", "ctx"
+
+    monkeypatch.setattr(chat, "areas_em_producao", areas_em_producao)
+    monkeypatch.setattr(chat.registry_client, "get_card", get_card)
+    monkeypatch.setattr(chat, "enviar", enviar)
+    c, ctx = chat.Chat(model=RececaoQueResume()), _ctx()
+    perguntar, entregar = c._ferramenta_perguntar(), c._ferramenta_entregar()
+    for area in ("Férias", "Salários"):
+        await perguntar(area, "?", ctx)
+    r = entregar(["Férias", "Salários"], ctx, [])
+    assert r["status"] == "error" and "Salários" in r["error"]
+
+
 class RececaoQueResume(BaseLlm):
     """A receção pergunta à área e entrega; se ainda for chamada depois disso, resume mal."""
 

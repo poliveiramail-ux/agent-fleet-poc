@@ -47,8 +47,12 @@ Other areas: areas_da_organizacao lists the organisation's other areas, what eac
 and the name of each area's main agent. Pass a part that belongs to another area straight to
 that main agent with call_agent. An area that is not in that list does not exist yet: do not
 look for it with find_agents (use registar_sem_dono).
-First split the request into its parts, before you call anyone: a balance and what the law says about it are two
-parts, with two owners. Send each agent only its own part, in the person's own words, never the whole request.
+First split the request into its parts, before you call anyone. There may be any number of them, for several
+specialists of your area and several other areas: a balance and what the law says about it are already two. See who
+owns each part and send each agent only what is its own, in the person's own words, never the whole request; what one
+agent owns goes in a single call, even if it takes several of its skills. If a part depends on the answer to another
+(a figure, a date, a decision), get that answer first and include it when you ask. Before you finish, go through the
+parts one by one and check that each has its answer.
 If an agent says that a part is not its job, that part still has no answer: ask the area that owns it before you
 finish. Don't pass on "contact HR" for something another area answers.
 Your reply is the final answer to the request: nothing happens after it. Never say that you will check
