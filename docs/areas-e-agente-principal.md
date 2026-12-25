@@ -54,8 +54,8 @@ A2A call, so it isn't lost when an agent rewords the request.
   on, and is sent back when a part has no answer (`partes_sem_resposta`). If no area handles it, a note says so.
 - A specialist that gets a part that isn't its job says so in a separate `NOT COVERED:` line. The platform takes it
   out of the answer and tells the main agent.
-- **Each main agent reviews what its own area's specialists answer** before it uses it (`fleet/revisao.py`). With the scope that the A2A
-  cards give (what each area handles, and what it doesn't: `fora_do_ambito`), it takes out sentences about other areas'
+- **Each main agent reviews what its own area's specialists answer** before it uses it (`fleet/revisao.py`). From what the
+  A2A cards say each area does, it takes out sentences about other areas'
   subjects, such as "I can't answer that" about something another area answers. It only deletes, never rewrites, and it
   doesn't touch the other areas' answers. The event log keeps the original (`resposta_revista`).
 - The chat reception asks **one area at a time**, with the employee's message as they wrote it: that area's main

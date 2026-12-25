@@ -23,7 +23,7 @@ from google.adk.tools import ToolContext
 from google.protobuf.struct_pb2 import Struct
 
 from . import caminhos, registry_client, relacoes
-from .agent_card import area_do_cartao, e_interno, e_principal, e_rececao, fora_do_ambito
+from .agent_card import area_do_cartao, e_interno, e_principal, e_rececao
 from .events import get_event_logger
 from .process import LINGUA_KEY, PASSO_KEY, PROCESS_ID_KEY, cadeia_de_chamadas, current_process_id, lingua_valida, que_segue
 from .texto import normalize
@@ -50,7 +50,6 @@ def _summary(entry: dict[str, Any]) -> dict[str, Any]:
             {"name": s.get("name"), "description": s.get("description"), "tags": s.get("tags", [])}
             for s in card.get("skills", [])
         ],
-        **({"does_not_handle": fora} if (fora := fora_do_ambito(card)) else {}),
     }
 
 

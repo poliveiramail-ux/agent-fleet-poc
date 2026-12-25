@@ -1,7 +1,7 @@
 """O agente principal revê a resposta da sua área antes de a entregar ou de a juntar às outras.
 
-Cada área responde só pelo que é seu. O principal sabe, pelos cartões A2A, o que a sua área trata e não trata e o que
-tratam as outras, e tira do que os seus especialistas respondem as frases sobre temas das outras, incluindo "não sei
+Cada área responde só pelo que é seu. O principal sabe, pelos cartões A2A, o que faz a sua área e o que fazem as
+outras, e tira do que os seus especialistas respondem as frases sobre temas das outras, incluindo "não sei
 responder a isso". Só apaga frases, que o modelo indica pelo número: reescrever fazia perder condições e valores.
 As respostas das outras áreas são revistas pelo principal de cada uma. Em caso de erro, nada muda.
 """
@@ -20,16 +20,16 @@ PERGUNTA = """
 You are the main agent of the "{area}" area. Review your area's answer before it goes out, and make sure that it only
 speaks about your area's subjects. Each other area answers for its own.
 
-Your area:
+What your area does, from its agents' cards:
 {minha}
 
-Other areas:
+What the other areas do:
 {outras}
 
 The answer has one numbered sentence per line. Go through them one by one. Delete:
-A. every sentence about a subject that your area does NOT handle or that another area handles. The usual ones say that
+A. every sentence about a subject that isn't in what your area's cards say it does. The usual ones say that
    the subject can't be answered or confirmed, that it isn't covered or isn't in the data, or that the person should
-   contact HR or someone else about it. Rules and facts about that subject go too. Its own area answers it;
+   contact HR or someone else about it. Rules and facts about that subject go too. It is for another area to answer;
 B. every sentence that says something has no answer when the person never asked about that thing;
 C. every sentence about how the request was split or who answers which part;
 D. every sentence that only promises that someone will be notified or will get back to the person.
@@ -131,9 +131,7 @@ def numerar(texto: str) -> list[str]:
 
 
 def _ambito(a: dict[str, Any]) -> str:
-    trata = "; ".join(a.get("trata") or a.get("palavras_chave") or []) or "(its card doesn't say)"
-    nao = "; ".join(a.get("nao_trata") or [])
-    return f"- {a['area']}: {trata}" + (f"\n  It does NOT handle: {nao}" if nao else "")
+    return f"- {a['area']}: " + ("; ".join(a.get("trata") or a.get("palavras_chave") or []) or "(its card doesn't say)")
 
 
 async def _perguntar(modelo: Any, config: Any, area: str, texto: str) -> str:

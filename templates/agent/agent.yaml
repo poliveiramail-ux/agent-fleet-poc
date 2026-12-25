@@ -31,11 +31,6 @@ capabilities:
   - example
   - time
 
-# What it does NOT handle, although a request could mix it in. It goes on its A2A card.
-#   fora_do_ambito:
-#     - what the law says about holidays
-fora_do_ambito: []
-
 # Skills to include: folder names under skills/ (at the repo root or
 # inside this agent's folder). Example:
 #   skills:

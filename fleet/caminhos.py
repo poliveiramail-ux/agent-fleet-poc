@@ -38,7 +38,6 @@ from pathlib import Path
 from typing import Any
 
 from . import cache_ficheiros, ciclo
-from .agent_card import fora_do_ambito
 from .paths import home
 
 logger = logging.getLogger(__name__)
@@ -95,8 +94,6 @@ def assinatura(card: dict[str, Any]) -> str:
             for s in card.get("skills") or []
         ),
     ]
-    if fora := fora_do_ambito(card):
-        base.append(sorted(fora))
     return hashlib.sha256(json.dumps(base, ensure_ascii=False).encode()).hexdigest()[:12]
 
 

@@ -21,22 +21,11 @@ TAG_INTERNO = "fleet-interno"
 TAG_RECECAO = "fleet-rececao"
 # Numa skill do cartão de um principal: é um processo em produção da área.
 TAG_PROCESSO = "fleet-processo"
-# Extensão A2A do cartão com o que o agente NÃO trata. Fora da descrição e das etiquetas, de propósito: a pesquisa
-# do registo é por palavras, e quem procurasse "legislação" encontrava o agente que diz que não a trata.
-EXT_AMBITO = "urn:agent-fleet:scope:v1"
 
 
 def area_do_cartao(card: dict[str, Any]) -> str:
     """Área de um agente, pelo cartão: o fornecedor (provider.organization)."""
     return str((card.get("provider") or {}).get("organization", ""))
-
-
-def fora_do_ambito(card: dict[str, Any]) -> list[str]:
-    """O que o cartão diz que o agente não trata."""
-    for e in (card.get("capabilities") or {}).get("extensions") or []:
-        if e.get("uri") == EXT_AMBITO:
-            return [str(x) for x in (e.get("params") or {}).get("outOfScope") or []]
-    return []
 
 
 def _tags(card: dict[str, Any]) -> list[str]:
@@ -121,9 +110,6 @@ def build_card_dict(cfg: AgentConfig, skills: list[LoadedSkill]) -> dict[str, An
         "defaultOutputModes": ["text/plain"],
         "skills": card_skills,
     }
-    if cfg.fora_do_ambito:
-        card["capabilities"]["extensions"] = [{
-            "uri": EXT_AMBITO, "description": "What this agent does not handle", "params": {"outOfScope": list(cfg.fora_do_ambito)}}]
     if org := fornecedor(cfg):
         card["provider"] = {"organization": org, "url": cfg.server.url}
     return card
