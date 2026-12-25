@@ -137,9 +137,12 @@ def test_o_que_um_especialista_nao_cobre_nao_chega_a_pessoa():
     assert texto == "Tem 4 dias." and falta == ["passar dias para o ano seguinte", "subsídio"]
     assert a2a_tools.separar_por_cobrir("Tem 4 dias.") == ("Tem 4 dias.", [])
     for nada in ("none", "nenhuma parte", "nenhuma parte do pedido ficou fora do meu âmbito.",
-                 "none of the parts of this request fall outside my job"):
+                 "none of the parts of this request fall outside my job", "nothing; the whole question is about holidays.",
+                 "none. The whole request is about holidays.", "none identified; the whole question is about holidays."):
         assert a2a_tools.separar_por_cobrir(f"Tem 4 dias.\nNOT COVERED: {nada}") == ("Tem 4 dias.", [])
-    assert a2a_tools.separar_por_cobrir("Tem 4.\nNOT COVERED: no pay for days left")[1] == ["no pay for days left"]
+    for parte in ("no pay for days left", "nothing about the salary date, which is outside my area",
+                  "nada sobre o portátil: está fora da minha área", "nenhuma parte ficou fora, exceto a data do salário"):
+        assert a2a_tools.separar_por_cobrir(f"Tem 4.\nNOT COVERED: {parte}")[1] == [parte]
     ctx = _ctx()
     a2a_tools.guardar_resposta(ctx, "saldos", "Férias", texto, falta)
     r = a2a_tools.entregar_respostas(["saldos"], ctx, [])

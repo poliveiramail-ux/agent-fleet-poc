@@ -78,9 +78,12 @@ POR_COBRIR = re.compile(r"^[ \t*_`>#-]*NOT COVERED:[ \t*_`]*(.*?)[ \t*_`]*$\n?",
 FIM_DE_PASSO = re.compile(r"^[ \t*_`>#-]*RESULT:[ \t*_`]*(?:DONE|WAITING FOR|MISSING|FAILED)\b.*$\n?", re.M)
 
 # "NOT COVERED: none" quer dizer que não falta nada.
-NADA = re.compile(r"[\W_]*(none|nothing|n/?a|not applicable|nenhuma?|nada)\b(?: (?:of it|parts?|parte))?[\W_]*"
-                  # Às vezes diz por extenso que não falta nada: "none of the parts fall outside", "nenhuma parte ficou fora".
-                  r"|[\W_]*(?:(?:none|no|nenhuma)(?: of the| das)? part[es]*|nothing|nada)\b.*\b(?:outside|out of|fora)\b.*", re.I)
+NADA = re.compile(
+    r"(?!.*\b(?:except|but|apart from|exceto|salvo|a não ser|mas)\b)[\W_]*(?:"
+    r"(?:none|nothing|n/?a|not applicable|nenhuma?|nada)\b(?: (?:of it|parts?|parte|identified))?(?:[\W_]*|\s*[.;,].*)"
+    # Às vezes diz por extenso que não falta nada: "none of the parts fall outside", "nenhuma parte ficou fora".
+    r"|(?:(?:none|no|nenhuma)(?: of the| das)? part[es]*|nothing (?:is|was|falls?|fell)|nada (?:está|fica|ficou|cai))\b.*"
+    r"\b(?:outside|out of|fora)\b.*)", re.I)
 
 
 # Vai no fim do pedido, e não nas instruções do especialista: junto da pergunta pesa mais do que as regras dele.
