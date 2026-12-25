@@ -189,7 +189,8 @@ production platform, the portal will use each person's Google account.
 
 - If the catalogue doesn't have the tool you need, the assistant says what is missing;
   that tool has to be added to `fleet/catalogo.py` by the technical team.
-- The knowledge base is searched by words (no Agent Search yet).
+- The knowledge base is searched by words (no Agent Search yet). Documents are split at their headings, so
+  use one heading per article or subject.
 - Everything runs on one PC (`fleet arrancar`); deploying to Agent Runtime comes later.
 - The technical path (agent.yaml + tools.py by hand) still exists:
   [criar-agente.md](criar-agente.md).

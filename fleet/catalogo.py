@@ -317,6 +317,9 @@ def _build_sheet_atualizar(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[
 # --- Base de conhecimento (pasta do Drive) ---------------------------------------
 _KB_CACHE: dict[str, tuple[float, list[dict[str, str]]]] = {}
 KB_CACHE_SECONDS = 300
+MAX_PASSAGEM = 2500
+_TITULO = re.compile(r"#{1,6}\s+\S")
+_IMAGEM = re.compile(r"^\[[^\]\n]+\]:\s*<?data:image/.*$", re.MULTILINE)  # imagens dentro do Markdown do Google Docs
 
 
 def _kb_documents(folder_id: str) -> list[dict[str, str]]:
@@ -340,29 +343,58 @@ def _kb_documents(folder_id: str) -> list[dict[str, str]]:
     for f in files:
         mime = f["mimeType"]
         if mime == "application/vnd.google-apps.document":
-            data = drive.files().export(fileId=f["id"], mimeType="text/plain").execute()
+            # Em Markdown, para se manterem os títulos e as linhas das tabelas.
+            data = drive.files().export(fileId=f["id"], mimeType="text/markdown").execute()
         elif mime.startswith("text/") or f["name"].endswith((".md", ".txt")):
             data = drive.files().get_media(fileId=f["id"]).execute()
         else:
             continue
         text = data.decode("utf-8", errors="replace") if isinstance(data, bytes) else str(data)
-        docs.append({"titulo": f["name"], "texto": text.replace("\r\n", "\n")})
+        docs.append({"titulo": f["name"], "texto": _IMAGEM.sub("", text.replace("\r\n", "\n"))})
     _KB_CACHE[folder_id] = (time.time(), docs)
     return docs
 
 
+def _dividir(texto: str, maximo: int) -> list[str]:
+    """Parte um texto comprido em pedaços até `maximo` caracteres, entre linhas sempre que possível, sem perder nada."""
+    pedacos, atual = [], ""
+    for linha in texto.split("\n"):
+        if atual and len(atual) + len(linha) + 1 > maximo:
+            pedacos.append(atual)
+            atual = ""
+        atual = f"{atual}\n{linha}" if atual else linha
+        while len(atual) > maximo:
+            pedacos.append(atual[:maximo])
+            atual = atual[maximo:]
+    return [p.strip() for p in [*pedacos, atual] if p.strip()]
+
+
+def _passagens(texto: str) -> list[str]:
+    """As partes de um documento: uma por título ou, se não tiver títulos, cada parágrafo com o seguinte."""
+    linhas = texto.split("\n")
+    titulos = [i for i, linha in enumerate(linhas) if _TITULO.match(linha)]
+    if not titulos:
+        blocos = [b.strip() for b in texto.split("\n\n") if b.strip()]
+        # Junta o bloco seguinte, que muitas vezes continua a ideia.
+        return [p for i in range(len(blocos)) for p in _dividir("\n\n".join(blocos[i:i + 2]), MAX_PASSAGEM)]
+    partes = _dividir("\n".join(linhas[:titulos[0]]), MAX_PASSAGEM)
+    for inicio, fim in zip(titulos, titulos[1:] + [len(linhas)]):
+        titulo, corpo = linhas[inicio].strip(), "\n".join(linhas[inicio + 1:fim]).strip()
+        # O título repete-se em cada pedaço, para se saber sempre de que artigo é.
+        partes += [f"{titulo}\n\n{p}" for p in _dividir(corpo, MAX_PASSAGEM)]
+    return partes
+
+
 def procurar_passagens(docs: list[dict[str, str]], pergunta: str, maximo: int = 5) -> list[dict[str, Any]]:
-    """Divide os documentos em parágrafos e devolve os que mais palavras partilham com a pergunta."""
+    """Divide os documentos pelos títulos e devolve as partes que mais palavras partilham com a pergunta."""
     query = tokens(pergunta)
     scored = []
     for doc in docs:
-        blocos = [b.strip() for b in doc["texto"].split("\n\n") if b.strip()]
-        for i, bloco in enumerate(blocos):
-            score = len(query & tokens(bloco)) + 0.5 * len(query & tokens(doc["titulo"]))
+        do_titulo = 0.5 * len(query & tokens(doc["titulo"]))
+        for texto in _passagens(doc["texto"]):
+            score = len(query & tokens(texto)) + do_titulo
             if score > 0:
-                # Junta o bloco seguinte, que muitas vezes continua a ideia.
-                texto = bloco + ("\n\n" + blocos[i + 1] if i + 1 < len(blocos) else "")
-                scored.append((score, {"documento": doc["titulo"], "texto": texto[:1500]}))
+                scored.append((score, {"documento": doc["titulo"], "texto": texto}))
     scored.sort(key=lambda s: s[0], reverse=True)
     return [p for _, p in scored[:maximo]]
 
@@ -400,7 +432,8 @@ def _build_kb_procurar(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[...,
     paragraph only for what the document ties it to; if it gives none, cite the document and say so.
 
     Args:
-        pergunta: the question or the keywords to search for.
+        pergunta: the keywords to search for, in the language of the documents (see their titles), even if
+            the question came in another language. The search compares words.
 
     Returns:
         The most relevant excerpts, with the title of the document they come from.

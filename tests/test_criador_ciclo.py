@@ -139,6 +139,26 @@ def test_procurar_passagens_ignora_acentos():
     assert out and "casamento" in out[0]["texto"]
 
 
+def test_procurar_passagens_divide_pelos_titulos_e_nao_corta():
+    from pathlib import Path
+
+    pasta = Path(__file__).parents[1] / "dados-exemplo" / "knowledge-base"
+    # O Google Docs exporta quase sem linhas em branco: a divisão não pode depender delas.
+    docs = [{"titulo": f.stem, "texto": f.read_text(encoding="utf-8").replace("\n\n", "\n")} for f in sorted(pasta.glob("*.md"))]
+    out = catalogo.procurar_passagens(docs, "gozar férias no ano seguinte, art. 240.º")
+    artigo = next(p["texto"] for p in out if p["texto"].startswith("## Ano do gozo (art. 240.º)"))
+    assert "30 de abril" in artigo and "residente no estrangeiro" in artigo and "metade do período" in artigo
+    assert "art. 241.º" not in artigo
+
+
+def test_uma_parte_comprida_vem_em_pedacos_com_o_titulo():
+    linhas = [f"- regra {i} sobre horários" for i in range(400)]
+    partes = catalogo._passagens("Introdução\n# Horários\n" + "\n".join(linhas))
+    assert partes[0] == "Introdução" and len(partes) > 3
+    assert all(p.startswith("# Horários\n\n") and len(p) < catalogo.MAX_PASSAGEM + 50 for p in partes[1:])
+    assert [li for p in partes for li in p.split("\n") if li.startswith("- ")] == linhas
+
+
 async def test_percurso_completo_criar_testar_aprovar(home):
     tmp, ws = home
     from fleet.plataforma import Plataforma
