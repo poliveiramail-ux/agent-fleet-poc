@@ -317,6 +317,7 @@ async def test_avisa_se_o_novo_precisa_do_que_vai_acabar(home, modelo, depende, 
     historico = ciclo.Componente(ciclo.AGENTE, NOVO["nome"]).ler_ciclo()["historico"][-1]["detalhe"]
     for r in (simulado, gravado):
         assert ("avisar_a_pessoa" in r) == (depende and vai_acabar)
+        assert all(f"({n})" in aviso for aviso in r.get("avisar_a_pessoa", []) for n in (1, 2, 3))  # as três saídas
     assert ("saldos is going to end" in historico) == (depende and vai_acabar)
 
 

@@ -370,7 +370,9 @@ async def dependencias(trabalho: str, ferramentas: list[str], decisoes: list[dic
         if not (r.depende and r.vai_acabar):
             return ""
         return (f"The person said that {com} is going to end, but the new one needs it for: {r.para_que or 'part of its work'}. "
-                f"When {com} ends, the new one can't do that any more, unless someone else provides it.")
+                f"When {com} ends, the new one can't do that any more. "
+                f"Ways out, all for the person to choose from: (1) the new one takes over the data source on the day {com} is retired, "
+                f"since a source has only one owner; (2) someone else provides that information; (3) {com} stays.")
 
     return [a for a in await asyncio.gather(*(uma(c, m) for c, m in por_agente.items())) if a]
 
