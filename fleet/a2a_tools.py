@@ -122,7 +122,12 @@ def guardar_resposta(tool_context: ToolContext, de: str, area: str, texto: str) 
         tool_context.state[_chave_resposta(tool_context, de)] = {"area": area, "texto": texto.strip()}
 
 
-def entregar_respostas(agentes: list[str], tool_context: ToolContext) -> dict[str, Any]:
+def tem_resposta(tool_context: ToolContext, de: str) -> bool:
+    return bool(tool_context.state.get(_chave_resposta(tool_context, de)))
+
+
+def entregar_respostas(agentes: list[str], tool_context: ToolContext,
+                       partes_sem_resposta: list[str] | None = None) -> dict[str, Any]:
     """Ends the request: the platform gives the requester the answers of these agents, word for word.
 
     Use it as soon as the answers you got with call_agent cover the request. Don't write the reply yourself then:
@@ -132,10 +137,16 @@ def entregar_respostas(agentes: list[str], tool_context: ToolContext) -> dict[st
     Args:
         agentes: names of the agents whose answers make up the reply, in the order they should come. With more than
             one, each answer goes under the name of its area.
+        partes_sem_resposta: always check it: the parts of the request that these answers don't cover, such as one
+            that an agent said is not its job. An empty list when every part is answered.
 
     Returns:
         status. After ok there is nothing left to do.
     """
+    if falta := [p for p in partes_sem_resposta or [] if str(p).strip()]:
+        return {"status": "error", "error": (
+            f"Not finished: no answer yet to {'; '.join(map(str, falta))}. Ask the agent or the area that owns it "
+            "(areas_da_organizacao) with only that part. If no area handles it, write the reply yourself and say so.")}
     nomes = list(dict.fromkeys(agentes))
     respostas = {n: r for n in nomes if (r := tool_context.state.get(_chave_resposta(tool_context, n)))}
     if falta := [n for n in nomes if n not in respostas]:

@@ -38,7 +38,7 @@ from google.adk.tools import ToolContext
 from google.genai import types
 
 from . import areas, cartoes, lingua, registry_client
-from .a2a_tools import CALLER_KEY, entregar_respostas, enviar, guardar_resposta, pedido_a2a, resposta_a_entregar
+from .a2a_tools import CALLER_KEY, entregar_respostas, enviar, guardar_resposta, pedido_a2a, resposta_a_entregar, tem_resposta
 from .builder import LAST_ANSWER_KEY, config_raciocinio, resolve_model
 from .catalogo import STAGE_PRODUCAO
 from .events import get_event_logger
@@ -261,12 +261,15 @@ class Chat:
             Use it as soon as perguntar_area has answered. Don't write the reply yourself then.
 
             Args:
-                areas: the areas whose answers make up the reply, named as in perguntar_area. Usually one.
+                areas: the areas you asked, named as in perguntar_area. Usually one, even when its answer
+                    includes parts from other areas: it asked them itself.
 
             Returns:
                 status. After ok there is nothing left to do.
             """
-            return entregar_respostas(areas, tool_context)
+            # A área a que se perguntou pode já trazer a parte de outras: não se volta a perguntar a essas.
+            respondidas = [a for a in areas if tem_resposta(tool_context, a)]
+            return entregar_respostas(respondidas or areas, tool_context)
 
         return entregar_resposta
 
