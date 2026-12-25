@@ -25,7 +25,7 @@ from google.protobuf.struct_pb2 import Struct
 from . import caminhos, chave, registry_client, relacoes
 from .agent_card import area_do_cartao, e_interno, e_principal, e_rececao
 from .events import get_event_logger
-from .process import LINGUA_KEY, PASSO_KEY, PROCESS_ID_KEY, cadeia_de_chamadas, current_process_id, lingua_valida, que_segue
+from .process import LINGUA_KEY, PARTE_KEY, PASSO_KEY, PROCESS_ID_KEY, cadeia_de_chamadas, current_process_id, lingua_valida, metadado, que_segue
 from .texto import normalize
 
 CALL_TIMEOUT = float(os.environ.get("FLEET_A2A_TIMEOUT", "120"))
@@ -175,9 +175,11 @@ def _recusar(tool_context: ToolContext, falta: list[str]) -> dict[str, Any] | No
     if recusas >= MAX_RECUSAS:
         return None
     tool_context.state[chave] = recusas + 1
+    marcar_por_dizer(tool_context)
     return {"status": "error", "error": (
         f"Not finished: no answer yet to {'; '.join(falta)}. If the person asked for it, ask the agent or the area that "
-        "owns it, with only that part; if no area handles it, finish again and say so in \"nota\". If the person didn't "
+        "owns it, with only that part; if no area handles it, log it with registar_sem_dono, "
+        "finish again and say so in \"nota\". If the person didn't "
         "ask for it, or whoever sent you the request is getting it elsewhere, finish again with an empty list and no nota.")}
 
 
@@ -201,11 +203,21 @@ def entregar_respostas(agentes: list[str], tool_context: ToolContext,
     Returns:
         status. After ok there is nothing left to do.
     """
+    if metadado(getattr(tool_context, "run_config", None), PARTE_KEY):
+        partes_sem_resposta, nota = [], ""  # quem passou o pedido trata do resto
     falta = [str(p) for p in partes_sem_resposta or [] if str(p).strip()]
     if falta and not nota.strip() and (recusa := _recusar(tool_context, falta)):
         return recusa
+    # A nota só serve para uma parte sem dono, e essa fica sempre registada.
+    sem_dono, recusada = (f"{_chave_entrega(tool_context)}:{k}" for k in ("sem_dono", "nota_recusada"))
+    if nota.strip() and not tool_context.state.get(sem_dono) and not tool_context.state.get(recusada):
+        tool_context.state[recusada] = True
+        return {"status": "error", "error": (
+            "nota is only for something the person asked and that no area handles, and no such part was logged. If there is "
+            "one, log it with registar_sem_dono and finish again with the note. Otherwise finish again without nota.")}
     respostas = {n: respostas_de(tool_context, n) for n in dict.fromkeys(agentes)}
     if falta := [n for n, r in respostas.items() if not r]:
+        marcar_por_dizer(tool_context)
         return {"status": "error", "error": f"No answer from {', '.join(falta)} in this request: call them first."}
     if not respostas:
         return {"status": "error", "error": "Say which agents' answers to give."}
@@ -215,7 +227,8 @@ def entregar_respostas(agentes: list[str], tool_context: ToolContext,
             "every part once, with every figure, condition and legal article exactly as it came.")}
     # Um agente disse que uma parte não é com ele e não se perguntou a mais ninguém: essa parte ficou por responder.
     por_cobrir = [p for r in respostas.values() for p in r[0].get("por_cobrir") or []]
-    if (por_cobrir and not nota.strip() and len({r["de"] for r in _respostas(tool_context)}) == 1 and (recusa := _recusar(tool_context, por_cobrir))):
+    if (por_cobrir and not nota.strip() and not metadado(getattr(tool_context, "run_config", None), PARTE_KEY)
+            and len({r["de"] for r in _respostas(tool_context)}) == 1 and (recusa := _recusar(tool_context, por_cobrir))):
         return recusa
     por_area: dict[str, list[str]] = {}
     for nome, (r,) in respostas.items():
@@ -225,6 +238,33 @@ def entregar_respostas(agentes: list[str], tool_context: ToolContext,
     entregar(tool_context, texto)
     tool_context.state[f"{_chave_entrega(tool_context)}:nota"] = nota.strip()
     return {"status": "ok"}
+
+
+def marcar_sem_dono(contexto: Any) -> None:
+    """Ficou registada uma parte que nenhuma área trata: a nota no fim da resposta pode dizê-lo."""
+    contexto.state[f"{_chave_entrega(contexto)}:sem_dono"] = True
+    marcar_por_dizer(contexto)
+
+
+def marcar_por_dizer(contexto: Any) -> None:
+    """Aconteceu neste pedido uma coisa que não está nas respostas dos agentes: só o texto do principal a diz."""
+    contexto.state[f"{_chave_entrega(contexto)}:por_dizer"] = True
+
+
+def entregar_em_vez_de(texto: str, contexto: Any, area: str = "") -> bool:
+    """O principal escreveu ele a resposta, em vez de entregar as que recebeu: entregam-se essas, se dizem tudo.
+
+    Reescrever fazia-o juntar conclusões, conselhos e "não consegui" que nenhuma área disse (medido a 2026-12-25).
+    Fica o texto dele quando pergunta alguma coisa, quando falta uma parte, quando um agente falhou ou respondeu
+    mais de uma vez, ou quando registou um pedido ou começou um processo."""
+    respostas = _respostas(contexto)
+    if not respostas:
+        return False
+    if not metadado(getattr(contexto, "run_config", None), PARTE_KEY) and (
+            "?" in texto or contexto.state.get(f"{_chave_entrega(contexto)}:por_dizer")):
+        return False
+    primeiro = sorted(respostas, key=lambda r: normalize(r["area"]) != normalize(area))  # a sua área vem primeiro
+    return entregar_respostas([r["de"] for r in primeiro], contexto)["status"] == "ok"
 
 
 def nota_a_entregar(contexto: Any) -> str:
@@ -305,8 +345,8 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
         Args:
             agent_name: agent name, as returned by find_agents.
             message: the request, with all the context needed. Keep the person's own words, in the language they
-                wrote them in: never translate them. If only a part is for this agent, send that part alone and don't
-                quote the rest of the request.
+                wrote them in: never translate them. If only a part is for this agent, send that part alone: don't quote
+                the rest of the request, nor what another area answered, unless this part depends on it.
             language: always give it: the language the person wrote their question in, in English (e.g. "Portuguese").
 
         Returns:
@@ -316,6 +356,7 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
         events = _registo_de_eventos(me)
         process_id = current_process_id(tool_context)
         cadeia = [*cadeia_de_chamadas(getattr(tool_context, "run_config", None)), me]
+        so_a_minha_parte = metadado(getattr(tool_context, "run_config", None), PARTE_KEY)
         if agent_name in cadeia:
             return {"status": "error", "error": (
                 f"'{agent_name}' already has this request and is waiting for your answer: don't send it back. "
@@ -325,6 +366,10 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
             card_json = await registry_client.get_card(agent_name, stages)
         except Exception as e:  # noqa: BLE001
             return {"status": "error", "error": f"Registry unavailable: {e}"}
+        if so_a_minha_parte and card_json and e_principal(card_json):
+            return {"status": "error", "error": (
+                "Another area's main agent passed you only your area's part and asks the other areas itself. "
+                "Answer your own part and leave the rest out, without mentioning it.")}
         if card_json is None:
             _esquecer(me, agent_name, "no longer in the registry", process_id)
             return {"status": "error", "error": f"Agent '{agent_name}' is not in the registry. {PESQUISAR}"}
@@ -360,6 +405,8 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
             meta[LINGUA_KEY] = lingua
         if process_id:
             meta[PROCESS_ID_KEY] = process_id
+        if rever and e_principal(card_json):
+            meta[PARTE_KEY] = "1"
         relacoes.registar(me, agent_name, stage, message)
         reparte = encaminha and PASSO_KEY not in meta and not e_principal(card_json)
         request = pedido_a2a(message + REPARTE_NOTA if reparte else message, meta, tool_context.state.get(context_key))
@@ -369,6 +416,7 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
             answer, context_id = await enviar(card_json, request)
         except Exception as e:  # noqa: BLE001
             events.log("erro_chamada_agente", f"{agent_name}: {e}", process_id=process_id)
+            marcar_por_dizer(tool_context)
             # Pode ter sido apagado há pouco: a cache do registo ainda o mostraria.
             registry_client.limpar_cache()
             _anotar(tool_context, "evitar", {**_do_pedido(tool_context, "evitar"), agent_name: "failed"})

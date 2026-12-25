@@ -18,11 +18,12 @@ from google.adk.tools.skill_toolset import SkillToolset
 from google.genai import types
 
 from . import caminhos, cartoes, catalogo, chave, entradas, execucao, identidade, lingua, registry_client, revisao, travao
-from .a2a_tools import REPARTE_NOTA, anotar_listados, entregar_respostas, make_a2a_tools, nota_a_entregar, resposta_a_entregar
+from .a2a_tools import (REPARTE_NOTA, anotar_listados, entregar_em_vez_de, entregar_respostas, make_a2a_tools,
+                        marcar_por_dizer, marcar_sem_dono, nota_a_entregar, resposta_a_entregar)
 from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
 from .events import get_event_logger
-from .process import CONSULTA_KEY, DO_PEDIDO, LINGUA_KEY, PASSO_KEY, PESSOA_KEY, PROCESS_ID_KEY, SIMULAR_KEY, caller_from_a2a_metadata, ensure_process_id, metadado
+from .process import CONSULTA_KEY, DO_PEDIDO, LINGUA_KEY, PARTE_KEY, PASSO_KEY, PESSOA_KEY, PROCESS_ID_KEY, SIMULAR_KEY, caller_from_a2a_metadata, ensure_process_id, metadado
 from .skills import LoadedSkill, load_local_tools, load_skill
 from .telemetry import instrument_app, setup_tracing
 from .texto import texto_de
@@ -60,9 +61,9 @@ Your reply is the final answer to the request: nothing happens after it. Never s
 something or pass it on: call the agents first. If one part needs something only the requester can give,
 still get the other parts answered in the same reply.
 When the answers cover the request, finish with entregar_respostas: the requester gets them word for word,
-so don't write them again. Write the reply yourself only when that doesn't work: you have to ask something,
-a part has no answer, or the answers must be combined into one result. Then keep every condition,
-and don't add rules, legal articles, numbers or conclusions of your own.
+so don't write them again. Write the reply yourself only when that doesn't work: you have to ask something, or
+an agent failed. Then keep every condition, and don't add rules, legal articles, numbers, advice or conclusions of
+your own. Log a part that no area handles and say it in "nota".
 You answer for your area, so review its answer before it goes out: it says nothing about subjects that belong to other
 areas (their cards say what they handle), not even that it can't answer them. Each of those subjects is
 answered only by its own area. When another area sends you a request, answer your part and don't comment on the rest.
@@ -316,13 +317,20 @@ class FleetAgent:
         area, nome, teste = self.config.area, self.config.name, self.stage != catalogo.STAGE_PRODUCAO
 
         def _registar(tipo: str, pedido: str, motivo: str, tool_context: ToolContext) -> dict[str, Any]:
+            if metadado(getattr(tool_context, "run_config", None), PARTE_KEY):
+                return {"status": "error", "error": "Another area's main agent passed you this request and takes care of the "
+                                                    "parts that aren't your area's. Leave them out of your answer."}
+            marcar_sem_dono(tool_context)
+            seguinte = ('Finish with entregar_respostas, and say in "nota", in one sentence, that no area handles this part. '
+                        "If you have no answers to give, write that sentence yourself.")
             pid = current_process_id(tool_context) or ""
             detalhe = f"{pedido.strip()} | {motivo.strip()}"
             self.events.log(tipo, detalhe, tool_context=tool_context)
             if teste:
-                return {"status": "simulado", "tipo": tipo, "o_que_faria": f"Log '{tipo}' in the pending list of the {area} area"}
+                return {"status": "simulado", "tipo": tipo, "o_que_faria": f"Log '{tipo}' in the pending list of the {area} area",
+                        "next": seguinte}
             linha = pendentes.registar(tipo, area, nome, detalhe, processo=pid)
-            return {"status": "ok", "tipo": tipo, "onde": linha["onde"]}
+            return {"status": "ok", "tipo": tipo, "onde": linha["onde"], "next": seguinte}
 
         def registar_sem_dono(pedido: str, motivo: str, tool_context: ToolContext) -> dict[str, Any]:
             """Logs a request that no area handles, in the portal's pending list. Nobody is notified.
@@ -479,13 +487,22 @@ class FleetAgent:
             self.events.log("resposta_revista", f"antes: {texto}", tool_context=contexto)
         return revisto
 
-    def _after_model(self, callback_context, llm_response):
-        """Guarda o último texto do modelo, para registar a resposta enviada."""
+    async def _after_model(self, callback_context, llm_response):
+        """Guarda o último texto do modelo, para registar a resposta enviada.
+
+        Se um principal escreveu ele a resposta e as que recebeu dizem tudo, vão essas."""
         content = getattr(llm_response, "content", None)
         if content and content.parts:
             text = " ".join(p.text for p in content.parts if p.text and not getattr(p, "thought", False))
             if text.strip():
                 callback_context.state[LAST_ANSWER_KEY] = text.strip()
+                if (self.config.papel == "principal" and not getattr(llm_response, "partial", False)
+                        and not any(p.function_call for p in content.parts) and entregar_em_vez_de(text, callback_context, self.config.area)):
+                    self.events.log("resposta_revista", f"antes: {text.strip()}", tool_context=callback_context)
+                    pronta = resposta_a_entregar(callback_context)
+                    callback_context.state[LAST_ANSWER_KEY] = pronta
+                    return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=pronta)]),
+                                       usage_metadata=llm_response.usage_metadata)
         return None
 
     async def _before_tool(self, tool, args, tool_context):
@@ -522,6 +539,8 @@ class FleetAgent:
         if status in ("ok", "simulado") and catalogo.altera_dados(tool.name) and (passo := metadado(pedido, PASSO_KEY)):
             with contextlib.suppress(LookupError):
                 execucao.marcar_acao(metadado(pedido, PROCESS_ID_KEY), int(passo))
+        if tool.name in ("comecar_processo", "estado_do_pedido"):
+            marcar_por_dizer(tool_context)
         resumo = ", ".join(f"{k}={str(v)[:60]}" for k, v in (args or {}).items())
         self.events.log("ferramenta", f"{tool.name} [{status}] {resumo}", tool_context=tool_context)
         return None
