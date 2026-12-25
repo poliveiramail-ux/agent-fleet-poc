@@ -86,12 +86,15 @@ async def test_as_ferramentas_do_catalogo_de_uma_skill_juntam_se_as_do_agente(tm
         "name": "agente_skill", "description": "x", "instruction": "x", "skills": ["avisar"],
         "ferramentas": [{"tipo": "data_hoje"}]}), encoding="utf-8")
     (d / "skills" / "avisar" / "SKILL.md").write_text(
-        "---\nname: avisar\ndescription: x\nmetadata:\n  fleet_ferramentas: [{tipo: data_hoje}, {tipo: email_enviar}]\n---\nx\n",
+        "---\nname: avisar\ndescription: Avisa {quem} pede\nmetadata:\n  fleet_ferramentas: [{tipo: data_hoje}, {tipo: email_enviar}]\n---\nx\n",
         encoding="utf-8")
 
     a = FleetAgent(d, model=SkillUserModel())
     nomes = [t.name for t in await a.agent.canonical_tools()]
     assert "enviar_email" in nomes and len(nomes) == len(set(nomes))  # a que os dois têm entra uma vez
+
+    # As instruções do agente podem ser mais antigas do que a skill: a que ele tem é dita ao modelo, com o que faz.
+    assert "- avisar: Avisa (quem) pede" in a.agent.instruction and "older than a skill" in a.agent.instruction
 
     # Com o servidor MCP também passam por ele, onde estão as permissões de cada área.
     monkeypatch.setenv("FLEET_MCP_URL", "http://mcp.invalid/mcp")
