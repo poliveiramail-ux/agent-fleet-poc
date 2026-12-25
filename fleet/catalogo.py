@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import base64
 import logging
+import math
 import re
 import time
 from dataclasses import dataclass, field
@@ -318,6 +319,7 @@ def _build_sheet_atualizar(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[
 _KB_CACHE: dict[str, tuple[float, list[dict[str, str]]]] = {}
 KB_CACHE_SECONDS = 300
 MAX_PASSAGEM = 2500
+MAX_PESQUISA = 8000
 _TITULO = re.compile(r"#{1,6}\s+\S")
 _IMAGEM = re.compile(r"^\[[^\]\n]+\]:\s*<?data:image/.*$", re.MULTILINE)  # imagens dentro do Markdown do Google Docs
 
@@ -385,18 +387,28 @@ def _passagens(texto: str) -> list[str]:
     return partes
 
 
-def procurar_passagens(docs: list[dict[str, str]], pergunta: str, maximo: int = 5) -> list[dict[str, Any]]:
-    """Divide os documentos pelos títulos e devolve as partes que mais palavras partilham com a pergunta."""
+def procurar_passagens(docs: list[dict[str, str]], pergunta: str, maximo: int = MAX_PESQUISA) -> list[dict[str, Any]]:
+    """Divide os documentos pelos títulos e devolve as partes mais próximas da pergunta, até `maximo` caracteres ao todo.
+
+    Uma palavra vale mais quanto menos partes a têm ("férias" está em quase todas, "feriado" em poucas).
+    O limite é de texto e não de partes: artigos curtos cabem quase todos, e o certo não fica de fora por pouco."""
     query = tokens(pergunta)
+    partes = [(doc["titulo"], texto) for doc in docs for texto in _passagens(doc["texto"])]
+    palavras = [tokens(texto) for _, texto in partes]
+    peso = {t: math.log(1 + len(partes) / n) for t in query if (n := sum(t in p for p in palavras))}
     scored = []
-    for doc in docs:
-        do_titulo = 0.5 * len(query & tokens(doc["titulo"]))
-        for texto in _passagens(doc["texto"]):
-            score = len(query & tokens(texto)) + do_titulo
-            if score > 0:
-                scored.append((score, {"documento": doc["titulo"], "texto": texto}))
+    for (titulo, texto), tem in zip(partes, palavras):
+        score = sum(peso[t] for t in query & tem) + 0.5 * len(query & tokens(titulo))
+        if score > 0:
+            scored.append((score, {"documento": titulo, "texto": texto}))
     scored.sort(key=lambda s: s[0], reverse=True)
-    return [p for _, p in scored[:maximo]]
+    out, total = [], 0
+    for _, passagem in scored:
+        total += len(passagem["texto"])
+        if out and total > maximo:
+            break
+        out.append(passagem)
+    return out
 
 
 def _build_kb_procurar(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[..., Any]]:

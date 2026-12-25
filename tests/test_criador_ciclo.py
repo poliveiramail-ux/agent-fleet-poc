@@ -151,6 +151,20 @@ def test_procurar_passagens_divide_pelos_titulos_e_nao_corta():
     assert "art. 241.º" not in artigo
 
 
+def test_o_artigo_certo_nao_fica_de_fora_da_pesquisa():
+    from pathlib import Path
+
+    pasta = Path(__file__).parents[1] / "dados-exemplo" / "knowledge-base"
+    docs = [{"titulo": f.stem, "texto": f.read_text(encoding="utf-8")} for f in sorted(pasta.glob("*.md"))]
+    for pergunta, artigo in {
+        "férias dias de férias por ano direito a férias": "238.º", "trabalhar num feriado direitos": "269.º",
+        "transportar férias para o ano seguinte": "240.º", "faltar para ir ao médico com o meu filho": "49.º",
+    }.items():
+        out = catalogo.procurar_passagens(docs, pergunta)
+        assert any(artigo in p["texto"].split("\n")[0] for p in out), pergunta
+        assert sum(len(p["texto"]) for p in out) <= catalogo.MAX_PESQUISA
+
+
 def test_uma_parte_comprida_vem_em_pedacos_com_o_titulo():
     linhas = [f"- regra {i} sobre horários" for i in range(400)]
     partes = catalogo._passagens("Introdução\n# Horários\n" + "\n".join(linhas))
