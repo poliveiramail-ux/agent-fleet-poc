@@ -54,7 +54,8 @@ A2A call, so it isn't lost when an agent rewords the request.
   The email reception does the same, and in the chat the area's answer goes straight to the employee.
 - A request can have **any number of parts**: several areas, several specialists of the same area, several skills of
   one agent. The main agent splits it, sends each agent only its part, gets first the answers that other parts depend
-  on, and is sent back when a part has no answer (`partes_sem_resposta`). If no area handles it, a note says so.
+  on, and is sent back when a part has no answer (`partes_sem_resposta`). If no area handles it, a note says so. If an area handles the
+  subject but its sources don't give that part, nothing is logged and the note says what the sources don't give.
 - A specialist that gets a part that isn't its job says so in a separate `NOT COVERED:` line. The platform takes it
   out of the answer and tells the main agent.
 - **Each main agent reviews what its own area's specialists answer** before it uses it (`fleet/revisao.py`). From what the
