@@ -32,8 +32,8 @@ class Revisor(BaseLlm):
         yield _text(self.diz)
 
 
-async def rever(diz, texto=FERIAS, nota=False, modelo=None):
-    return await revisao.rever(modelo or Revisor(diz=diz, pedidos=[]), None, "Férias", TODAS, "Quantos dias tenho?", texto, nota)
+async def rever(diz, texto=FERIAS, modelo=None):
+    return await revisao.rever(modelo or Revisor(diz=diz, pedidos=[]), None, "Férias", TODAS, "Quantos dias tenho?", texto)
 
 
 async def test_o_principal_tira_o_que_nao_e_da_sua_area():
@@ -46,7 +46,12 @@ async def test_o_principal_tira_o_que_nao_e_da_sua_area():
 
 
 async def test_so_a_nota_pode_sair_toda():
-    assert await rever("DELETE: 1", "As regras internas não têm resposta.", nota=True) == ""
+    async def nota(diz):
+        return await revisao.rever_nota(Revisor(diz=diz, pedidos=[]), None, "Férias", "Quantos dias tenho?", "O salário não tem resposta.")
+
+    assert await nota("VERDICT: DELETE") == ""
+    for diz in ("VERDICT: KEEP", "erro", "não sei"):
+        assert await nota(diz) == "O salário não tem resposta."
     assert await rever("DELETE: 1, 2", "Não sei. Contacte os RH.") == "Não sei. Contacte os RH."
 
 

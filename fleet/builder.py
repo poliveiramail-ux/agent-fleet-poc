@@ -465,7 +465,8 @@ class FleetAgent:
         if self.config.encaminha and (pronta := resposta_a_entregar(callback_context)):
             if nota := nota_a_entregar(callback_context):
                 if self.config.papel == "principal":
-                    nota = await self._rever(nota, callback_context, nota=True)
+                    nota = await revisao.rever_nota(self.agent.canonical_model, self.agent.generate_content_config,
+                                                    self.config.area, texto_de(callback_context.user_content), nota)
                 pronta = f"{pronta}\n\n{nota}".strip()
             callback_context.state[LAST_ANSWER_KEY] = pronta
             return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=pronta)]))
@@ -477,7 +478,7 @@ class FleetAgent:
             llm_request.append_instructions([texto])
         return None
 
-    async def _rever(self, texto: str, contexto: Any, nota: bool = False) -> str:
+    async def _rever(self, texto: str, contexto: Any) -> str:
         """O principal revê o que a sua área responde: não leva temas de outras áreas (fleet/revisao.py)."""
         try:
             todas = await cartoes.areas_com_principal(_fases_visiveis(self.stage))
@@ -485,7 +486,7 @@ class FleetAgent:
             logger.warning("%s couldn't read the cards to review its answer: %s", self.config.name, e)
             return texto
         revisto = await revisao.rever(self.agent.canonical_model, self.agent.generate_content_config, self.config.area,
-                                      todas, texto_de(contexto.user_content), texto, nota)
+                                      todas, texto_de(contexto.user_content), texto)
         if revisto != texto:
             self.events.log("resposta_revista", f"antes: {texto}", tool_context=contexto)
         return revisto
