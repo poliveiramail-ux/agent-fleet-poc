@@ -174,28 +174,14 @@ def config_raciocinio(model: str | BaseLlm, encaminha: bool, escolhido: str = ""
     )
 
 
-def _pedido_atual(conteudos: list) -> int:
-    """Onde está a mensagem do pedido atual: a última de quem pede, sem contar os resultados das ferramentas."""
-    return max((i for i, c in enumerate(conteudos)
-                if c.role == "user" and any(not p.function_response for p in c.parts or [])), default=0)
-
-
-def juntar_ao_pedido(llm_request, nota: str) -> None:
-    """Põe uma nota da plataforma no fim da mensagem atual, só para o modelo: junto do pedido pesa mais do que nas instruções."""
-    if conteudos := list(llm_request.contents or []):
-        i = _pedido_atual(conteudos)
-        conteudos[i] = types.Content(role=conteudos[i].role, parts=[
-            *(conteudos[i].parts or []), types.Part(text=f"[From the platform, not from the person: {nota}]")])
-        llm_request.contents = conteudos
-
-
 def sem_raciocinio_antigo(llm_request) -> None:
     """Tira da conversa o raciocínio dos pedidos anteriores. O do pedido atual fica: o modelo precisa dele entre ferramentas.
 
     O Claude só aceita de volta o raciocínio feito com as mesmas instruções e ferramentas, e as nossas mudam de um pedido
     para outro (língua, caminhos, uma versão nova do agente): sem isto, a API recusa o pedido seguinte com um erro 400."""
     conteudos = llm_request.contents or []
-    atual = _pedido_atual(conteudos)
+    atual = max((i for i, c in enumerate(conteudos)
+                 if c.role == "user" and any(not p.function_response for p in c.parts or [])), default=0)
     novos = []
     for i, c in enumerate(conteudos):
         if i < atual and any(p.thought for p in c.parts or []):
@@ -507,6 +493,7 @@ class FleetAgent:
 
         Se o principal ou a receção já entregou as respostas dos outros agentes, são elas a resposta: não se chama o modelo."""
         if pergunta := pergunta_a_entregar(callback_context):
+            pergunta = await self._na_lingua(pergunta, callback_context)
             callback_context.state[LAST_ANSWER_KEY] = pergunta
             return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=pergunta)]))
         if self.config.encaminha and (pronta := resposta_a_entregar(callback_context)):
@@ -520,9 +507,6 @@ class FleetAgent:
         if textos := self._do_pedido(callback_context):
             llm_request.append_instructions(textos)
         sem_raciocinio_antigo(llm_request)
-        # Também junto do pedido: quem o passou pode tê-lo traduzido, e a conversa pode vir noutra língua.
-        if texto := lingua.do_pedido(metadado(callback_context.run_config, LINGUA_KEY)):
-            juntar_ao_pedido(llm_request, texto)
         return None
 
     def _do_pedido(self, callback_context) -> list[str]:
@@ -553,6 +537,14 @@ class FleetAgent:
             self.events.log("resposta_revista", f"antes: {texto}", tool_context=contexto)
         return revisto
 
+    async def _na_lingua(self, texto: str, contexto: Any) -> str:
+        """A resposta na língua da pergunta. As instruções nem sempre chegam: o modelo segue às vezes a língua da conversa."""
+        certo = await lingua.corrigir(self.agent.canonical_model, self.agent.generate_content_config, texto,
+                                      metadado(contexto.run_config, LINGUA_KEY))
+        if certo != texto:
+            self.events.log("resposta_traduzida", f"antes: {texto}", tool_context=contexto)
+        return certo
+
     async def _after_model(self, callback_context, llm_response):
         """Guarda o último texto do modelo, para registar a resposta enviada.
 
@@ -569,6 +561,12 @@ class FleetAgent:
                     callback_context.state[LAST_ANSWER_KEY] = pronta
                     return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=pronta)]),
                                        usage_metadata=llm_response.usage_metadata)
+                if not getattr(llm_response, "partial", False) and not any(p.function_call for p in content.parts):
+                    escrito = "".join(p.text for p in content.parts if p.text and not getattr(p, "thought", False))
+                    if (certo := await self._na_lingua(escrito, callback_context)) != escrito:
+                        callback_context.state[LAST_ANSWER_KEY] = certo.strip()
+                        return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=certo)]),
+                                           usage_metadata=llm_response.usage_metadata)
         return None
 
     async def _before_tool(self, tool, args, tool_context):
