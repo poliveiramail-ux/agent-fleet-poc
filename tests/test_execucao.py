@@ -99,6 +99,7 @@ async def test_corre_por_ordem_e_para_em_quem_decide(mundo):
     id_, r = await ate_ao_diretor()
     assert [(p.passo, p.agente) for p in mundo.pedidos] == [(1, "admissao_colaboradores"), (2, "contratos_trabalho")]
     assert r["estado"] == "em_pausa" and estados(r) == {1: "feito", 2: "feito", 3: "pessoa", **dict.fromkeys(range(4, 10), "espera")}
+    assert f"asks for it): {id_}\nToday: {ciclo.agora()[:10]}" in mundo.pedidos[0].texto  # para o que se regista
     assert "Admitir a Maria Inventada" in mundo.pedidos[1].texto and "Feito o passo 1." in mundo.pedidos[1].texto
     assert {k: mundo.pedidos[0].meta[k] for k in ("simular", "process_id", "passo")} == {"simular": "1", "process_id": id_, "passo": "1"}
     [aviso] = [a for a in pendentes.requisitos_em_falta() if a["tipo"] == "execucao"]

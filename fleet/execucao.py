@@ -333,6 +333,8 @@ PEDIDO = """
 You are doing step {numero} of the process "{titulo}": {passo}.
 What to do: {descricao}
 {extra}
+Number of this request (the process id, for a record that asks for it): {id}
+Today: {hoje}
 The request that started the process:
 <<<
 {pedido}
@@ -402,7 +404,8 @@ def mensagem(ex: dict[str, Any], p: dict[str, Any]) -> str:
                      "finish it: don't ask or send the same thing again. Ask only for what is still missing.\n")
     autor = (f"Asked by {ex['por']}, email {ex['email']}. The request can be about someone else: then use that person's data, not the data of who "
              "asked, and say in your answer who asked and who it is about, with both emails.\n") if ex.get("email") else ""
-    return PEDIDO.format(autor=autor, numero=p["numero"], titulo=ex["titulo"], passo=p["titulo"], descricao=p["descricao"] or p["titulo"],
+    return PEDIDO.format(id=ex["id"], hoje=ciclo.agora()[:10], autor=autor, numero=p["numero"], titulo=ex["titulo"], passo=p["titulo"],
+                         descricao=p["descricao"] or p["titulo"],
                          extra="\n".join(extra), pedido=ex["pedido"][:MAX_TEXTO], anteriores=anteriores, contexto=contexto, seguintes=seguintes)
 
 
