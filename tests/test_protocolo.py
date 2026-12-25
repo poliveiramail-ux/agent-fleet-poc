@@ -231,6 +231,16 @@ async def test_se_a_tarefa_ja_nao_existe_comeca_outra(servidores, tmp_path):
     assert "Marcado" in r.texto and not r.pergunta
 
 
+@pytest.mark.parametrize("papel", ["especialista", "principal", "rececao"])
+def test_a_regra_das_perguntas_vai_com_a_ferramenta(tmp_path, papel):
+    d = tmp_path / papel
+    d.mkdir()
+    (d / "agent.yaml").write_text(f"name: {papel}\ndescription: x\narea: RH\npapel: {papel}\ninstruction: Ajuda.\n", encoding="utf-8")
+    agente = FleetAgent(d, model=Lento()).agent
+    tem = protocolo.pedir_informacao in agente.tools
+    assert tem == (protocolo.PERGUNTA_INSTRUCAO in agente.instruction) == (papel != "rececao")
+
+
 def test_num_passo_de_um_processo_nao_se_pergunta():
     ctx = SimpleNamespace(state={}, invocation_id="i", run_config=SimpleNamespace(custom_metadata={"a2a_metadata": {"passo": "2"}}))
     assert protocolo.pedir_informacao("Que dias?", ctx)["status"] == "error" and not ctx.state

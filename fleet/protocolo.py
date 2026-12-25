@@ -178,6 +178,21 @@ async def enviar(card_json: dict[str, Any], request: SendMessageRequest) -> Resp
 
 
 # --- servir um agente nosso ---------------------------------------------------------
+# Regra da plataforma, para todos os agentes que têm pedir_informacao: sem ela, o modelo escreve muitas vezes a
+# pergunta como texto normal, e o pedido acaba como concluído.
+PERGUNTA_INSTRUCAO = """
+WHEN YOUR REPLY ASKS THE PERSON FOR SOMETHING. This wins over your other instructions:
+- Before you write a reply, check: does it ask the person for something, or say that you need to know something from
+  them, to answer or finish this request? If so, don't write it as text: call pedir_informacao with the whole reply,
+  including everything you can already answer.
+- It doesn't have to be a question mark: "to tell you how many days you have, I need to know the child's age" asks too.
+- Ask only for what changes the answer and neither the request nor your tools give. If you can answer in full for every
+  case, do that and ask nothing.
+- An offer of more help, or telling the person to contact someone, is not a question: write that reply as usual.
+- If pedir_informacao gives an error, do what the error says.
+"""
+
+
 def pedir_informacao(resposta: str, tool_context: ToolContext) -> dict[str, Any]:
     """Ends your turn with a question to the person, when you can't finish without something only they can tell you.
 

@@ -23,7 +23,7 @@ from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
 from .events import get_event_logger
 from .process import CONSULTA_KEY, DO_PEDIDO, LINGUA_KEY, PARTE_KEY, PASSO_KEY, PESSOA_KEY, PROCESS_ID_KEY, SIMULAR_KEY, caller_from_a2a_metadata, ensure_process_id, metadado
-from .protocolo import PERGUNTA_KEY, app_a2a, pedir_informacao, pergunta_a_entregar
+from .protocolo import PERGUNTA_INSTRUCAO, PERGUNTA_KEY, app_a2a, pedir_informacao, pergunta_a_entregar
 from .skills import LoadedSkill, load_local_tools, load_skill
 from .telemetry import instrument_app, setup_tracing
 from .texto import texto_de
@@ -424,6 +424,8 @@ class FleetAgent:
             instruction += "\n" + ENTRADA_INSTRUCTION
         if self.stage != catalogo.STAGE_PRODUCAO:
             instruction += "\n" + TEST_INSTRUCTION
+        if cfg.papel != "rececao":
+            instruction += "\n" + PERGUNTA_INSTRUCAO
         instruction += "\n" + RESPOSTA_INSTRUCTION
         instruction += "\n" + lingua.INSTRUCAO  # no fim: vale mais do que as instruções do agente
         return LlmAgent(
