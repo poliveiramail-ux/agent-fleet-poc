@@ -86,7 +86,7 @@ your answer in your reply.
 ANTHROPIC_PREFIX = "anthropic/"
 # Raciocínio do Gemini (thinking level). Sem limite, o Gemini 3.5 flash chega a gastar
 # milhares de tokens a pensar (cerca de 20 s) antes de responder.
-#   FLEET_RACIOCINIO_ENCAMINHAR  receção do chat e principais, que só encaminham (omissão minimal)
+#   FLEET_RACIOCINIO_ENCAMINHAR  receção do chat e principais, que só encaminham (omissão minimal; medium no Claude)
 #   FLEET_RACIOCINIO             especialistas (omissão low)
 # Valores: minimal | low | medium | high | auto (auto = o modelo decide). Um agente pode
 # escolher o seu no agent.yaml (raciocinio:). No Claude é o esforço (effort), que começa em
@@ -139,7 +139,9 @@ def raciocinio_de(model: str | BaseLlm, encaminha: bool, escolhido: str = "") ->
     if escolhido:
         nivel = escolhido
     elif encaminha:
-        nivel = os.environ.get("FLEET_RACIOCINIO_ENCAMINHAR", "minimal")
+        nivel = os.environ.get("FLEET_RACIOCINIO_ENCAMINHAR") or (
+            # O Claude Haiku com pouco esforço não divide bem um pedido pelas áreas (medido a 2026-12-25).
+            "minimal" if nome.startswith("gemini-") else "medium")
     else:
         nivel = os.environ.get("FLEET_RACIOCINIO", "low")
     nivel = nivel.strip().lower()

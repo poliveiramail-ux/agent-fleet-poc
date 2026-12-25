@@ -28,8 +28,8 @@ def test_esforco_do_claude(monkeypatch):
 
     monkeypatch.delenv("FLEET_RACIOCINIO", raising=False)
     monkeypatch.delenv("FLEET_RACIOCINIO_ENCAMINHAR", raising=False)
-    # O Claude não tem minimal: quem só encaminha pede low.
-    assert config_raciocinio("anthropic/claude-haiku-5-5", encaminha=True).effort == "low"
+    # Quem só encaminha com o Claude precisa de medium para dividir bem o pedido.
+    assert config_raciocinio("anthropic/claude-haiku-5-5", encaminha=True).effort == "medium"
     assert config_raciocinio("claude-sonnet-5", encaminha=False, escolhido="high").effort == "high"
     assert config_raciocinio(resolve_model("anthropic/claude-haiku-5-5"), encaminha=False).effort == "low"
     assert config_raciocinio("anthropic/claude-haiku-5-5", encaminha=True, escolhido="auto") is None
