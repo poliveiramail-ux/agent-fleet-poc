@@ -157,7 +157,7 @@ async def test_o_que_nenhuma_area_trata_fica_registado(tmp_path, monkeypatch):
     from fleet import chat, pendentes
 
     monkeypatch.setenv("FLEET_HOME", str(tmp_path))
-    monkeypatch.setenv("FLEET_PENDENTES_FILE", str(tmp_path / "pendentes.csv"))
+    monkeypatch.setenv("FLEET_PENDENTES_DIR", str(tmp_path / "pendentes"))
     monkeypatch.setenv("FLEET_EVENTS_BACKEND", "local")
     monkeypatch.setenv("FLEET_EVENTS_FILE", str(tmp_path / "events.csv"))
     monkeypatch.setattr(pendentes, "_separador", lambda: None)

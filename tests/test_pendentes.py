@@ -1,6 +1,8 @@
-"""Pendentes que não chegaram à Sheet: ficam no ficheiro local e seguem mais tarde."""
+"""Pendentes que não chegaram à Sheet: ficam guardados na plataforma e seguem mais tarde."""
 
+import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -22,7 +24,7 @@ class Folha:
 
 @pytest.fixture
 def folha(tmp_path, monkeypatch):
-    monkeypatch.setenv("FLEET_PENDENTES_FILE", str(tmp_path / "pendentes.csv"))
+    monkeypatch.setenv("FLEET_PENDENTES_DIR", str(tmp_path))
     f = Folha()
     monkeypatch.setattr(pendentes, "_separador", lambda: f)
     monkeypatch.setattr(pendentes.definicoes, "aprovadores_sheet_id", lambda: "sheet")
@@ -46,10 +48,10 @@ def test_um_envio_interrompido_recupera_se(folha, tmp_path):
     folha.em_baixo = True
     pendentes.registar(pendentes.TRIAGEM, "Férias", "principal", "x", "p-2")
     folha.em_baixo = False
-    guardado = tmp_path / "pendentes.csv"
-    recente = guardado.rename(tmp_path / f"pendentes.{int(time.time())}-a.a-enviar")
+    (guardado,) = tmp_path.iterdir()
+    parado = guardado.rename(guardado.with_suffix(".a-enviar"))
     assert pendentes.enviar_guardados() == 0  # outro processo pode estar a enviá-lo
-    recente.rename(tmp_path / f"pendentes.{int(time.time()) - 3600}-a.a-enviar")
+    os.utime(parado, (time.time() - 3600,) * 2)
     assert pendentes.enviar_guardados() == 1
 
 
@@ -99,3 +101,10 @@ def test_sem_sheet_fecha_se_no_ficheiro(folha, monkeypatch):
     (p,) = pendentes.sem_dono()
     pendentes.fechar(p["em"], p["processo"], p["detalhe"])
     assert pendentes.sem_dono() == [] and pendentes.listar_locais()[0]["estado"] == "fechado"
+
+
+def test_registos_ao_mesmo_tempo_nao_se_perdem(folha):
+    folha.em_baixo = True
+    with ThreadPoolExecutor(10) as p:
+        list(p.map(lambda i: pendentes.registar(pendentes.SEM_DONO, "", "rececao_chat", f"pedido {i}", f"p-{i}"), range(100)))
+    assert {x["processo"] for x in pendentes.listar_locais()} == {f"p-{i}" for i in range(100)}

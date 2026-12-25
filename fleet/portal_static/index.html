@@ -135,12 +135,20 @@ async function carregar() {
   desenharLista();
 }
 
+// Pending counts both lists: what is waiting for a person and the requests no area handles.
+const contaPendentes = () => st.pendentes.pendentes.length + (st.semDono || []).length || "";
+
+async function lerSemDono() {
+  st.semDono = (await api("/api/pendentes/sem-dono")).pedidos;
+  document.getElementById("conta-pendentes").textContent = contaPendentes();
+}
+
 // A run moves on by itself: what is waiting may have changed since the page was loaded.
 async function atualizarPendentes() {
   const novo = await api("/api/pendentes").catch(() => null);
   if (!novo || JSON.stringify(novo) === JSON.stringify(st.pendentes)) return;
   st.pendentes = novo;
-  document.getElementById("conta-pendentes").textContent = novo.pendentes.length || "";
+  document.getElementById("conta-pendentes").textContent = contaPendentes();
   if (location.hash === "#pendentes") vistaPendentes();
 }
 
@@ -156,7 +164,7 @@ function desenharLista() {
   };
   document.getElementById("lista").innerHTML = sec("agente", "Agents") + sec("skill", "Skills");
   document.getElementById("conta-testes").textContent = porTestar().length || "";
-  document.getElementById("conta-pendentes").textContent = st.pendentes.pendentes.length || "";
+  document.getElementById("conta-pendentes").textContent = contaPendentes();
 }
 
 // Has a version that is not approved yet and has everything it needs to be tested.
@@ -283,7 +291,7 @@ function vistaPendentes(aviso = "") {
 async function semDono(aviso = "") {
   const mostrar = html => { const el = document.getElementById("sem-dono"); if (el) el.innerHTML = html; return el; };
   if (!st.semDono) mostrar(`<p class="muted" style="margin:0">Reading…</p>`);
-  try { st.semDono = (await api("/api/pendentes/sem-dono")).pedidos; }
+  try { await lerSemDono(); }
   catch (e) { mostrar(`<p class="erro" style="margin:0">${esc(e.message)}</p>`); return; }
   // Main agents add why nobody handles it: "request | reason".
   const lista = st.semDono.map(x => { const [pedido, ...motivo] = x.detalhe.split(" | "); return { ...x, pedido, motivo: motivo.join(" | ") }; });
@@ -1338,7 +1346,8 @@ async function rota() {
   catch (e) { document.getElementById("principal").innerHTML = `<div class="vazio">${esc(e.message)}</div>`; }
 }
 window.addEventListener("hashchange", rota);
-rota();
+rota().then(() => { if (location.hash !== "#pendentes") lerSemDono().catch(() => {}); });
+setInterval(() => lerSemDono().catch(() => {}), 300000);  // in the Sheet, and Google limits how often it is read
 setInterval(() => carregar().then(() => { if (location.hash === "#testes") vistaTestes(); }).catch(() => {}), 15000);
 </script>
 </body>

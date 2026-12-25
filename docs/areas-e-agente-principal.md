@@ -24,7 +24,7 @@ This guide summarises what is already implemented.
 - **Area that doesn't exist = draft.** If the area is not in the approvers Sheet (or has
   no approver), the agent is saved as a **draft**: it doesn't run, not even for testing. The
   missing area shows up in the portal's **Pending** menu for the platform administrators
-  (and is logged in the `Pendentes` tab of the approvers Sheet, or in `pendentes.csv` if the
+  (and is logged in the `Pendentes` tab of the approvers Sheet, or in the `pendentes/` folder if the
   Sheet can't be reached; the executor sends those lines to the Sheet later). There is no default approver. When an administrator adds the
   area, the agent goes to testing and gets its main agent at the next sync, or right away with
   **Check now** in Pending.

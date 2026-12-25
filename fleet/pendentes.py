@@ -6,7 +6,7 @@ sai dela assim que se resolve. O resto deste módulo guarda o registo do que foi
 
 Ficam no separador "Pendentes" da Sheet de aprovadores (ver fleet/definicoes.py), que os
 administradores da plataforma e os aprovadores veem. Se a Sheet não estiver
-configurada ou acessível, ficam em pendentes.csv na pasta da plataforma, e o executor
+configurada ou acessível, ficam na pasta pendentes/ da plataforma, e o executor
 volta a enviá-los para a Sheet (enviar_guardados).
 
 Colunas: em | tipo | area | agente | detalhe | estado | processo
@@ -28,7 +28,8 @@ Tipos:
 
 from __future__ import annotations
 
-import csv
+import contextlib
+import json
 import logging
 import os
 import time
@@ -49,8 +50,8 @@ AREA_EM_FALTA, SEM_DONO, TRIAGEM = "area_em_falta", "sem_dono", "triagem"
 FERRAMENTA_EM_FALTA, PERMISSAO_EM_FALTA = "ferramenta_em_falta", "permissao_em_falta"
 
 
-def _ficheiro() -> Path:
-    return Path(os.environ.get("FLEET_PENDENTES_FILE", home() / "pendentes.csv"))
+def _pasta() -> Path:
+    return Path(os.environ.get("FLEET_PENDENTES_DIR", home() / "pendentes"))
 
 
 def _separador():
@@ -71,7 +72,7 @@ def _separador():
 
 
 def registar(tipo: str, area: str = "", agente: str = "", detalhe: str = "", processo: str = "") -> dict[str, str]:
-    """Acrescenta um pendente (na Sheet ou, se não der, no CSV local). Devolve a linha e onde ficou."""
+    """Acrescenta um pendente (na Sheet ou, se não der, na pasta local). Devolve a linha e onde ficou."""
     linha = {"em": agora(), "tipo": tipo, "area": area, "agente": agente, "detalhe": detalhe,
              "estado": ABERTO, "processo": processo}
     try:
@@ -80,20 +81,19 @@ def registar(tipo: str, area: str = "", agente: str = "", detalhe: str = "", pro
             ws.append_row([linha[c] for c in COLUNAS], value_input_option="RAW")
             return {**linha, "onde": "approvers Sheet, Pendentes tab"}
     except Exception as e:  # noqa: BLE001
-        logger.warning("Pending item did not reach the Sheet (%s); kept in the local file", e)
-    _guardar([linha])
-    return {**linha, "onde": _ficheiro().name}
+        logger.warning("Pending item did not reach the Sheet (%s); kept locally", e)
+    _guardar(linha)
+    return {**linha, "onde": _pasta().name}
 
 
-def _guardar(linhas: list[dict[str, Any]]) -> None:
-    path = _ficheiro()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    novo = not path.is_file()
-    with path.open("a", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=COLUNAS, extrasaction="ignore")
-        if novo:
-            w.writeheader()
-        w.writerows(linhas)
+def _guardar(linha: dict[str, Any]) -> None:
+    """Um ficheiro por pendente: o portal e o executor escrevem ao mesmo tempo, e num só ficheiro perdiam-se linhas."""
+    pasta = _pasta()
+    pasta.mkdir(parents=True, exist_ok=True)
+    nome = f"{time.time_ns()}-{uuid.uuid4().hex[:8]}"
+    tmp = pasta / f"{nome}.tmp"
+    tmp.write_text(json.dumps(linha, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(pasta / f"{nome}.json")
 
 
 # Um envio interrompido (a plataforma parou a meio) recupera-se ao fim deste tempo, em segundos.
@@ -101,32 +101,34 @@ ENVIO_PARADO = 600
 
 
 def enviar_guardados() -> int:
-    """Envia para a Sheet os pendentes que ficaram no CSV local. Devolve quantos seguiram; se não der, ficam para depois.
+    """Envia para a Sheet os pendentes que ficaram guardados aqui. Devolve quantos seguiram; se não der, ficam para depois.
 
-    O ficheiro muda de nome antes do envio: assim dois processos não enviam as mesmas linhas, e o que se registar
-    entretanto vai para um ficheiro novo."""
-    path = _ficheiro()
-    for parado in path.parent.glob(f"{path.stem}.*.a-enviar"):
-        if time.time() - int(parado.suffixes[0][1:].split("-")[0]) > ENVIO_PARADO:
-            _guardar(_ler(parado))
-            parado.unlink()
-    if not path.is_file() or not definicoes.aprovadores_sheet_id():
+    Cada ficheiro muda de nome antes do envio: assim dois processos não enviam o mesmo."""
+    pasta = _pasta()
+    for parado in pasta.glob("*.a-enviar"):
+        with contextlib.suppress(OSError):
+            if time.time() - parado.stat().st_mtime > ENVIO_PARADO:
+                parado.replace(parado.with_suffix(".json"))
+    if not definicoes.aprovadores_sheet_id():
         return 0
-    a_enviar = path.with_name(f"{path.stem}.{int(time.time())}-{uuid.uuid4().hex[:8]}.a-enviar")
-    try:
-        path.rename(a_enviar)
-    except OSError:  # outro processo levou-o primeiro
+    meus = []
+    for f in sorted(pasta.glob("*.json")):
+        with contextlib.suppress(OSError):  # outro processo levou-o primeiro
+            os.utime(f)  # conta a partir de agora para ENVIO_PARADO
+            meus.append(f.rename(f.with_suffix(".a-enviar")))
+    if not meus:
         return 0
-    linhas = _ler(a_enviar)
     try:
-        if linhas:
-            _separador().append_rows([[linha.get(c) or "" for c in COLUNAS] for linha in linhas], value_input_option="RAW")
+        linhas = [json.loads(f.read_text(encoding="utf-8")) for f in meus]
+        _separador().append_rows([[linha.get(c) or "" for c in COLUNAS] for linha in linhas], value_input_option="RAW")
     except Exception as e:  # noqa: BLE001
-        logger.warning("%d pending item(s) still didn't reach the Sheet: %s", len(linhas), e)
-        _guardar(linhas)
-        linhas = []
-    a_enviar.unlink()
-    return len(linhas)
+        logger.warning("%d pending item(s) still didn't reach the Sheet: %s", len(meus), e)
+        for f in meus:
+            f.replace(f.with_suffix(".json"))
+        return 0
+    for f in meus:
+        f.unlink()
+    return len(meus)
 
 
 RESPONSAVEL = {
@@ -197,11 +199,13 @@ def fechar(em: str, processo: str, detalhe: str) -> None:
                 == (em, processo, detalhe))
 
     if not definicoes.aprovadores_sheet_id():
-        linhas = listar_locais()
-        if not any(map(e_este, linhas)):
+        meus = [(f, linha) for f, linha in _locais() if e_este(linha)]
+        if not meus:
             raise LookupError("That request is no longer in the list.")
-        _ficheiro().unlink()
-        _guardar([{**linha, "estado": FECHADO} if e_este(linha) else linha for linha in linhas])
+        for f, linha in meus:
+            tmp = f.with_suffix(".tmp")
+            tmp.write_text(json.dumps({**linha, "estado": FECHADO}, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(f)
         return
     ws = _separador()
     linhas = ws.get_all_records(numericise_ignore=["all"])
@@ -214,12 +218,13 @@ def fechar(em: str, processo: str, detalhe: str) -> None:
     _lidos["em"] = 0.0
 
 
+def _locais() -> list[tuple[Path, dict[str, Any]]]:
+    out = []
+    for f in sorted([*_pasta().glob("*.json"), *_pasta().glob("*.a-enviar")], key=lambda f: f.name):
+        with contextlib.suppress(OSError):  # seguiu entretanto para a Sheet
+            out.append((f, json.loads(f.read_text(encoding="utf-8"))))
+    return out
+
+
 def listar_locais() -> list[dict[str, Any]]:
-    return _ler(_ficheiro())
-
-
-def _ler(path: Path) -> list[dict[str, Any]]:
-    if not path.is_file():
-        return []
-    with path.open(newline="", encoding="utf-8") as f:
-        return list(csv.DictReader(f))
+    return [linha for _, linha in _locais()]
