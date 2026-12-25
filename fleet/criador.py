@@ -141,6 +141,11 @@ How you work:
    palavras. The platform looks for those words in what they wrote AFTER you explained that point naming the other
    agent, and refuses the decision if they aren't there. Each point needs its own answer: accepting an overlap doesn't
    settle a contradiction. decisoes_anteriores shows what was decided the last time: ask only whether it still stands.
+   If a result has avisar_a_pessoa, a decision of theirs has a consequence they may not have seen, such as the new agent
+   losing its data when the old one ends. Tell them in plain language just BEFORE the summary, with ALL the ways out it gives,
+   and ask which they prefer. It doesn't stop them. Say it ONCE in the conversation: when they give their reason, don't
+   bring up this consequence yourself, wait for the result; and if a later result repeats it, don't tell them again.
+   DATES: keep them as the person said them ("until March"). Never add a year, a day or a deadline they didn't give.
    Then call guardar_agente or guardar_skill with simular=true: it checks everything (owners of the sources, test
    questions, overlaps) and saves nothing. Correct what it says before you go on to the summary.
 5. Show a SUMMARY in plain language that starts with the decision ("I'll create a new
@@ -335,13 +340,16 @@ def _resolver_area(area: str, erros: list[str]) -> tuple[str, str, str]:
     return r["area"], r.get("aprovador", ""), ""
 
 
-async def _verificar(erros: list[str], decisoes: list[dict[str, Any]], ctx: Any, **novo: Any) -> str:
-    """Repete a verificação com o que vai ser gravado. Junta a erros o que falta decidir; devolve o texto para o histórico."""
+async def _verificar(erros: list[str], decisoes: list[dict[str, Any]], ctx: Any, ferramentas: list[dict[str, Any]],
+                     **novo: Any) -> tuple[str, list[str]]:
+    """Repete a verificação com o que vai ser gravado. Junta a erros o que falta decidir.
+
+    Devolve o texto para o histórico e o que é preciso avisar a pessoa."""
     try:
         r = await sobreposicao.verificar(**novo)
     except sobreposicao.NaoVerificado as e:
         erros.append(f"The check for overlaps could not be done, so nothing was saved. Try again in a moment. ({e})")
-        return ""
+        return "", []
     encontrados = {(p["com"], p["problema"]) for p in r["pontos"]}
     decisoes, inventadas = decisoes_da_pessoa.confirmar(
         [d for d in decisoes if (d.get("com"), d.get("problema")) in encontrados], ctx, com_a_ultima=True)
@@ -351,7 +359,13 @@ async def _verificar(erros: list[str], decisoes: list[dict[str, Any]], ctx: Any,
         erros.append(
             "Not saved: there are overlaps or contradictions to resolve. Explain them to the person and correct them, or pass "
             "their decision in decisoes_sobreposicao: " + "; ".join(map(sobreposicao.explicar, abertos)))
-    return sobreposicao.para_o_historico(r, decisoes)
+    avisos = [] if erros else await sobreposicao.dependencias(
+        novo["instrucoes"], catalogo.descrever(ferramentas), decisoes, {p["com"]: p["descricao"] for p in r["pontos"]}, novo["modelo"])
+    return " ".join([sobreposicao.para_o_historico(r, decisoes), *avisos]), avisos
+
+
+def _avisar(avisos: list[str]) -> dict[str, list[str]]:
+    return {"avisar_a_pessoa": avisos} if avisos else {}
 
 
 def _decisoes_anteriores(tipo: str, nome: str) -> str:
@@ -568,13 +582,13 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
         except ValidationError as e:
             erros.append(str(e))
         decisoes = _as_dicts(decisoes_sobreposicao or [])
-        verificacao = "" if erros else await _verificar(  # só se o resto está certo: custa chamadas ao modelo
-            erros, decisoes, tool_context, descricao=descricao, instrucoes=instrucoes, capacidades=capacidades, exemplos=exemplos,
+        verificacao, avisar = ("", []) if erros else await _verificar(  # só se o resto está certo: custa chamadas ao modelo
+            erros, decisoes, tool_context, ferr, descricao=descricao, instrucoes=instrucoes, capacidades=capacidades, exemplos=exemplos,
             modelo=modelo or modelo_por_omissao(), excluir=(ciclo.AGENTE, nome))
         if erros:
             return {"status": "erro", "erros": erros}
         if simular:
-            return SIMULADO
+            return {**SIMULADO, **_avisar(avisar)}
         comp.dir.mkdir(parents=True, exist_ok=True)
         cabecalho = (
             "# Created by the creator agent (Agent Fleet portal). It can be changed in the portal\n"
@@ -597,6 +611,7 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
         await _sincronizar()
         return {
             "status": "ok",
+            **_avisar(avisar),
             "estado": comp.estado(),
             "area": area,
             "aprovador": aprovador,
@@ -677,13 +692,13 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
         if len(exemplos) < MIN_EXEMPLOS:
             erros.append(SEM_EXEMPLOS)
         decisoes = _as_dicts(decisoes_sobreposicao or [])
-        verificacao = "" if erros else await _verificar(
-            erros, decisoes, tool_context, descricao=descricao, instrucoes=instrucoes, capacidades=palavras_chave, exemplos=exemplos,
+        verificacao, avisar = ("", []) if erros else await _verificar(
+            erros, decisoes, tool_context, ferr, descricao=descricao, instrucoes=instrucoes, capacidades=palavras_chave, exemplos=exemplos,
             modelo=modelo or modelo_por_omissao(), alvos=agentes, excluir=(ciclo.SKILL, nome))
         if erros:
             return {"status": "erro", "erros": erros}
         if simular:
-            return SIMULADO
+            return {**SIMULADO, **_avisar(avisar)}
         front = {
             "name": nome,
             "description": descricao.strip(),
@@ -714,6 +729,7 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
         await _sincronizar()
         return {
             "status": "ok",
+            **_avisar(avisar),
             "estado": comp.estado(),
             "testa_se_com": comp.agente_de_teste,
             "area": area,

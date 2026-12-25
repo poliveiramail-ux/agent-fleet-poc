@@ -58,7 +58,8 @@ Before saving something new **or a change**, it **checks for overlaps and contra
 
 It explains what it found and suggests a solution: teach the existing one, or make one of the cards more precise. Nothing is
 saved while a point is open, or if the check can't be done. You can decide to keep things as they are and say why: the platform
-only accepts that decision if you wrote it in the chat after the assistant explained the point (`fleet/decisoes.py`). The result
+only accepts that decision if you wrote it in the chat after the assistant explained the point (`fleet/decisoes.py`). If you keep a new agent because the old one is going to end, and the new one still gets its data from the old one, the
+assistant warns you and suggests what to do. The result
 and your decisions are kept in the history.
 
 The card says **what the agent does and on which data**, with two or three example questions, and never what it doesn't

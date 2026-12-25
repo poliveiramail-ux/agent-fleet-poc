@@ -25,7 +25,7 @@ from typing import Any
 
 import yaml
 
-from . import aprovadores, areas, cache_ficheiros, caminhos, catalogo, ciclo, execucao, fontes, processos, redator, sobreposicao
+from . import aprovadores, areas, cache_ficheiros, caminhos, cartoes, catalogo, ciclo, execucao, fontes, processos, redator, sobreposicao
 from .catalogo import STAGE_PRODUCAO, STAGE_TESTE
 from .config import AgentConfig
 from .criador import DEFAULT_MODEL, modelo_por_omissao
@@ -139,6 +139,11 @@ def _por_escrever(p: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
             or not ciclo.Componente(tipo, item["nome"]).existe]
 
 
+def _trabalho(p: dict[str, Any], tipo: str, nome: str) -> str:
+    """Os passos que faz: um cartão que os esconda não chega para não haver sobreposição."""
+    return "\n".join(f"- {x['titulo']}: {x['descricao']}" for x in redator.do_item(p, tipo, nome))
+
+
 async def sobreposicoes(p: dict[str, Any], model: Any = None, textos: dict[tuple[str, str], str] | None = None) -> dict[str, Any]:
     """Compara cada agente e skill por criar com todos os que existem e com os outros da mesma proposta, como o criador.
 
@@ -155,10 +160,6 @@ async def sobreposicoes(p: dict[str, Any], model: Any = None, textos: dict[tuple
             tipo, item["nome"], redator.do_item(p, tipo, item["nome"])[0]["area"], item["descricao"], item.get("capacidades") or [],
             item.get("exemplos") or [], [item["agente"]] if tipo == ciclo.SKILL else [], regras or "")
 
-    def trabalho(tipo: str, nome: str) -> str:
-        """Os passos que faz: um cartão que os esconda não chega para não haver sobreposição."""
-        return "\n".join(f"- {x['titulo']}: {x['descricao']}" for x in redator.do_item(p, tipo, nome))
-
     vagas = asyncio.Semaphore(EM_PARALELO)
     propostos = [proposto(t, i) for t, i in por_escrever]
 
@@ -169,7 +170,7 @@ async def sobreposicoes(p: dict[str, Any], model: Any = None, textos: dict[tuple
             return await sobreposicao.verificar(
                 item["descricao"], (textos or {}).get(chaves[n], ""), item.get("capacidades") or [], item.get("exemplos") or [], modelo,
                 alvos=[item["agente"]] if tipo == ciclo.SKILL else [], excluir=chaves[n],
-                propostos=propostos[:n], sem=chaves[n + 1:], trabalho=trabalho(tipo, item["nome"]))
+                propostos=propostos[:n], sem=chaves[n + 1:], trabalho=_trabalho(p, tipo, item["nome"]))
 
     resultados = await asyncio.gather(*(um(n) for n in range(len(por_escrever))))
     pontos, corrigir, historico = [], {}, {}
@@ -180,6 +181,22 @@ async def sobreposicoes(p: dict[str, Any], model: Any = None, textos: dict[tuple
         if r["corrigir_no_cartao"]:
             corrigir[nome] = r["corrigir_no_cartao"]
     return {"pontos": pontos, "corrigir_no_cartao": corrigir, "historico": historico}
+
+
+async def dependencias(p: dict[str, Any], model: Any = None) -> list[str]:
+    """O que avisar sobre as decisões da proposta: um agente novo que fica a precisar de outro que vai acabar."""
+    decisoes = p.get("decisoes_sobreposicao") or []
+    if not decisoes:
+        return []
+    descricoes = {x["nome"]: x["descricao"] for x in sobreposicao.existentes(await cartoes.do_registo())}
+    descricoes |= {item["nome"]: item["descricao"] for _, item in _itens(p)}
+    avisos = []
+    for tipo, item in _itens(p):
+        if dele := [d for d in decisoes if d["de"] == item["nome"]]:
+            existem, faltam = _ferramentas(p, tipo, item)
+            avisos += [f"{item['nome']}: {a}" for a in await sobreposicao.dependencias(
+                _trabalho(p, tipo, item["nome"]), catalogo.descrever([*existem, *faltam]), dele, descricoes, model or modelo_por_omissao())]
+    return avisos
 
 
 def _explicar(x: dict[str, Any]) -> str:
