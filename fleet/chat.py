@@ -37,7 +37,7 @@ from google.adk.sessions import InMemorySessionService
 from google.adk.tools import ToolContext
 from google.genai import types
 
-from . import areas, cartoes, lingua, registry_client, revisao
+from . import areas, cartoes, lingua, registry_client
 from .a2a_tools import CALLER_KEY, entregar, enviar, pedido_a2a, resposta_a_entregar
 from .builder import LAST_ANSWER_KEY, config_raciocinio, resolve_model
 from .catalogo import STAGE_PRODUCAO
@@ -208,9 +208,6 @@ class Chat:
     def _ferramenta_perguntar(self):
         events, nome_rececao, descricao_canal, canal = self.events, self.nome, self.descricao_canal, self.canal
 
-        def agente():
-            return self.agent  # ainda não existe quando a ferramenta é criada
-
         async def perguntar_area(area: str, pedido: str, tool_context: ToolContext, language: str = "") -> dict[str, Any]:
             """Passes the employee's request to an area. The employee gets the area's answer word for word.
 
@@ -235,13 +232,7 @@ class Chat:
             if r["status"] != "ok":
                 estado[ocupada] = ""  # falhou: pode-se perguntar a outra
             elif r["response"].strip():
-                # Já traz todas as partes: vai tal e qual, menos as frases que contradizem o resto.
-                resposta = r["response"].strip()
-                pergunta = f"{pedido}\n\n{texto_de(getattr(tool_context, 'user_content', None))}"
-                revista = await revisao.rever(agente().canonical_model, agente().generate_content_config, pergunta, resposta)
-                if revista != resposta:
-                    events.log("resposta_revista", f"antes: {resposta}", tool_context=tool_context)
-                entregar(tool_context, revista)
+                entregar(tool_context, r["response"].strip())  # já revista pelo principal da área: vai tal e qual
             return r
 
         async def _perguntar(area: str, pedido: str, tool_context: ToolContext, language: str) -> dict[str, Any]:

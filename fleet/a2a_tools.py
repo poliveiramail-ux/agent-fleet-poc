@@ -23,7 +23,7 @@ from google.adk.tools import ToolContext
 from google.protobuf.struct_pb2 import Struct
 
 from . import caminhos, registry_client, relacoes
-from .agent_card import area_do_cartao, e_interno, e_principal, e_rececao
+from .agent_card import area_do_cartao, e_interno, e_principal, e_rececao, fora_do_ambito
 from .events import get_event_logger
 from .process import LINGUA_KEY, PASSO_KEY, PROCESS_ID_KEY, cadeia_de_chamadas, current_process_id, lingua_valida, que_segue
 from .texto import normalize
@@ -50,6 +50,7 @@ def _summary(entry: dict[str, Any]) -> dict[str, Any]:
             {"name": s.get("name"), "description": s.get("description"), "tags": s.get("tags", [])}
             for s in card.get("skills", [])
         ],
+        **({"does_not_handle": fora} if (fora := fora_do_ambito(card)) else {}),
     }
 
 
@@ -219,10 +220,21 @@ def entregar_respostas(agentes: list[str], tool_context: ToolContext,
     por_area: dict[str, list[str]] = {}
     for nome, (r,) in respostas.items():
         por_area.setdefault(r["area"] or nome, []).append(r["texto"])
-    texto = ("\n\n".join(t for textos in por_area.values() for t in textos) if len(por_area) == 1 else
-             "\n\n".join(f"**{area}**\n\n" + "\n\n".join(textos) for area, textos in por_area.items()))
-    entregar(tool_context, f"{texto}\n\n{nota.strip()}" if nota.strip() else texto)
+    entregar(tool_context, montar(por_area, nota))
+    tool_context.state[f"{_chave_entrega(tool_context)}:partes"] = {"por_area": por_area, "nota": nota.strip()}
     return {"status": "ok"}
+
+
+def montar(por_area: dict[str, list[str]], nota: str = "") -> str:
+    """As respostas seguidas; se forem de mais do que uma área, cada uma por baixo do nome da sua."""
+    blocos = [t for textos in por_area.values() for t in textos] if len(por_area) == 1 else [
+        f"**{area}**\n\n" + "\n\n".join(textos) for area, textos in por_area.items()]
+    return "\n\n".join([*blocos, *([nota.strip()] if nota.strip() else [])])
+
+
+def partes_a_entregar(contexto: Any) -> dict[str, Any]:
+    """O mesmo que resposta_a_entregar, ainda separado por área ({} se a resposta não veio de entregar_respostas)."""
+    return contexto.state.get(f"{_chave_entrega(contexto)}:partes") or {}
 
 
 def resposta_a_entregar(callback_context: Any) -> str:

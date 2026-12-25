@@ -17,7 +17,7 @@ from typing import Any
 from google.adk.skills import load_skill_from_dir
 
 from . import areas, ciclo, registry_client
-from .agent_card import TAG_INTERNO, TAG_PRINCIPAL, TAG_PROCESSO, area_do_cartao, build_card_dict, e_principal, e_rececao
+from .agent_card import TAG_INTERNO, TAG_PRINCIPAL, TAG_PROCESSO, area_do_cartao, build_card_dict, e_principal, e_rececao, fora_do_ambito
 from .config import AgentConfig, load_config
 from .skills import LoadedSkill, find_skill_dir
 from .texto import normalize, tokens
@@ -48,6 +48,7 @@ def _resumo(card: dict[str, Any], stage: str, origem: str) -> dict[str, Any]:
         "capacidades": [t for t in propria.get("tags") or [] if t not in (TAG_INTERNO, TAG_PRINCIPAL)],
         "skills": [{"nome": s.get("name", ""), "descricao": s.get("description", ""),
                     "capacidades": list(s.get("tags") or [])} for s in outras],
+        "nao_trata": fora_do_ambito(card),
         "area": area_do_cartao(card),
         "fase": stage,
         "origem": origem,
@@ -121,6 +122,7 @@ async def areas_com_principal(stages: str) -> list[dict[str, Any]]:
             "principal": card["name"],
             "trata": [t for e in dela for t in (e["descricao"], *(s["descricao"] for s in e["skills"])) if t]
             + [f"{s['name']}. {s.get('description', '')}" for s in processos],
+            "nao_trata": list(dict.fromkeys(f for e in dela for f in e["nao_trata"])),
             "palavras_chave": sorted(chaves),
         })
     return sorted(out, key=lambda a: normalize(a["area"]))

@@ -38,6 +38,9 @@ Creates `agents/pedidos_ferias/`, with the name already filled in. Agent names u
 - **instruction**: the system instructions.
 - **capabilities**: keywords by which the agent is found in the registry
   (e.g. `holidays`, `absences`).
+- **fora_do_ambito** (optional): what the agent does **not** handle, although a request could mix it in
+  (e.g. `what the law says about holidays` for an agent that gives balances). It goes on the A2A card as an
+  extension, outside the words the registry searches, and other agents see it as `nao_trata`.
 - **skills**: skills to include, by folder name (see [criar-skill.md](criar-skill.md)).
 - **tools**: tools from `tools.py`, as `tools.py:function_name`.
 - **can_call_agents**: `true` gives the agent the `find_agents` and `call_agent` tools,

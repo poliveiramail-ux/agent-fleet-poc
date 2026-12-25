@@ -63,10 +63,10 @@ async def pedir(rede, monkeypatch, tmp_path, chamar, entregar):  # noqa: F811
 async def test_a_resposta_de_um_agente_vai_palavra_por_palavra(rede, monkeypatch, tmp_path):  # noqa: F811
     r, modelo, runner = await pedir(rede, monkeypatch, tmp_path, ["principal_juridico"], ["principal_juridico"])
     assert r["resposta"] == RESPOSTAS["principal_juridico"]
-    assert len(modelo.pedidos) == 4  # procurar, chamar, entregar e rever: o modelo não volta a escrever
+    assert len(modelo.pedidos) == 3  # procurar, chamar, entregar: o modelo não volta a escrever
     # O pedido seguinte da mesma conversa começa de novo.
     r = await conversar(runner, "outra", "s", "a2a")
-    assert len(modelo.pedidos) == 8 and r["resposta"] == RESPOSTAS["principal_juridico"]
+    assert len(modelo.pedidos) == 6 and r["resposta"] == RESPOSTAS["principal_juridico"]
 
 
 async def test_varias_respostas_vao_cada_uma_com_a_sua_area(rede, monkeypatch, tmp_path):  # noqa: F811
@@ -247,32 +247,3 @@ async def test_a_rececao_do_chat_entrega_a_resposta_da_area_palavra_por_palavra(
     r = await chat.Chat(model=RececaoQueResume()).pedido("ana@empresa.pt", "Ana", "pergunta", "c1")
     assert r["resposta"] == RESPOSTAS["principal_juridico"] and r["areas"] == ["Jurídico"]
 
-
-async def test_a_rececao_do_chat_tira_a_frase_que_se_contradiz(monkeypatch, tmp_path):
-    from fleet import chat
-
-    class Rececao(RececaoQueResume):
-        async def generate_content_async(self, llm_request, stream=False):
-            texto = "".join(p.text or "" for p in llm_request.contents[-1].parts)
-            if "DELETE:" in texto:
-                assert "Quantos dias tenho?" in texto and "2. Não sei se os pode guardar." in texto
-                yield _text("DELETE: 2")
-                return
-            async for r in super().generate_content_async(llm_request, stream):
-                yield r
-
-    async def areas_em_producao():
-        return [{"area": "Jurídico", "principal": "principal_juridico", "trata": [], "palavras_chave": []}]
-
-    async def get_card(nome, stage):
-        return {**card(), "name": nome}
-
-    async def enviar(card_json, request):
-        return "Tem 4 dias. Não sei se os pode guardar.\n\nPode, até 30 de abril.", "ctx"
-
-    monkeypatch.setenv("FLEET_HOME", str(tmp_path))
-    monkeypatch.setattr(chat, "areas_em_producao", areas_em_producao)
-    monkeypatch.setattr(chat.registry_client, "get_card", get_card)
-    monkeypatch.setattr(chat, "enviar", enviar)
-    r = await chat.Chat(model=Rececao()).pedido("ana@empresa.pt", "Ana", "Quantos dias tenho?", "c1")
-    assert r["resposta"] == "Tem 4 dias.\n\nPode, até 30 de abril."

@@ -86,7 +86,7 @@ def pedido(processo: dict[str, Any], tipo: str, item: dict[str, Any]) -> str:
     propostos = {r["detalhe"] for r in processo["requisitos"]}
     return json.dumps({
         "write": "an agent" if tipo == ciclo.AGENTE else f"a skill taught to {item['agente']}",
-        "what_it_does": {k: item[k] for k in ("nome", "descricao", "capacidades") if item.get(k)},
+        "what_it_does": {k: item[k] for k in ("nome", "descricao", "capacidades", "fora_do_ambito") if item.get(k)},
         "its_steps": [{k: v for k, v in p.items() if k != "ferramentas"} for p in passos],
         "its_tools": _ferramentas(passos),
         "agreed_later": [r["detalhe"] for r in processos.requisitos(processo)

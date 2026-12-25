@@ -108,6 +108,9 @@ How you work:
    language of the question: never write another language rule (such as always answering in two languages),
    neither in the instructions nor in what a test expects. Never write that the agent sends the person to a
    "main agent" or to another agent: what isn't its job, it asks for itself, or it names the area.
+   Set its limits in fora_do_ambito: the neighbouring subjects that belong to someone else, such as the law
+   behind the figures it gives. Never write that it should tell the person it doesn't cover something: when a
+   request mixes subjects, the other area answers that part.
 4. BEFORE the summary, call verificar_sobreposicao with the description, the instructions and the
    capabilities (for a skill, also the agent that learns it). Read the instructions of the agents
    and skills that come back and look for:
@@ -433,6 +436,7 @@ def construir_ferramentas(plataforma: Plataforma | None):
         gatilho_email: bool = False,
         alterar_existente: bool = False,
         pede_ajuda: bool = True,
+        fora_do_ambito: list[str] | None = None,
     ) -> dict[str, Any]:
         """Saves a new (or changed) agent and puts it in the TEST PHASE. Only after the person confirms the summary.
 
@@ -450,6 +454,8 @@ def construir_ferramentas(plataforma: Plataforma | None):
             alterar_existente: true only to change an agent that already exists.
             pede_ajuda: leave it true, so it can look for other agents when a request needs it.
                 False only if the person explicitly wants it never to ask others.
+            fora_do_ambito: 1 to 5 short phrases with what it does NOT handle, though a request could mix it in (e.g.
+                "what the law says about holidays" for an agent that gives holiday balances). It goes on its card.
 
         Returns:
             status, state (teste), errors to fix, and the map of relations with other agents.
@@ -492,6 +498,8 @@ def construir_ferramentas(plataforma: Plataforma | None):
             "model": anterior.get("model") or os.environ.get("FLEET_DEFAULT_MODEL", DEFAULT_MODEL),
             "instruction": instrucoes.strip() + "\n",
             "capabilities": capacidades,
+            **({"fora_do_ambito": fora} if (fora := fora_do_ambito if fora_do_ambito is not None
+                                            else anterior.get("fora_do_ambito")) else {}),
             "ferramentas": [f for f in ferr if f.get("tipo") != "agentes_chamar"],
             "can_call_agents": pede_ajuda or catalogo.usa_agentes(ferr),
             **({"ferramentas_pedidas": pedidas} if pedidas else {}),

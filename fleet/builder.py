@@ -18,11 +18,11 @@ from google.adk.tools.skill_toolset import SkillToolset
 from google.genai import types
 
 from . import caminhos, cartoes, catalogo, entradas, execucao, identidade, lingua, registry_client, revisao, travao
-from .a2a_tools import REPARTE_NOTA, anotar_listados, entregar_respostas, make_a2a_tools, resposta_a_entregar
+from .a2a_tools import REPARTE_NOTA, anotar_listados, entregar_respostas, make_a2a_tools, montar, partes_a_entregar, resposta_a_entregar
 from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
 from .events import get_event_logger
-from .process import CONSULTA_KEY, DO_PEDIDO, LINGUA_KEY, PASSO_KEY, PESSOA_KEY, PROCESS_ID_KEY, SIMULAR_KEY, cadeia_de_chamadas, caller_from_a2a_metadata, ensure_process_id, metadado
+from .process import CONSULTA_KEY, DO_PEDIDO, LINGUA_KEY, PASSO_KEY, PESSOA_KEY, PROCESS_ID_KEY, SIMULAR_KEY, caller_from_a2a_metadata, ensure_process_id, metadado
 from .skills import LoadedSkill, load_local_tools, load_skill
 from .telemetry import instrument_app, setup_tracing
 from .texto import texto_de
@@ -63,6 +63,21 @@ When the answers cover the request, finish with entregar_respostas: the requeste
 so don't write them again. Write the reply yourself only when that doesn't work: you have to ask something,
 a part has no answer, or the answers must be combined into one result. Then keep every condition,
 and don't add rules, legal articles, numbers or conclusions of your own.
+You answer for your area, so review its answer before it goes out: it says nothing about subjects that belong to other
+areas (see nao_trata and what the other areas handle), not even that it can't answer them. Each of those subjects is
+answered only by its own area. When another area sends you a request, answer your part and don't comment on the rest.
+registar_sem_dono is only for something the person really asked. It adds a line to a list: nobody is notified, so don't
+promise that anyone will be, or will reply.
+"""
+
+
+# Só para quem tem o âmbito definido no cartão.
+AMBITO_INSTRUCTION = """
+OUT OF YOUR SCOPE, because other areas handle it:
+{temas}
+Give no information about it, not even what your data suggests. When another agent passes you the request, leave it out
+of your answer: don't say that you can't answer it, and don't send the person to HR for it. This wins over your other
+instructions.
 """
 
 
@@ -406,6 +421,8 @@ class FleetAgent:
             instruction += "\n" + EMAIL_INSTRUCTION
         if cfg.gatilhos and not cfg.encaminha:
             instruction += "\n" + ENTRADA_INSTRUCTION
+        if cfg.fora_do_ambito:
+            instruction += "\n" + AMBITO_INSTRUCTION.format(temas="\n".join(f"- {t}" for t in cfg.fora_do_ambito))
         if self.stage != catalogo.STAGE_PRODUCAO:
             instruction += "\n" + TEST_INSTRUCTION
         instruction += "\n" + RESPOSTA_INSTRUCTION
@@ -457,12 +474,19 @@ class FleetAgent:
         return None
 
     async def _rever(self, callback_context, pronta: str) -> str:
-        """Quem está mais perto da pessoa lê a resposta inteira; um agente chamado por outro ou num processo não."""
-        contexto = callback_context.run_config
-        if cadeia_de_chamadas(contexto) or metadado(contexto, PASSO_KEY):
+        """O principal revê a resposta da sua área antes de a entregar: não leva temas de outras áreas (fleet/revisao.py)."""
+        partes = partes_a_entregar(callback_context)
+        if self.config.papel != "principal" or not partes:
             return pronta
-        revista = await revisao.rever(self.agent.canonical_model, self.agent.generate_content_config,
-                                      texto_de(callback_context.user_content), pronta)
+        try:
+            todas = await cartoes.areas_com_principal(_fases_visiveis(self.stage))
+        except Exception as e:  # noqa: BLE001
+            logger.warning("%s couldn't read the cards to review its answer: %s", self.config.name, e)
+            return pronta
+        por_area, nota = await revisao.rever(
+            self.agent.canonical_model, self.agent.generate_content_config, self.config.area, todas,
+            texto_de(callback_context.user_content), partes["por_area"], partes["nota"])
+        revista = montar(por_area, nota)
         if revista != pronta:
             self.events.log("resposta_revista", f"antes: {pronta}", tool_context=callback_context)
         return revista

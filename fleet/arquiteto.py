@@ -154,6 +154,7 @@ class AgenteNovo(BaseModel):
     nome: str = Field(description="short name, lowercase, digits and _")
     descricao: str = Field(description="one sentence: what the agent does")
     capacidades: list[str] = Field(default_factory=list, description="3 to 8 short phrases for its card: what it is able to do")
+    fora_do_ambito: list[str] = Field(default_factory=list, description="for its card: neighbouring subjects it does NOT handle, because someone else does")
     mais_parecido: str = Field(default="", description="existing agent whose card comes closest; empty if none is close")
     porque_novo: str = Field(default="", description="one sentence for the person: why no existing agent, by its card, can do this work")
 
