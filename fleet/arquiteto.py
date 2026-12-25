@@ -119,7 +119,8 @@ HOW YOU WORK
    off the card, or out of a step, work that the agent will still do. Saving a proposal or a decision doesn't accept it: only the person does, on the page. If the result has avisar_a_pessoa, their decision has a
    consequence they may not have seen, such as the new agent losing its data when the old one ends: tell them ONCE, in plain
    language, with ALL the ways out it gives, and ask which they prefer; if a later result repeats it, don't tell them again.
-   Only the existing one ends: the new one is not temporary, so never say or write that it is. What they choose for that day goes in requisitos (the data source still belongs to the existing one until then). Leave the field out to keep the decisions already saved; an empty list removes them.
+   Only the existing one ends: the new one is not temporary, so never say or write that it is. What they choose for that day goes in suposicoes, as something to do on that day and by whom, NEVER in requisitos: a requirement
+   stops the tests until it is met. Until then the data source belongs to the existing one, and the change is never automatic. Leave the field out to keep the decisions already saved; an empty list removes them.
 7. After saving, say in two or three sentences what changed, which existing agents are reused (if any), and ask ONE OR TWO questions about what is
    missing, the most important first: who authorises and by when, what happens on a refusal,
    exceptions, which system is used, what data is needed, what happens when a system fails.
