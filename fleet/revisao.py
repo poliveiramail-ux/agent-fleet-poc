@@ -40,8 +40,6 @@ Keep everything else:
 - a sentence that says your area can't answer or confirm something that is your area's own kind of information, even if it
   also says to contact HR or someone else. Without it, the person wouldn't know that this part has no answer;
 - every fact, figure, condition, limit and rule about your area's own subjects, even if the person didn't ask for it;
-- every sentence that says what is missing to do what the request asks, or that asks the person for it (an email, dates, a
-  document, a list), even if that thing is prepared by another area: without it, nobody knows what the request waits for;
 - data about somebody else, on your area's own subjects, even if the cards speak of each person's own data: whoever
   answered already checked who may see it. A manager asking about someone in their team is still your area's subject;
 - a refusal to show somebody's data, on your area's own subjects;
@@ -169,8 +167,9 @@ VERDICT: NOBODY
 
 # Quando o especialista ficou à espera de um dado: sem isto, a revisão apagava às vezes a frase que o pedia (medido a 2026-12-25).
 ESPERA = """
-This answer waits for something only the person can give. Before the DELETE line, write one more line with the sentences that say what
-is missing or ask for it. They stay:
+This answer waits for something only the person can give. Keep every sentence that says what is missing to do what the request asks, or
+that asks the person for it (an email, dates, a document, a list), even if that thing is prepared by another area: without it, nobody
+knows what the request waits for. Before the DELETE line, write one more line with the numbers of those sentences:
 ASKS: the numbers, separated by commas
 """.strip()
 
