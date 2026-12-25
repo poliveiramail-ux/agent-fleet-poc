@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Any
 
 from google.adk.agents import LlmAgent
-from google.adk.a2a.utils.agent_to_a2a import to_a2a
 from google.adk.models import BaseLlm, LlmResponse
 from google.adk.tools import ToolContext
 from google.adk.tools.skill_toolset import SkillToolset
@@ -24,6 +23,7 @@ from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
 from .events import get_event_logger
 from .process import CONSULTA_KEY, DO_PEDIDO, LINGUA_KEY, PARTE_KEY, PASSO_KEY, PESSOA_KEY, PROCESS_ID_KEY, SIMULAR_KEY, caller_from_a2a_metadata, ensure_process_id, metadado
+from .protocolo import PERGUNTA_KEY, app_a2a, pedir_informacao, pergunta_a_entregar
 from .skills import LoadedSkill, load_local_tools, load_skill
 from .telemetry import instrument_app, setup_tracing
 from .texto import texto_de
@@ -402,6 +402,8 @@ class FleetAgent:
             tools += self._ferramentas_pendentes()
             if cfg.processos:
                 tools += entradas.ferramentas(cfg.name, cfg.area, cfg.processos, self.events)
+        if cfg.papel != "rececao":
+            tools.append(pedir_informacao)
         if self.skills:
             tools.append(
                 SkillToolset(
@@ -442,6 +444,7 @@ class FleetAgent:
     def _before_agent(self, callback_context):
         ensure_process_id(callback_context)
         callback_context.state[LAST_ANSWER_KEY] = ""
+        callback_context.state[PERGUNTA_KEY] = False
         # Em cada pedido: a mesma conversa pode ter servido para outra coisa.
         for k in DO_PEDIDO:
             callback_context.state[k] = metadado(callback_context.run_config, k)
@@ -458,6 +461,9 @@ class FleetAgent:
         """Junta às instruções o que muda de pedido para pedido: quem pede e os caminhos já descobertos.
 
         Se o principal ou a receção já entregou as respostas dos outros agentes, são elas a resposta: não se chama o modelo."""
+        if pergunta := pergunta_a_entregar(callback_context):
+            callback_context.state[LAST_ANSWER_KEY] = pergunta
+            return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=pergunta)]))
         if self.config.encaminha and (pronta := resposta_a_entregar(callback_context)):
             if nota := nota_a_entregar(callback_context):
                 if self.config.papel == "principal":
@@ -575,11 +581,7 @@ class FleetAgent:
                     await registry_client.unregister(self.config.name, url, self.stage)
                 self.events.flush()
 
-        app = to_a2a(
-            self.agent,
-            agent_card=build_card(self.config, self.skills_do_cartao),
-            lifespan=lifespan,
-        )
+        app = app_a2a(self.agent, build_card(self.config, self.skills_do_cartao), lifespan)
         return chave.proteger(instrument_app(app))
 
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from typing import Any
 
@@ -10,6 +12,7 @@ from a2a.types import AgentCard
 
 from . import chave
 from .config import AgentConfig
+from .process import EXTENSAO
 from .skills import LoadedSkill
 
 A2A_PROTOCOL_VERSION = "1.0"
@@ -99,7 +102,7 @@ def build_card_dict(cfg: AgentConfig, skills: list[LoadedSkill]) -> dict[str, An
     card: dict[str, Any] = {
         "name": cfg.name,
         "description": cfg.description,
-        "version": cfg.version,
+        "version": versao(cfg, skills),
         "supportedInterfaces": [
             {
                 "url": cfg.server.url,
@@ -107,7 +110,10 @@ def build_card_dict(cfg: AgentConfig, skills: list[LoadedSkill]) -> dict[str, An
                 "protocolVersion": A2A_PROTOCOL_VERSION,
             }
         ],
-        "capabilities": {"streaming": True},
+        "capabilities": {"streaming": True, "extensions": [{
+            "uri": EXTENSAO,  # sem "required": quem não a conhece também pode pedir
+            "description": "Who is asking, the process a request belongs to and the language to answer in",
+        }]},
         "defaultInputModes": ["text/plain"],
         "defaultOutputModes": ["text/plain"],
         "skills": card_skills,
@@ -116,6 +122,16 @@ def build_card_dict(cfg: AgentConfig, skills: list[LoadedSkill]) -> dict[str, An
     if org := fornecedor(cfg):
         card["provider"] = {"organization": org, "url": cfg.server.url}
     return card
+
+
+def versao(cfg: AgentConfig, skills: list[LoadedSkill]) -> str:
+    """A versão do agente e um código que muda quando ele muda: no que o cartão diz, nas instruções ou nas skills.
+
+    Fica de fora o que não muda o que o agente faz: onde corre, de quem é e as perguntas de teste."""
+    base = [cfg.model_dump(mode="json", exclude={"server", "owner", "aprovador", "testes", "depende_de"}),
+            [[s.name, s.description, s.tags, s.examples, s.skill.instructions] for s in skills]]
+    codigo = hashlib.sha256(json.dumps(base, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:8]
+    return f"{cfg.version}+{codigo}"
 
 
 def fornecedor(cfg: AgentConfig) -> str:

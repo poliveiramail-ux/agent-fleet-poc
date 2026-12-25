@@ -110,7 +110,7 @@ async def test_cada_agente_recebe_da_plataforma_o_email_de_quem_pede(home, tmp_p
     async def instrucoes(pessoa):
         juntas: list[str] = []
         config = SimpleNamespace(custom_metadata={"a2a_metadata": {PESSOA_KEY: pessoa}})
-        await agente.agent.before_model_callback(SimpleNamespace(run_config=config), SimpleNamespace(append_instructions=juntas.extend))
+        await agente.agent.before_model_callback(SimpleNamespace(run_config=config, state={}, invocation_id="i"), SimpleNamespace(append_instructions=juntas.extend))
         return " ".join(juntas)
 
     assert "ana.silva@empresa.pt" in await instrucoes("Ana Silva <ana.silva@empresa.pt>")

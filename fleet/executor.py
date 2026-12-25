@@ -32,7 +32,6 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any
 
-from google.adk.a2a.utils.agent_to_a2a import to_a2a
 from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 
@@ -40,6 +39,7 @@ from . import chave, registry_client
 from .agent_card import build_card
 from .builder import FleetAgent
 from .catalogo import STAGE_PRODUCAO
+from .protocolo import app_a2a
 from .plataforma import conversar, copias_desejadas
 from .telemetry import instrument_app
 
@@ -125,7 +125,7 @@ class Executor:
             os.environ.pop("AGENT_PUBLIC_URL", None)
 
     async def _ativar(self, nome: str, spec: dict[str, Any], fa: FleetAgent) -> Carregado:
-        app = to_a2a(fa.agent, agent_card=build_card(fa.config, fa.skills_do_cartao))
+        app = app_a2a(fa.agent, build_card(fa.config, fa.skills_do_cartao))
         stack = contextlib.AsyncExitStack()
         # A app A2A do ADK monta as rotas no arranque (lifespan): corre-o aqui.
         await stack.enter_async_context(app.router.lifespan_context(app))
