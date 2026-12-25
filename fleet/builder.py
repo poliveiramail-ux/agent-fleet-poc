@@ -72,6 +72,8 @@ If the request was for a checklist, a form, a list of questions or a text to sen
 done: deliver it as it is. Its questions are for whoever fills it in. Don't answer them, don't ask the requester for the answers,
 and don't say that something is missing or will be prepared later. If the request already brings such a text, filled in or
 not, it is data for what is asked now: pass it on whole and do what is asked with it.
+If an agent can't finish because something is missing (an email, dates, a checklist), ask the requester for exactly that thing, by
+its name. Don't ask for what goes inside it, and don't have another area prepare it unless the request asks for that.
 registar_sem_dono is only for something the person really asked. Tell the person only that no area handles
 it and that it was logged. Never say where: they don't know the platform's portal, lists or sheets. Say nothing about
 whether anyone was or will be notified, or will reply.
@@ -565,15 +567,17 @@ class FleetAgent:
         return await revisao.o_que_falta(self.agent.canonical_model, self.agent.generate_content_config, self.config.area, todas,
                                          texto_de(getattr(contexto, "user_content", None)), registo, respostas_recebidas(contexto))
 
-    async def _rever(self, texto: str, contexto: Any) -> str:
-        """O principal revê o que a sua área responde: não leva temas de outras áreas (fleet/revisao.py)."""
+    async def _rever(self, texto: str, contexto: Any, espera: bool = False) -> str:
+        """O principal revê o que a sua área responde: não leva temas de outras áreas (fleet/revisao.py).
+
+        espera: o especialista precisa de um dado da pessoa para continuar."""
         try:
             todas = await cartoes.areas_com_principal(_fases_visiveis(self.stage))
         except Exception as e:  # noqa: BLE001
             logger.warning("%s couldn't read the cards to review its answer: %s", self.config.name, e)
             return texto
         revisto = await revisao.rever(self.agent.canonical_model, self.agent.generate_content_config, self.config.area,
-                                      todas, texto_de(contexto.user_content), texto)
+                                      todas, texto_de(contexto.user_content), texto, espera)
         if revisto != texto:
             self.events.log("resposta_revista", f"antes: {texto}", tool_context=contexto)
         return revisto

@@ -272,7 +272,7 @@ def resposta_a_entregar(callback_context: Any) -> str:
 
 
 def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = False,
-                   rever: Callable[[str, ToolContext], Awaitable[str]] | None = None):
+                   rever: Callable[[str, ToolContext, bool], Awaitable[str]] | None = None):
     """find_agents, call_agent e forget_agent para um agente numa fase.
 
     Em produção só se veem agentes de produção. Numa cópia de teste veem-se
@@ -433,7 +433,7 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
         answer, por_cobrir = separar_por_cobrir(answer) if encaminha else (answer, [])
         # O principal revê o que a sua área responde; as outras áreas já reviram o seu.
         if rever and answer.strip() and not e_principal(card_json):
-            answer = await rever(answer, tool_context)
+            answer = await rever(answer, tool_context, bool(pergunta))
             if not answer:
                 return {"status": "ok", "agent": agent_name, "response": "", "not_covered": por_cobrir or [message],
                         "next": "Nothing in its answer is your area's subject. Ask the area that owns what is in not_covered, "
