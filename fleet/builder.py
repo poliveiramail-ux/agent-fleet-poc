@@ -67,8 +67,9 @@ your own. Log a part that no area handles and say it in "nota".
 You answer for your area, so review its answer before it goes out: it says nothing about subjects that belong to other
 areas (their cards say what they handle), not even that it can't answer them. Each of those subjects is
 answered only by its own area. When another area sends you a request, answer your part and don't comment on the rest.
-registar_sem_dono is only for something the person really asked. It adds a line to a list: nobody is notified, so don't
-promise that anyone will be, or will reply.
+registar_sem_dono is only for something the person really asked. Nobody is notified, so don't promise that
+anyone will be, or will reply. Tell the person only that no area handles it and that it was logged, never where: they
+don't know the platform's portal, lists or sheets.
 """
 
 
@@ -346,13 +347,14 @@ class FleetAgent:
             detalhe = f"{pedido.strip()} | {motivo.strip()}"
             self.events.log(tipo, detalhe, tool_context=tool_context)
             if teste:
-                return {"status": "simulado", "tipo": tipo, "o_que_faria": f"Log '{tipo}' in the pending list of the {area} area",
+                return {"status": "simulado", "tipo": tipo, "o_que_faria": f"Log '{tipo}' for the {area} area",
                         "next": seguinte}
-            linha = pendentes.registar(tipo, area, nome, detalhe, processo=pid)
-            return {"status": "ok", "tipo": tipo, "onde": linha["onde"], "next": seguinte}
+            # Sem "onde": o modelo repetia à pessoa em que lista ou folha o pedido ficou.
+            pendentes.registar(tipo, area, nome, detalhe, processo=pid)
+            return {"status": "ok", "tipo": tipo, "next": seguinte}
 
         def registar_sem_dono(pedido: str, motivo: str, tool_context: ToolContext) -> dict[str, Any]:
-            """Logs a request that no area handles, in the portal's pending list. Nobody is notified.
+            """Logs a request that no area handles. Nobody is notified.
 
             Use it when neither the area's specialists nor any other area's main agent
             handle something the person really asked. Never make up an answer or create an agent, and don't
@@ -363,7 +365,7 @@ class FleetAgent:
                 motivo: why no area handles it (what you looked for).
 
             Returns:
-                status and where it was logged.
+                status and what to do next.
             """
             return _registar(pendentes.SEM_DONO, pedido, motivo, tool_context)
 
@@ -375,7 +377,7 @@ class FleetAgent:
                 duvida: which areas or agents you are hesitating between, and why.
 
             Returns:
-                status and where it was logged.
+                status and what to do next.
             """
             return _registar(pendentes.TRIAGEM, pedido, duvida, tool_context)
 

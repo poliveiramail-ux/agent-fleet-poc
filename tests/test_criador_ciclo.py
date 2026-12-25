@@ -715,7 +715,11 @@ def test_principal_regista_sem_dono_e_triagem_e_pede_perguntas_entre_areas(home)
     shutil.copytree(p.dir, p.dir_publicado)
     prod = FleetAgent(p.dir_publicado, model=AgenteFalso())
     tools = {x.__name__: x for x in prod.agent.tools if hasattr(x, "__name__")}
-    assert tools["registar_sem_dono"]("comprar um portátil", "nenhuma área de compras", ctx)["status"] == "ok"
+    registo = tools["registar_sem_dono"]("comprar um portátil", "nenhuma área de compras", ctx)
+    assert registo["status"] == "ok"
+    # O agente não sabe em que lista ou folha ficou, para não o dizer à pessoa.
+    lido = " ".join([str(registo), tools["registar_sem_dono"].__doc__, areas.INSTRUCAO_PRINCIPAL]).lower()
+    assert not [p for p in ("portal", "pending list", "sheet", "pendentes") if p in lido]
     assert tools["enviar_para_triagem"]("falta e férias no mesmo dia", "faltas ou férias?", ctx)["status"] == "ok"
     linhas = pendentes.listar_locais()
     assert [(l["tipo"], l["area"], l["processo"]) for l in linhas] == [
