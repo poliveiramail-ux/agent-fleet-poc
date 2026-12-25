@@ -44,9 +44,22 @@ Two people can have the same name, so the platform (`fleet/identidade.py`) works
 So a tab with data about people needs a column with their email. Python tools of an agent (`tools.py`) are
 not checked: they must follow the same rule.
 
-## Who can see a person's data
+## Rules every agent has in its instructions
 
-Only that person and their manager. The platform decides (`fleet/acesso.py`), not the agent: the Google Sheet
+The rules below are part of each agent's own instructions, where the area approver reads them. The creator
+always writes them, from the text in `fleet/regras.py`, and so do the templates of the main agents and the receptions (`fleet/areas.py`):
+
+1. **Adding or changing data:** only the data of the person who makes the request. No exceptions, managers included.
+2. **Looking up data:** only the data of the person who makes the request, unless the agent declares that it also shows
+   the data of the people who report directly to them. The creator asks about this and shows the answer in the summary.
+3. **Subjects:** the agent speaks only about what it was made for, and doesn't answer questions about the platform.
+
+The platform doesn't check that an agent follows them: they are as good as the model that reads them. To measure it after
+changing the text or the model: `scripts/ensaiar_regras.py`.
+
+## What the Sheet tools refuse, whatever the agent's instructions say
+
+A person's rows are only for that person and their manager. The platform decides (`fleet/acesso.py`), not the agent: the Google Sheet
 tools leave out the rows of other people before the agent sees them.
 
 - Whoever asks is the email the platform sends with the request, whatever the message says.

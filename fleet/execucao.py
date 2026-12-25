@@ -402,8 +402,8 @@ def mensagem(ex: dict[str, Any], p: dict[str, Any]) -> str:
     if any(c["tipo"] == "resposta" for c in p["contexto"]):
         contexto += ("Before you use any tool, put together everything the replies above say, the last one included. If the step now has what it needs, "
                      "finish it: don't ask or send the same thing again. Ask only for what is still missing.\n")
-    autor = (f"Asked by {ex['por']}, email {ex['email']}. The request can be about someone else: then use that person's data, not the data of who "
-             "asked, and say in your answer who asked and who it is about, with both emails.\n") if ex.get("email") else ""
+    autor = (f"Asked by {ex['por']}, email {ex['email']}. If the request is about someone else, your own rules say what you may do. Never use the data of who "
+             "asked instead, and say in your answer who asked and who it is about, with the emails you have.\n") if ex.get("email") else ""
     return PEDIDO.format(id=ex["id"], hoje=ciclo.agora()[:10], autor=autor, numero=p["numero"], titulo=ex["titulo"], passo=p["titulo"],
                          descricao=p["descricao"] or p["titulo"],
                          extra="\n".join(extra), pedido=ex["pedido"][:MAX_TEXTO], anteriores=anteriores, contexto=contexto, seguintes=seguintes)
