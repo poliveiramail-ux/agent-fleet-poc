@@ -18,7 +18,7 @@ from google.genai import types
 
 from . import caminhos, cartoes, catalogo, chave, entradas, execucao, identidade, lingua, registry_client, revisao, travao
 from .a2a_tools import (REPARTE_NOTA, anotar_listados, entregar_em_vez_de, entregar_respostas, make_a2a_tools,
-                        marcar_por_dizer, marcar_sem_dono, nota_a_entregar, resposta_a_entregar, respostas_recebidas)
+                        marcar_por_dizer, marcar_sem_dono, nota_a_entregar, permitir_nota, resposta_a_entregar, respostas_recebidas)
 from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
 from .events import get_event_logger
@@ -368,10 +368,14 @@ class FleetAgent:
             Returns:
                 status and what to do next.
             """
-            if principal and not await revisao.foi_pedido(
-                    self.agent.canonical_model, self.agent.generate_content_config, area,
-                    texto_de(getattr(tool_context, "user_content", None)), f"{pedido.strip()} ({motivo.strip()})",
-                    respostas_recebidas(tool_context)):
+            falta = await self._o_que_falta(f"{pedido.strip()} ({motivo.strip()})", tool_context) if principal else revisao.SEM_DONO
+            if falta == revisao.SEM_INFORMACAO:
+                permitir_nota(tool_context)
+                return {"status": "error", "error": (
+                    "Not logged: an area does handle this subject. If that area hasn't been asked for this part, ask it. If it "
+                    "was asked and doesn't have the information, finish with entregar_respostas and say in \"nota\", in one "
+                    "sentence, what its sources don't say. Don't say that no area handles it or that it was logged.")}
+            if falta == revisao.RESPONDIDO:
                 return {"status": "error", "error": (
                     "Not logged: the person didn't ask for that, or an answer you already have deals with it. "
                     "If the answers you have cover what they asked, finish with entregar_respostas, without nota, and don't mention it.")}
@@ -523,6 +527,16 @@ class FleetAgent:
             ) if t]
             callback_context.state[chave_] = textos
         return textos
+
+    async def _o_que_falta(self, registo: str, contexto: Any) -> str:
+        """Se o que o principal vai registar não é mesmo de nenhuma área (fleet/revisao.py)."""
+        try:
+            todas = await cartoes.areas_com_principal(_fases_visiveis(self.stage))
+        except Exception as e:  # noqa: BLE001
+            logger.warning("%s couldn't read the cards to check what it logs: %s", self.config.name, e)
+            todas = []
+        return await revisao.o_que_falta(self.agent.canonical_model, self.agent.generate_content_config, self.config.area, todas,
+                                         texto_de(getattr(contexto, "user_content", None)), registo, respostas_recebidas(contexto))
 
     async def _rever(self, texto: str, contexto: Any) -> str:
         """O principal revê o que a sua área responde: não leva temas de outras áreas (fleet/revisao.py)."""

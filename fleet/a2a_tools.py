@@ -160,7 +160,8 @@ def entregar_respostas(agentes: list[str], tool_context: ToolContext,
         partes_sem_resposta: always check it: the parts the person asked for that these answers don't cover, such as
             one in not_covered. Only what the person asked, not what you would add. An empty list when every part is
             answered.
-        nota: only when no area handles a part: one sentence for the person, in their language, that says so. It goes
+        nota: only when a part has no answer, because no area handles it or its area doesn't have the information: one
+            sentence for the person, in their language, that says so. It goes
             after the answers. Never for something the person didn't ask. Don't talk about agents, tools or the platform in it.
 
     Returns:
@@ -207,6 +208,12 @@ def entregar_respostas(agentes: list[str], tool_context: ToolContext,
 
 def marcar_sem_dono(contexto: Any) -> None:
     """Ficou registada uma parte que nenhuma área trata: a nota no fim da resposta pode dizê-lo."""
+    contexto.state[f"{_chave_entrega(contexto)}:sem_dono"] = True
+    marcar_por_dizer(contexto)
+
+
+def permitir_nota(contexto: Any) -> None:
+    """Uma área trata do assunto mas não tem a informação: a nota pode dizê-lo, sem nada registado."""
     contexto.state[f"{_chave_entrega(contexto)}:sem_dono"] = True
     marcar_por_dizer(contexto)
 

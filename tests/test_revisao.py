@@ -55,18 +55,20 @@ async def test_o_que_nao_faz_falta_pode_sair_todo():
     assert await rever("DELETE: 1, 2", "Não sei. Contacte os RH.") == ""  # o principal pergunta então a outra área
 
 
-async def test_so_se_regista_sem_dono_o_que_a_pessoa_pediu():
-    async def pedido(diz, pergunta="Posso passar férias?"):
+async def test_so_se_regista_sem_dono_o_que_e_mesmo_de_ninguem():
+    async def falta(diz, pergunta="Posso passar férias?"):
         modelo = Revisor(diz=diz, pedidos=[])
-        r = await revisao.foi_pedido(modelo, None, "Férias", pergunta, "regras da empresa", ["Pode, até 30 de abril."])
-        if modelo.pedidos:  # vê também o que já foi respondido
-            assert "até 30 de abril" in modelo.pedidos[0].contents[0].parts[0].text
+        r = await revisao.o_que_falta(modelo, None, "Férias", TODAS, pergunta, "regras da empresa", ["Pode, até 30 de abril."])
+        if modelo.pedidos:  # vê também o que já foi respondido e o que cada área faz
+            texto = modelo.pedidos[0].contents[0].parts[0].text
+            assert "até 30 de abril" in texto and "- Férias: Saldos de cada pessoa" in texto
         return r
 
-    assert not await pedido("VERDICT: NO")
-    for diz in ("VERDICT: YES", "erro", "não sei"):  # na dúvida, o pedido não se perde
-        assert await pedido(diz)
-    assert await pedido("VERDICT: NO", pergunta="")
+    assert await falta("VERDICT: ANSWERED") == revisao.RESPONDIDO
+    assert await falta("VERDICT: HANDLED") == revisao.SEM_INFORMACAO
+    for diz in ("VERDICT: NOBODY", "erro", "não sei"):  # na dúvida, o pedido não se perde
+        assert await falta(diz) == revisao.SEM_DONO
+    assert await falta("VERDICT: ANSWERED", pergunta="") == revisao.SEM_DONO
 
 
 @pytest.mark.parametrize("diz", ["DELETE: none", "erro", "", "não sei", "DELETE: 3 e talvez 4"])
