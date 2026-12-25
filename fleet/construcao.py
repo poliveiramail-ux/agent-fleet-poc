@@ -24,10 +24,10 @@ from typing import Any
 
 import yaml
 
-from . import aprovadores, areas, cache_ficheiros, caminhos, catalogo, ciclo, execucao, fontes, processos, redator
+from . import aprovadores, areas, cache_ficheiros, caminhos, catalogo, ciclo, execucao, fontes, processos, redator, sobreposicao
 from .catalogo import STAGE_PRODUCAO, STAGE_TESTE
 from .config import AgentConfig
-from .criador import DEFAULT_MODEL
+from .criador import DEFAULT_MODEL, modelo_por_omissao
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +59,7 @@ def _itens(p: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
 def _assinatura_do_item(p: dict[str, Any], tipo: str, item: dict[str, Any]) -> str:
     """Muda quando muda o que está na proposta sobre este agente ou skill."""
     return processos.resumo_de([
-        {k: item.get(k) for k in ("nome", "descricao", "capacidades", "agente")}, redator.do_item(p, tipo, item["nome"])])
+        {k: item.get(k) for k in ("nome", "descricao", "capacidades", "agente")} | ({"exemplos": item["exemplos"]} if item.get("exemplos") else {}), redator.do_item(p, tipo, item["nome"])])
 
 
 def _ferramentas(p: dict[str, Any], tipo: str, item: dict[str, Any]) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
@@ -100,6 +100,7 @@ def _escrever(p: dict[str, Any], tipo: str, item: dict[str, Any], texto: redator
             "name": item["nome"], "description": item["descricao"], "version": "0.1.0", "owner": por, "area": area,
             "aprovador": aprovador, "model": os.environ.get("FLEET_DEFAULT_MODEL", DEFAULT_MODEL),
             "instruction": texto.instrucoes.strip() + "\n", "capabilities": item.get("capacidades") or [],
+            "exemplos": item.get("exemplos") or [t["pergunta"] for t in testes[:3]],
             "ferramentas": existem, "can_call_agents": True, **({"ferramentas_pedidas": faltam} if faltam else {}),
             "skills": [], "gatilhos": [], "testes": testes,
         }
@@ -128,6 +129,75 @@ def _criados(p: dict[str, Any]) -> list[ciclo.Componente]:
             and (c := ciclo.Componente(tipo, item["nome"])).existe]
 
 
+# --- sobreposições --------------------------------------------------------------
+def _por_escrever(p: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """O que a proposta tem de novo, ou mudou desde que foi criado."""
+    feitos = p.get("criados") or {}
+    return [(tipo, item) for tipo, item in _itens(p)
+            if (feitos.get(tipo) or {}).get(item["nome"]) != _assinatura_do_item(p, tipo, item)
+            or not ciclo.Componente(tipo, item["nome"]).existe]
+
+
+async def sobreposicoes(p: dict[str, Any], model: Any = None, textos: dict[tuple[str, str], str] | None = None) -> dict[str, Any]:
+    """Compara cada agente e skill por criar com todos os que existem e com os outros da mesma proposta, como o criador.
+
+    textos: as instruções já escritas, para ver também se as regras se contradizem.
+    Devolve os pontos por decidir e o que corrigir nos cartões. NaoVerificado se não se conseguir.
+    """
+    modelo = model or modelo_por_omissao()
+    por_escrever = _por_escrever(p)
+    chaves = [(tipo, item["nome"]) for tipo, item in por_escrever]
+
+    def proposto(tipo: str, item: dict[str, Any]) -> dict[str, Any]:
+        regras = (textos or {}).get((tipo, item["nome"]))
+        return sobreposicao.item_proposto(
+            tipo, item["nome"], redator.do_item(p, tipo, item["nome"])[0]["area"], item["descricao"], item.get("capacidades") or [],
+            item.get("exemplos") or [], [item["agente"]] if tipo == ciclo.SKILL else [], regras or "")
+
+    vagas = asyncio.Semaphore(EM_PARALELO)
+    propostos = [proposto(t, i) for t, i in por_escrever]
+
+    async def um(n: int) -> dict[str, Any]:
+        tipo, item = por_escrever[n]
+        async with vagas:
+            # Cada par só se compara uma vez: com os que vêm antes na proposta.
+            return await sobreposicao.verificar(
+                item["descricao"], (textos or {}).get(chaves[n], ""), item.get("capacidades") or [], item.get("exemplos") or [], modelo,
+                alvos=[item["agente"]] if tipo == ciclo.SKILL else [], excluir=chaves[n],
+                propostos=propostos[:n], sem=chaves[n + 1:], instrucoes_no_cartao=False)
+
+    resultados = await asyncio.gather(*(um(n) for n in range(len(por_escrever))))
+    pontos, corrigir = [], {}
+    for (_, nome), r in zip(chaves, resultados):
+        decisoes = [d for d in p.get("decisoes_sobreposicao") or [] if d["de"] == nome]
+        pontos += [{"de": nome, **x} for x in sobreposicao.por_decidir(r["pontos"], decisoes)]
+        if r["corrigir_no_cartao"]:
+            corrigir[nome] = r["corrigir_no_cartao"]
+    return {"pontos": pontos, "corrigir_no_cartao": corrigir}
+
+
+def _explicar(x: dict[str, Any]) -> str:
+    if x["problema"] == sobreposicao.CONTRADICAO:
+        return f"{x['de']} and {x['com']} have rules that contradict each other: '{x['regra_nova']}' and '{x['regra_existente']}'."
+    o_que = {sobreposicao.IGUAL: "would do the same work as", sobreposicao.PARCIAL: "would do part of the work of",
+             sobreposicao.AMBIGUO: "can be confused with"}[x["grau"]]
+    exemplo = f" Both would answer: '{x['pergunta_que_ambos_reclamam']}'" if x["pergunta_que_ambos_reclamam"] else ""
+    return f"{x['de']} {o_que} {x['com']}.{exemplo}"
+
+
+async def _sem_sobreposicoes(p: dict[str, Any], model: Any, textos: dict[tuple[str, str], str] | None = None) -> None:
+    try:
+        pontos = (await sobreposicoes(p, model, textos))["pontos"]
+    except sobreposicao.NaoVerificado as e:
+        raise NaoPode(f"The check for overlaps could not be done, so nothing was created. Try again. ({e})") from e
+    if not pontos:
+        return
+    explicados = [_explicar(x) for x in pontos]
+    atual = processos.ler(p["nome"])  # o assistente vê-o no chat, até a proposta mudar
+    processos.gravar({**atual, "recusado": explicados})
+    raise NaoPode("Nothing was created, because there is something to resolve first. Ask for it in the chat: " + " ".join(explicados))
+
+
 # --- 1. aceitar -----------------------------------------------------------------
 async def aceitar(nome: str, por: str, model: Any = None) -> dict[str, Any]:
     """Cria em rascunho o que a proposta tem de novo. Ou cria tudo, ou não cria nada."""
@@ -138,9 +208,8 @@ async def aceitar(nome: str, por: str, model: Any = None) -> dict[str, Any]:
     if erros := processos.validar(p):
         raise NaoPode("The proposal has to be corrected first. Ask for it in the chat: " + " ".join(erros))
     feitos = p.get("criados") or {}
-    por_escrever = [(tipo, item) for tipo, item in _itens(p)
-                    if (feitos.get(tipo) or {}).get(item["nome"]) != _assinatura_do_item(p, tipo, item)
-                    or not ciclo.Componente(tipo, item["nome"]).existe]
+    por_escrever = _por_escrever(p)
+    await _sem_sobreposicoes(p, model)  # pelos cartões, antes de gastar tempo a escrever
     vagas = asyncio.Semaphore(EM_PARALELO)
 
     async def escrever(tipo: str, item: dict[str, Any]) -> redator.Definicao:
@@ -152,6 +221,8 @@ async def aceitar(nome: str, por: str, model: Any = None) -> dict[str, Any]:
     except Exception as e:  # noqa: BLE001
         logger.exception("Could not write the drafts of %s", nome)
         raise NaoPode(f"The drafts could not be written, so nothing was created. Try again. ({e})") from e
+
+    await _sem_sobreposicoes(p, model, {(t, i["nome"]): x.instrucoes for (t, i), x in zip(por_escrever, textos)})
 
     # Daqui para a frente não se espera por mais ninguém: ou se grava tudo, ou nada mudou.
     for (tipo, item), texto in zip(por_escrever, textos):
@@ -171,6 +242,7 @@ async def aceitar(nome: str, por: str, model: Any = None) -> dict[str, Any]:
             "tipo": processos.PENDENCIA, "processo": nome,
             "detalhe": f"Waiting for everything the process '{p['titulo']}' needs.",
         })
+    p.pop("recusado", None)
     p.update(criados=criados, em_teste=None,
              aceite={"em": ciclo.agora(), "por": por, "assinatura": processos.assinatura(p)})
     _anotar(p, por, "proposal accepted")

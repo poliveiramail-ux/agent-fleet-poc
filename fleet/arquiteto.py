@@ -9,7 +9,6 @@ the person accepts the proposal on the page (fleet/construcao.py).
 from __future__ import annotations
 
 import json
-import os
 from typing import Any
 
 from google.adk.agents import LlmAgent
@@ -17,9 +16,9 @@ from google.adk.models import BaseLlm
 from google.adk.tools import ToolContext
 from pydantic import BaseModel, Field
 
-from . import cartoes, processos
+from . import cartoes, construcao, processos, sobreposicao
 from .builder import resolve_model
-from .criador import DEFAULT_MODEL, Ferramenta, construir_ferramentas
+from .criador import Decisao, Ferramenta, construir_ferramentas, modelo_por_omissao
 
 PROCESSO_KEY = "processo"  # session state: the process this conversation is about
 
@@ -83,6 +82,9 @@ HOW YOU WORK
    it as new.
    For each NEW agent, descricao and capacidades go on its card: without them no other agent can find it. Say
    exactly what it does, in the words others would use to ask for it, in the person's language and in English.
+   descricao and each capability say what it does AND on which data ("looks up an employee's holiday balance", never just
+   "holidays"); exemplos has two or three questions it answers. The card says ONLY what it does, never what it doesn't or
+   who else does it.
    Fill in mais_parecido and porque_novo with the result of comparing the cards.
    A NEW agent is born knowing how to do its own steps: don't propose skills for it.
    An EXISTING agent is never changed by a process. If its step needs a tool it doesn't have, or something it
@@ -104,6 +106,12 @@ HOW YOU WORK
    you know too little for that, ask first. Call it again, with the WHOLE proposal, after every change.
    If it returns errors, fix them and try again; never tell the person it is saved unless status is ok.
    If it returns agentes_parecidos, compare the cards again: should one of them do the step instead?
+   When the proposal has new agents or skills, call verificar_sobreposicoes after the first version, and again whenever you
+   add one or change what one does. It compares each of them, by meaning, with everything that exists and with the others
+   of this proposal. Correct the cards yourself (corrigir_no_cartao has suggestions: amounts, limits and system names stay off the card). For each of its pontos: use the existing agent, join the two new ones, or
+   make the cards more precise if the work really is different; explain it to the person and recommend one. Accepting the
+   proposal repeats the check, also with the rules, and is REFUSED while a point is open (recusado says why). Only if the person,
+   having understood it, decides to keep a point as it is, put it in decisoes_sobreposicao with their reason; keep it there in later versions.
 7. After saving, say in two or three sentences what changed, which existing agents are reused (if any), and ask ONE OR TWO questions about what is
    missing, the most important first: who authorises and by when, what happens on a refusal,
    exceptions, which system is used, what data is needed, what happens when a system fails.
@@ -154,6 +162,7 @@ class AgenteNovo(BaseModel):
     nome: str = Field(description="short name, lowercase, digits and _")
     descricao: str = Field(description="one sentence: what the agent does")
     capacidades: list[str] = Field(default_factory=list, description="3 to 8 short phrases for its card: what it is able to do")
+    exemplos: list[str] = Field(default_factory=list, description="two or three questions it answers, as an employee would ask them, for its card")
     mais_parecido: str = Field(default="", description="existing agent whose card comes closest; empty if none is close")
     porque_novo: str = Field(default="", description="one sentence for the person: why no existing agent, by its card, can do this work")
 
@@ -162,6 +171,10 @@ class SkillNovo(BaseModel):
     nome: str = Field(description="short name, lowercase, digits and -")
     agente: str = Field(description="agent that learns it")
     descricao: str = Field(description="one sentence: what the agent learns to do")
+
+
+class DecisaoDoProcesso(Decisao):
+    de: str = Field(description="the new agent or skill, as in de")
 
 
 class CasoTeste(BaseModel):
@@ -208,6 +221,7 @@ def guardar_proposta(
     suposicoes: list[str],
     alteracao: str,
     tool_context: ToolContext,
+    decisoes_sobreposicao: list[DecisaoDoProcesso] | None = None,
 ) -> dict[str, Any]:
     """Saves the whole proposal of this conversation's process, replacing the previous one. Creates no agents.
 
@@ -222,6 +236,7 @@ def guardar_proposta(
         casos_de_teste: cases to test the whole process, with the expected result.
         suposicoes: what you assumed and the person has not confirmed.
         alteracao: what changed since the last version, in a few words.
+        decisoes_sobreposicao: only the overlaps or contradictions the person decided to keep as they are, with the reason.
 
     Returns:
         status, the errors to fix, or what the platform found: areas, main agents to create and requirements.
@@ -233,6 +248,7 @@ def guardar_proposta(
             "skills": _dicts(skills, SkillNovo), "requisitos": _dicts(requisitos, Requisito),
             "casos_de_teste": _dicts(casos_de_teste, CasoTeste),
             "suposicoes": [s.strip() for s in suposicoes or [] if s.strip()],
+            "decisoes_sobreposicao": _dicts(decisoes_sobreposicao, DecisaoDoProcesso),
         })
     except ValueError as e:  # pydantic: a field is missing or has the wrong type
         return {"status": "erro", "erros": [str(e)]}
@@ -292,7 +308,24 @@ def situacao(nome: str) -> str:
 
 
 def criar_arquiteto(model: str | BaseLlm | None = None) -> LlmAgent:
-    model = model or os.environ.get("FLEET_CRIADOR_MODEL") or os.environ.get("FLEET_DEFAULT_MODEL", DEFAULT_MODEL)
+    model = model or modelo_por_omissao()
+
+    async def verificar_sobreposicoes(tool_context: ToolContext) -> dict[str, Any]:
+        """Compares each new agent and skill of the saved proposal, by meaning, with every existing one and with each other. Takes some seconds.
+
+        Returns:
+            pontos to resolve, what to correct on each new card, and recusado: why accepting it was refused the last time, if it was.
+        """
+        nome = tool_context.state.get(PROCESSO_KEY) or ""
+        if not nome or not processos.existe(nome):
+            return {"status": "erro", "erro": "Save the proposal first."}
+        p = processos.ler(nome)
+        try:
+            r = await construcao.sobreposicoes(p, model)
+        except sobreposicao.NaoVerificado as e:
+            return {"status": "erro", "erro": f"The check could not be done: don't conclude that there is no overlap. ({e})"}
+        return {"status": "ok", **r, **({"recusado": p["recusado"]} if p.get("recusado") else {})}
+
     # Dos agentes, só vê os cartões: as pesquisas do criador comparam nomes e definições.
     leitura = [f for f in construir_ferramentas(None) if f.__name__ in LEITURA]
     return LlmAgent(
@@ -300,5 +333,5 @@ def criar_arquiteto(model: str | BaseLlm | None = None) -> LlmAgent:
         description="Turns the description of a process into a proposal of areas, agents and skills.",
         model=resolve_model(model),
         instruction=INSTRUCAO,
-        tools=[ver_cartoes, *leitura, guardar_proposta],
+        tools=[ver_cartoes, *leitura, guardar_proposta, verificar_sobreposicoes],
     )

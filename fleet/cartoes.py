@@ -48,7 +48,7 @@ def _resumo(card: dict[str, Any], stage: str, origem: str) -> dict[str, Any]:
         "capacidades": [t for t in propria.get("tags") or [] if t not in (TAG_INTERNO, TAG_PRINCIPAL)],
         "exemplos": list(propria.get("examples") or []),
         "skills": [{"nome": s.get("name", ""), "descricao": s.get("description", ""),
-                    "capacidades": list(s.get("tags") or [])} for s in outras],
+                    "capacidades": list(s.get("tags") or []), "exemplos": list(s.get("examples") or [])} for s in outras],
         "area": area_do_cartao(card),
         "fase": stage,
         "origem": origem,

@@ -25,3 +25,20 @@ def _cache_de_ficheiros_limpa():
     cache_ficheiros.limpar()
     yield
     cache_ficheiros.limpar()
+
+
+@pytest.fixture(autouse=True)
+def _sem_sobreposicoes(monkeypatch):
+    """A comparação dos cartões é feita por um modelo: aqui não encontra nada (ver tests/test_sobreposicao.py)."""
+    import json
+
+    from fleet import sobreposicao as s
+
+    async def pedir(instrucao, texto, esquema, modelo):
+        if esquema is s.Contradicoes:
+            return s.Contradicoes(contradicoes=[])
+        return s.Comparacoes(comparacoes=[
+            s.Comparacao(numero=c["number"], relacao=s.NADA) for c in json.loads(texto)["existing"]])
+
+    s.limpar_cache()
+    monkeypatch.setattr(s, "_pedir_ao_modelo", pedir)
