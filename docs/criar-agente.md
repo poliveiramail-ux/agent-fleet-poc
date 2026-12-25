@@ -33,7 +33,7 @@ Creates `agents/pedidos_ferias/`, with the name already filled in. Agent names u
   - `anthropic/claude-sonnet-5-5`, Claude through the Anthropic API, with the key in
     `ANTHROPIC_API_KEY` in `.env`. It is billed to the Anthropic account, not to GCP.
 - **raciocinio** (optional): `minimal`, `low`, `medium`, `high` or `auto`. By default main agents use
-  `minimal` and specialists `low` (`FLEET_RACIOCINIO_ENCAMINHAR` and `FLEET_RACIOCINIO` in `.env`). With
+  `minimal` (`medium` with Claude) and specialists `low` (`FLEET_RACIOCINIO_ENCAMINHAR` and `FLEET_RACIOCINIO` in `.env`). With
   Claude (4.6 or later) it sets the effort, which starts at `low`.
 - **instruction**: the system instructions.
 - **capabilities**: keywords by which the agent is found in the registry

@@ -25,7 +25,7 @@ from google.protobuf.struct_pb2 import Struct
 from . import caminhos, registry_client, relacoes
 from .agent_card import area_do_cartao, e_interno, e_principal, e_rececao
 from .events import get_event_logger
-from .process import LINGUA_KEY, PASSO_KEY, PROCESS_ID_KEY, REPARTE_KEY, cadeia_de_chamadas, current_process_id, lingua_valida, que_segue
+from .process import LINGUA_KEY, PASSO_KEY, PROCESS_ID_KEY, cadeia_de_chamadas, current_process_id, lingua_valida, que_segue
 from .texto import normalize
 
 CALL_TIMEOUT = float(os.environ.get("FLEET_A2A_TIMEOUT", "120"))
@@ -118,6 +118,16 @@ def _chave_entrega(contexto: Any) -> str:
 POR_COBRIR = re.compile(r"^[ \t*_`>#-]*NOT COVERED:[ \t*_`]*(.*?)[ \t*_`]*$\n?", re.M | re.I)
 
 
+# Vai no fim do pedido, e não nas instruções do especialista: junto da pergunta pesa mais do que as regras dele.
+REPARTE_NOTA = """
+
+[From the agent that passes you this request, not from the person: if any part of it is not your job, another agent is
+already answering that part. Answer yours only. Don't mention the other part, don't say that you can't answer or
+confirm it, and don't send the person to HR for it, even if your instructions tell you to. Tell me instead, in one extra
+last line that the person won't see, always starting with these two English words:
+NOT COVERED: the part that is not your job]"""
+
+
 def separar_por_cobrir(texto: str) -> tuple[str, list[str]]:
     """A resposta para a pessoa, sem as linhas NOT COVERED, e as partes que essas linhas dizem."""
     return POR_COBRIR.sub("", texto).strip(), [p for p in POR_COBRIR.findall(texto) if p]
@@ -146,8 +156,28 @@ def respostas_de(tool_context: ToolContext, de: str) -> list[dict[str, Any]]:
     return list({v["texto"]: v for v in _respostas(tool_context) if v["de"] == de}.values())
 
 
+def entregar(contexto: Any, texto: str) -> None:
+    """Deixa pronta a resposta deste pedido: a pessoa recebe-a tal e qual, sem o modelo a escrever outra vez."""
+    contexto.state[_chave_entrega(contexto)] = texto
+
+
+# Quantas vezes, por pedido, se recusa uma entrega por faltar uma parte. Depois entrega-se o que há.
+MAX_RECUSAS = 2
+
+
+def _recusar(tool_context: ToolContext, falta: list[str]) -> dict[str, Any] | None:
+    chave = f"{_chave_entrega(tool_context)}:recusas"
+    recusas = int(tool_context.state.get(chave) or 0)
+    if recusas >= MAX_RECUSAS:
+        return None
+    tool_context.state[chave] = recusas + 1
+    return {"status": "error", "error": (
+        f"Not finished: no answer yet to {'; '.join(falta)}. Ask the agent or the area that owns it, with only that "
+        "part. If you already did, or no area handles it, finish again with entregar_respostas and say so in \"nota\".")}
+
+
 def entregar_respostas(agentes: list[str], tool_context: ToolContext,
-                       partes_sem_resposta: list[str] | None = None) -> dict[str, Any]:
+                       partes_sem_resposta: list[str] | None = None, nota: str = "") -> dict[str, Any]:
     """Ends the request: the platform gives the requester the answers of these agents, word for word.
 
     Use it as soon as the answers you got with call_agent cover the request. Don't write the reply yourself then:
@@ -157,16 +187,18 @@ def entregar_respostas(agentes: list[str], tool_context: ToolContext,
     Args:
         agentes: names of the agents whose answers make up the reply, in the order they should come: as many as it
             takes. With more than one area, the answers go under the name of each area.
-        partes_sem_resposta: always check it: the parts of the request that these answers don't cover, such as one
-            that an agent said is not its job. An empty list when every part is answered.
+        partes_sem_resposta: always check it: the parts the person asked for that these answers don't cover, such as
+            one in not_covered. Only what the person asked, not what you would add. An empty list when every part is
+            answered.
+        nota: only when no area handles a part: one sentence for the person, in their language, that says so. It goes
+            after the answers. Don't talk about agents, tools or the platform in it.
 
     Returns:
         status. After ok there is nothing left to do.
     """
-    if falta := [p for p in partes_sem_resposta or [] if str(p).strip()]:
-        return {"status": "error", "error": (
-            f"Not finished: no answer yet to {'; '.join(map(str, falta))}. Ask the agent or the area that owns it "
-            "with only that part. If no area handles it, write the reply yourself and say so.")}
+    falta = [str(p) for p in partes_sem_resposta or [] if str(p).strip()]
+    if falta and not nota.strip() and (recusa := _recusar(tool_context, falta)):
+        return recusa
     respostas = {n: respostas_de(tool_context, n) for n in dict.fromkeys(agentes)}
     if falta := [n for n, r in respostas.items() if not r]:
         return {"status": "error", "error": f"No answer from {', '.join(falta)} in this request: call them first."}
@@ -177,21 +209,16 @@ def entregar_respostas(agentes: list[str], tool_context: ToolContext,
             f"{', '.join(varias)} answered more than once in this request. Write the reply yourself, from all the answers: "
             "every part once, with every figure, condition and legal article exactly as it came.")}
     # Um agente disse que uma parte não é com ele e não se perguntou a mais ninguém: essa parte ficou por responder.
-    # Avisa-se uma vez só: a parte pode ser de quem fez o pedido, que já está a tratar dela.
     por_cobrir = [p for r in respostas.values() for p in r[0].get("por_cobrir") or []]
-    avisado = f"{_chave_entrega(tool_context)}:avisado"
-    if por_cobrir and all(r["por_cobrir"] for r in _respostas(tool_context)) and not tool_context.state.get(avisado):
-        tool_context.state[avisado] = True
-        return {"status": "error", "error": (
-            f"Not finished: {', '.join(respostas)} doesn't cover {'; '.join(por_cobrir)}. Ask the agent or the area that "
-            "owns it, with only that part. If it is already being handled, finish again with entregar_respostas. "
-            "If no area handles it, write the reply yourself and say so.")}
+    if (por_cobrir and not nota.strip() and all(r["por_cobrir"] for r in _respostas(tool_context))
+            and (recusa := _recusar(tool_context, por_cobrir))):
+        return recusa
     por_area: dict[str, list[str]] = {}
     for nome, (r,) in respostas.items():
         por_area.setdefault(r["area"] or nome, []).append(r["texto"])
     texto = ("\n\n".join(t for textos in por_area.values() for t in textos) if len(por_area) == 1 else
              "\n\n".join(f"**{area}**\n\n" + "\n\n".join(textos) for area, textos in por_area.items()))
-    tool_context.state[_chave_entrega(tool_context)] = texto
+    entregar(tool_context, f"{texto}\n\n{nota.strip()}" if nota.strip() else texto)
     return {"status": "ok"}
 
 
@@ -267,7 +294,8 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
         Args:
             agent_name: agent name, as returned by find_agents.
             message: the request, with all the context needed. Keep the person's own words, in the language they
-                wrote them in: never translate them. If only a part is for this agent, send that part.
+                wrote them in: never translate them. If only a part is for this agent, send that part alone and don't
+                quote the rest of the request.
             language: always give it: the language the person wrote their question in, in English (e.g. "Portuguese").
 
         Returns:
@@ -319,12 +347,11 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
                                 **que_segue(getattr(tool_context, "run_config", None), stage != PRODUCAO, encaminha)}
         if not meta.get(LINGUA_KEY) and (lingua := lingua_valida(language)):
             meta[LINGUA_KEY] = lingua
-        if encaminha and PASSO_KEY not in meta:
-            meta[REPARTE_KEY] = "1"
         if process_id:
             meta[PROCESS_ID_KEY] = process_id
         relacoes.registar(me, agent_name, stage, message)
-        request = pedido_a2a(message, meta, tool_context.state.get(context_key))
+        reparte = encaminha and PASSO_KEY not in meta and not e_principal(card_json)
+        request = pedido_a2a(message + REPARTE_NOTA if reparte else message, meta, tool_context.state.get(context_key))
 
         events.log("chamada_agente", f"{agent_name}: {message}", process_id=process_id)
         try:
@@ -343,7 +370,7 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
             # Próximas chamadas ao mesmo agente continuam a mesma conversa.
             tool_context.state[context_key] = context_id
         events.log("resposta_agente", f"{agent_name}: {answer}", process_id=process_id)
-        answer, por_cobrir = separar_por_cobrir(answer) if REPARTE_KEY in meta else (answer, [])
+        answer, por_cobrir = separar_por_cobrir(answer) if reparte else (answer, [])
         if encaminha:
             guardar_resposta(tool_context, agent_name, area_do_cartao(card_json), answer, por_cobrir)
         if ref and ref.get("nasceu_com") and answer.strip():

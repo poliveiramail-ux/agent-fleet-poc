@@ -18,11 +18,11 @@ from google.adk.tools.skill_toolset import SkillToolset
 from google.genai import types
 
 from . import caminhos, cartoes, catalogo, entradas, execucao, identidade, lingua, registry_client, travao
-from .a2a_tools import anotar_listados, entregar_respostas, make_a2a_tools, resposta_a_entregar
+from .a2a_tools import REPARTE_NOTA, anotar_listados, entregar_respostas, make_a2a_tools, resposta_a_entregar
 from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
 from .events import get_event_logger
-from .process import CONSULTA_KEY, DO_PEDIDO, LINGUA_KEY, PASSO_KEY, PESSOA_KEY, PROCESS_ID_KEY, REPARTE_KEY, SIMULAR_KEY, caller_from_a2a_metadata, ensure_process_id, metadado
+from .process import CONSULTA_KEY, DO_PEDIDO, LINGUA_KEY, PASSO_KEY, PESSOA_KEY, PROCESS_ID_KEY, SIMULAR_KEY, caller_from_a2a_metadata, ensure_process_id, metadado
 from .skills import LoadedSkill, load_local_tools, load_skill
 from .telemetry import instrument_app, setup_tracing
 
@@ -74,17 +74,6 @@ YOUR ANSWER reaches the person word for word, even when another agent made the r
 """
 
 
-# Só quando quem pede é um principal ou uma receção, que trata de obter o resto (REPARTE_KEY em fleet/process.py).
-REPARTE_INSTRUCTION = """
-This request may have parts that are not your job: other agents are answering those. This wins over your other
-instructions: answer your own part only. In the answer don't mention the other parts, don't say that you can't
-answer them and don't send the person to anyone for them. Instead, end with one extra line for each, in English:
-NOT COVERED: the part, in the person's words
-The platform removes that line before the person sees the answer. If everything asked is your job, don't write it.
-Not finding the answer to something that is your job is different: say so in the answer.
-"""
-
-
 EMAIL_INSTRUCTION = """
 Read the HR inbox (ler_emails) only when the message says that an email arrived there, or
 asks you to read it. When the message already contains the request (for example it comes
@@ -97,7 +86,7 @@ your answer in your reply.
 ANTHROPIC_PREFIX = "anthropic/"
 # Raciocínio do Gemini (thinking level). Sem limite, o Gemini 3.5 flash chega a gastar
 # milhares de tokens a pensar (cerca de 20 s) antes de responder.
-#   FLEET_RACIOCINIO_ENCAMINHAR  receção do chat e principais, que só encaminham (omissão minimal)
+#   FLEET_RACIOCINIO_ENCAMINHAR  receção do chat e principais, que só encaminham (omissão minimal; medium no Claude)
 #   FLEET_RACIOCINIO             especialistas (omissão low)
 # Valores: minimal | low | medium | high | auto (auto = o modelo decide). Um agente pode
 # escolher o seu no agent.yaml (raciocinio:). No Claude é o esforço (effort), que começa em
@@ -150,7 +139,9 @@ def raciocinio_de(model: str | BaseLlm, encaminha: bool, escolhido: str = "") ->
     if escolhido:
         nivel = escolhido
     elif encaminha:
-        nivel = os.environ.get("FLEET_RACIOCINIO_ENCAMINHAR", "minimal")
+        nivel = os.environ.get("FLEET_RACIOCINIO_ENCAMINHAR") or (
+            # O Claude Haiku com pouco esforço não divide bem um pedido pelas áreas (medido a 2026-12-25).
+            "minimal" if nome.startswith("gemini-") else "medium")
     else:
         nivel = os.environ.get("FLEET_RACIOCINIO", "low")
     nivel = nivel.strip().lower()
@@ -441,7 +432,7 @@ class FleetAgent:
         text = ""
         content = callback_context.user_content
         if content and content.parts:
-            text = " ".join(p.text for p in content.parts if p.text)
+            text = " ".join(p.text for p in content.parts if p.text).replace(REPARTE_NOTA.strip(), "").strip()
         caller = caller_from_a2a_metadata(callback_context.run_config)
         canal = f"agent {caller}" if caller else canal_de(getattr(callback_context, "user_id", ""))
         self.events.log("pedido_recebido", f"via {canal}: {text}", tool_context=callback_context)
@@ -458,8 +449,6 @@ class FleetAgent:
             llm_request.append_instructions([texto])
         if texto := lingua.do_pedido(metadado(callback_context.run_config, LINGUA_KEY)):
             llm_request.append_instructions([texto])
-        if not self.config.encaminha and metadado(callback_context.run_config, REPARTE_KEY):
-            llm_request.append_instructions([REPARTE_INSTRUCTION])
         if self.calls_agents and (texto := caminhos.instrucao(self.config.name, self.stage)):
             llm_request.append_instructions([texto])
         return None

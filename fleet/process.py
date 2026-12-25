@@ -32,9 +32,6 @@ PESSOA_KEY, CANAL_KEY = "pessoa", "canal"
 # daí em diante não muda, mesmo que um agente traduza o pedido ao passá-lo (fleet/lingua.py).
 LINGUA_KEY = "lingua"
 _LINGUA = re.compile(r"[^\W\d_][^\W\d_ ()-]*(?:[ (-]+[^\W\d_ ()-]+\)?){0,3}")
-# O pedido vem de quem só o reparte pelas áreas (um principal ou uma receção de email): o especialista diz à parte o
-# que não é com ele (POR_COBRIR em fleet/a2a_tools.py), porque outro agente responde a isso. Vale só nessa chamada.
-REPARTE_KEY = "reparte"
 # Os que cada agente guarda no estado da sessão, em cada pedido, para as ferramentas saberem o que podem fazer.
 DO_PEDIDO = (PASSO_KEY, CONSULTA_KEY, SIMULAR_KEY, PESSOA_KEY)
 
