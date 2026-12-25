@@ -331,6 +331,8 @@ def cartoes_parecidos(monkeypatch):
     async def pedir(instrucao, texto, esquema, modelo):
         d = json.loads(texto)
         vistos.append((esquema.__name__, d))
+        if esquema is s.Dependencia:
+            return s.Dependencia(para_que="the records", depende=True, vai_acabar="acabar" in str(d["person_wrote"]))
         if esquema is s.Contradicoes:
             return s.Contradicoes(contradicoes=[
                 s.Contradicao(numero=e["number"], regra_nova="5 dias", regra_existente="10 dias")
@@ -409,3 +411,13 @@ async def test_o_assistente_dos_processos_ve_as_sobreposicoes(portal, modelo, ca
     cartoes_parecidos.pares.append(("Cria contas", "Prepara contratos", "ambiguo"))
     r = await verificar(SimpleNamespace(state={arquiteto.PROCESSO_KEY: NOME}))
     assert [(x["de"], x["com"], x["grau"]) for x in r["pontos"]] == [("contas_acessos", "contratos_trabalho", "ambiguo")]
+
+
+async def test_o_processo_avisa_se_um_agente_novo_precisa_do_que_vai_acabar(portal, modelo, cartoes_parecidos):
+    propor(portal, modelo)
+    p = processos.ler(NOME)
+    assert await construcao.dependencias(p) == []
+    d = {"de": "contas_acessos", "com": "saldos_ferias", "problema": "sobreposicao", "decisao": "x", "mensagem": "fica, o antigo vai acabar"}
+    [aviso] = await construcao.dependencias({**p, "decisoes_sobreposicao": [d]})
+    assert aviso.startswith("contas_acessos: ") and "saldos_ferias is going to end" in aviso and "the records" in aviso
+    assert await construcao.dependencias({**p, "decisoes_sobreposicao": [{**d, "mensagem": "quero os dois"}]}) == []

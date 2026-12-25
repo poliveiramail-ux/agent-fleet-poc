@@ -212,7 +212,7 @@ def _com_agente(**campos):
     ({"nome": "ausencias", "descricao": "Contabiliza folgas.", "mais_parecido": "saldos_ferias"}, ["saldos_ferias"]),
 ])
 def test_agentes_parecidos_pelo_que_fazem_e_nao_pelo_nome(casa, novo, similares):
-    r = arquiteto.guardar_proposta(**_com_agente(**novo), alteracao="", tool_context=SimpleNamespace(state={}))
+    r = asyncio.run(arquiteto.guardar_proposta(**_com_agente(**novo), alteracao="", tool_context=SimpleNamespace(state={})))
     assert r["status"] == "ok", r
     assert [x["nome"] for x in r.get("agentes_parecidos", {}).get(novo["nome"], [])] == similares
 
@@ -297,7 +297,7 @@ def test_uma_proposta_incoerente_nao_e_guardada(casa, estragar, erro):
     p = admissao()
     estragar(p)
     estado = SimpleNamespace(state={})
-    r = arquiteto.guardar_proposta(**p, alteracao="", tool_context=estado)
+    r = asyncio.run(arquiteto.guardar_proposta(**p, alteracao="", tool_context=estado))
     assert r["status"] == "erro" and any(erro in e for e in r["erros"]), r
     assert not processos.listar() and estado.state == {}
 

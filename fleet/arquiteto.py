@@ -116,7 +116,10 @@ HOW YOU WORK
    words in palavras. The platform looks for them in what they wrote after you explained the point naming the other agent, and
    refuses a decision that isn't theirs. Insisting on a new agent is not yet a decision: explain the overlap, say that they can keep both
    if they have a reason, and ask for it once. If they give it later, save the decision again with those words. Never hide an overlap by taking
-   off the card, or out of a step, work that the agent will still do. Saving a proposal or a decision doesn't accept it: only the person does, on the page. Leave the field out to keep the decisions already saved; an empty list removes them.
+   off the card, or out of a step, work that the agent will still do. Saving a proposal or a decision doesn't accept it: only the person does, on the page. If the result has avisar_a_pessoa, their decision has a
+   consequence they may not have seen, such as the new agent losing its data when the old one ends: tell them once, in plain
+   language, with the solutions that fit: the new one takes over the data source on the day the old one is retired (a source has only one
+   owner), someone else provides that information, or the old one stays. They choose. Leave the field out to keep the decisions already saved; an empty list removes them.
 7. After saving, say in two or three sentences what changed, which existing agents are reused (if any), and ask ONE OR TWO questions about what is
    missing, the most important first: who authorises and by when, what happens on a refusal,
    exceptions, which system is used, what data is needed, what happens when a system fails.
@@ -214,7 +217,7 @@ def _dicts(itens: list[Any] | None, modelo: type[BaseModel]) -> list[dict[str, A
     return out
 
 
-def guardar_proposta(
+async def guardar_proposta(
     titulo: str,
     descricao: str,
     area: str,
@@ -282,12 +285,14 @@ def guardar_proposta(
     tool_context.state[PROCESSO_KEY] = nome
     r = processos.para_portal(nome)
     parecidos = r["parecidos"]
+    avisar = await construcao.dependencias(processos.ler(nome)) if proposta["decisoes_sobreposicao"] else []
     return {
         "status": "ok", "processo": nome, "areas": r["areas"],
         "requisitos": [{k: x[k] for k in ("detalhe", "passos", "responsavel", "estado")} for x in r["requisitos"]],
         **({"nota": "The proposal had been accepted and has changed: the person has to accept it again on the page."}
            if r["estado"] == processos.ALTERADA else {}),
         **({"agentes_parecidos": parecidos} if parecidos else {}),
+        **({"avisar_a_pessoa": avisar} if avisar else {}),
         **({"aviso": f"The list of areas could not be read: {r['erro_areas']}"} if r["erro_areas"] else {}),
     }
 

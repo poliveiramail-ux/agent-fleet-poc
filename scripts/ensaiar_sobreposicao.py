@@ -94,6 +94,17 @@ CASOS: list[tuple[str, list[dict[str, Any]], dict[str, Any], list[str], set[str]
 ]
 
 
+# (caso, o que a pessoa escreveu, trabalho do novo, ferramentas dele, se tem de avisar)
+PEDE = "When asked, get the person's holiday balance from whoever has it and tell them the remaining days."
+FOLHA = "Reads rows of a Google Sheet (source: ferias)"
+DEPENDENCIAS: list[tuple[str, str, str, list[str], bool]] = [
+    ("new one asks the one that ends", "Quero manter o novo até março, porque o saldos vai acabar.", PEDE, [], True),
+    ("step that hides where the data comes from", "Fica o novo, o saldos vai ser desligado.", "- Consultar saldo: diz quantos dias a pessoa ainda tem.", [], True),
+    ("new one reads the data itself", "Quero manter o novo, porque o saldos vai acabar.", "Look up the balance in the holiday Sheet and tell the person.", [FOLHA], False),
+    ("both stay", "Quero os dois, são para equipas diferentes.", PEDE, [], False),
+    ("the new one is the temporary one", "É só um teste, o agente novo desaparece em março.", PEDE, [], False),
+    ("no reason", "Quero o novo na mesma.", PEDE, [], False),
+]
 EM_PARALELO = 6
 
 
@@ -132,12 +143,19 @@ async def principal(modelo: str, vezes: int) -> int:
         return certo, f"{time.monotonic() - t0:.0f}s " + json.dumps(
             {"pontos": [s.explicar(p) for p in r["pontos"]], "corrigir": r["corrigir_no_cartao"]}, ensure_ascii=False)
 
-    todas = await asyncio.gather(*(uma(*caso) for _, *caso in CASOS for _ in range(vezes)))
+    async def depende(escreveu, trabalho, ferramentas, avisa) -> tuple[bool, str]:
+        async with vagas:
+            r = await s.dependencias(trabalho, ferramentas, [{"com": "saldos", "mensagem": escreveu}], {"saldos": SALDOS["descricao"]}, modelo)
+        return bool(r) == avisa, str(r)
+
+    dependencias = await asyncio.gather(*(depende(*caso) for _, *caso in DEPENDENCIAS for _ in range(vezes)))
+    todas = [*await asyncio.gather(*(uma(*caso) for _, *caso in CASOS for _ in range(vezes))), *dependencias]
+    nomes = [nome for nome, *_ in [*CASOS, *DEPENDENCIAS]]
     mas = sum(not c for c, _ in todas)
-    for i, (nome, *_) in enumerate(CASOS):
+    for i, nome in enumerate(nomes):
         feitas = todas[i * vezes:(i + 1) * vezes]
         print(f"{sum(c for c, _ in feitas)}/{vezes}  {nome}", *(f"      {'ok ' if c else 'BAD'} {t}" for c, t in feitas), sep="\n")
-    print(f"\n{len(CASOS) * vezes - mas} of {len(CASOS) * vezes} as expected")
+    print(f"\n{len(todas) - mas} of {len(todas)} as expected")
     return 1 if mas else 0
 
 

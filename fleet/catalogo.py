@@ -852,3 +852,13 @@ def _fontes_gmail():
     from .fontes import carregar_fontes
 
     return [f for f in carregar_fontes().values() if f.tipo == "gmail"]
+
+
+def descrever(ferramentas: list[dict[str, Any]]) -> list[str]:
+    """O que cada ferramenta faz e sobre que fonte, em texto, para um modelo perceber o que um agente consegue fazer."""
+    out = []
+    for f in ferramentas:
+        t = CATALOGO.get(f.get("tipo", ""))
+        fonte = f" (source: {f['fonte']})" if f.get("fonte") else ""
+        out.append(f"{t.descricao if t else f.get('descricao') or f.get('tipo')}{fonte}")
+    return out

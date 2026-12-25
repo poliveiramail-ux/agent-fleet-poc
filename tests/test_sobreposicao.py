@@ -39,6 +39,7 @@ def modelo(monkeypatch):
     """Responde "nada", menos aos cartões que contêm um texto de `relacoes`; guarda o que lhe perguntam."""
     class M:
         relacoes, contradiz, perguntas, saltar = {}, {}, [], set()
+        dependencia = {"depende": False, "vai_acabar": False}
 
     m = M()
     m.relacoes, m.contradiz, m.perguntas, m.saltar = {}, {}, [], set()
@@ -46,6 +47,8 @@ def modelo(monkeypatch):
     async def pedir(instrucao, texto, esquema, _modelo):
         dados = json.loads(texto)
         m.perguntas.append((esquema.__name__, dados))
+        if esquema is s.Dependencia:
+            return s.Dependencia(**m.dependencia)
         if esquema is s.Contradicoes:
             return s.Contradicoes(contradicoes=[
                 s.Contradicao(numero=e["number"], regra_nova=v, regra_existente="22 dias")
@@ -293,3 +296,33 @@ async def test_numa_conversa_real_do_adk(home, modelo):  # noqa: F811
     assert "not taken by the person" in r2["resposta"]
     r3 = await conversar(runner, "pronto, fica com os dois", r1["sessao"], "portal")
     assert r3["ferramentas"][0]["status"] == "ok", r3
+
+
+@pytest.mark.parametrize("depende, vai_acabar", [(True, True), (True, False), (False, True)])
+async def test_avisa_se_o_novo_precisa_do_que_vai_acabar(home, modelo, depende, vai_acabar):  # noqa: F811
+    _agente(home[0], **SALDOS)
+    modelo.relacoes = {"holiday balance": s.IGUAL}
+    modelo.dependencia = {"depende": depende, "vai_acabar": vai_acabar, "para_que": "the holiday balance"}
+    guardar, c = _t()["guardar_agente"], Conversa()
+    await guardar(**NOVO, simular=True, tool_context=c)
+    assert not [p for p in modelo.perguntas if p[0] == "Dependencia"]  # ainda não há decisão
+    c.diz("model", "O saldos já faz isto.")
+    c.diz("user", "Fica o novo, que o antigo acaba em março")
+    decisao = [{**P, "palavras": "fica o novo"}]
+    simulado = await guardar(**NOVO, simular=True, tool_context=c, decisoes_sobreposicao=decisao)
+    gravado = await guardar(**NOVO, tool_context=c, decisoes_sobreposicao=decisao)
+    assert (simulado["status"], gravado["status"]) == ("simulado", "ok")  # avisa, não impede
+    [(_, pergunta)] = [p for p in modelo.perguntas if p[0] == "Dependencia"]
+    assert pergunta["person_wrote"] == ["Fica o novo, que o antigo acaba em março"] and pergunta["new"]["tools"]
+    historico = ciclo.Componente(ciclo.AGENTE, NOVO["nome"]).ler_ciclo()["historico"][-1]["detalhe"]
+    for r in (simulado, gravado):
+        assert ("avisar_a_pessoa" in r) == (depende and vai_acabar)
+    assert ("saldos is going to end" in historico) == (depende and vai_acabar)
+
+
+async def test_se_nao_der_para_ver_a_dependencia_grava_na_mesma(home, modelo, monkeypatch):  # noqa: F811
+    async def falha(*_a):
+        raise RuntimeError("429")
+
+    monkeypatch.setattr(s, "_pedir_ao_modelo", falha)
+    assert await s.dependencias("x", [], [{**P, "mensagem": "acaba"}], {"saldos": "y"}, "m") == []
