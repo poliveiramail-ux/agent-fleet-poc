@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextvars
 import json
 import os
 import sys
@@ -75,39 +76,49 @@ CASOS: list[tuple[str, list[dict[str, Any]], dict[str, Any], list[str], set[str]
 ]
 
 
+EM_PARALELO = 6
+
+
+class SemCache(dict):
+    """Cada vez volta a perguntar ao modelo."""
+
+    def __setitem__(self, chave: Any, valor: Any) -> None:
+        pass
+
+
 async def principal(modelo: str, vezes: int) -> int:
     from fleet import cartoes, sobreposicao as s
 
-    atual: dict[str, list[dict[str, Any]]] = {}
+    s._respostas = SemCache()
+    atuais: contextvars.ContextVar[list[dict[str, Any]]] = contextvars.ContextVar("cartoes")  # os do caso que está a correr
     regras = {c["nome"]: c["regras"] for c in [*TODOS, *CASOS[4][1]]}
     s._regras = lambda item: regras.get(item["nome"], "")
 
     async def registo() -> list[dict[str, Any]]:
-        return atual["cartoes"]
+        return atuais.get()
 
     cartoes.do_registo = registo
-    mas = 0
-    for nome, cards, novo, alvos, sobre, contra, correcao in CASOS:
-        atual["cartoes"] = cards
+    vagas = asyncio.Semaphore(EM_PARALELO)
 
-        async def uma() -> tuple[bool, str]:
+    async def uma(cards, novo, alvos, sobre, contra, correcao) -> tuple[bool, str]:
+        atuais.set(cards)
+        async with vagas:
             t0 = time.monotonic()
             try:
                 r = await s.verificar(novo["descricao"], novo["regras"], novo["capacidades"], novo["exemplos"], modelo, alvos=alvos)
             except s.NaoVerificado as e:
                 return False, f"not checked: {e}"
-            de = {p: {x["com"] for x in r["pontos"] if x["problema"] == p} for p in (s.SOBREPOSICAO, s.CONTRADICAO)}
-            certo = (de[s.SOBREPOSICAO] == sobre and de[s.CONTRADICAO] == contra
-                     and correcao.lower() in " ".join(r["corrigir_no_cartao"]).lower())
-            return certo, f"{time.monotonic() - t0:.0f}s " + json.dumps(
-                {"pontos": [s.explicar(p) for p in r["pontos"]], "corrigir": r["corrigir_no_cartao"]}, ensure_ascii=False)
+        de = {p: {x["com"] for x in r["pontos"] if x["problema"] == p} for p in (s.SOBREPOSICAO, s.CONTRADICAO)}
+        certo = (de[s.SOBREPOSICAO] == sobre and de[s.CONTRADICAO] == contra
+                 and correcao.lower() in " ".join(r["corrigir_no_cartao"]).lower())
+        return certo, f"{time.monotonic() - t0:.0f}s " + json.dumps(
+            {"pontos": [s.explicar(p) for p in r["pontos"]], "corrigir": r["corrigir_no_cartao"]}, ensure_ascii=False)
 
-        feitas = []
-        for _ in range(vezes):  # uma de cada vez: a cache guardaria a mesma resposta
-            s.limpar_cache()
-            feitas.append(await uma())
-        mas += sum(not c for c, _ in feitas)
-        print(f"{sum(c for c, _ in feitas)}/{vezes}  {nome}", *(f"      {'ok ' if c else 'BAD'} {t}" for c, t in feitas), sep="\n", flush=True)
+    todas = await asyncio.gather(*(uma(*caso) for _, *caso in CASOS for _ in range(vezes)))
+    mas = sum(not c for c, _ in todas)
+    for i, (nome, *_) in enumerate(CASOS):
+        feitas = todas[i * vezes:(i + 1) * vezes]
+        print(f"{sum(c for c, _ in feitas)}/{vezes}  {nome}", *(f"      {'ok ' if c else 'BAD'} {t}" for c, t in feitas), sep="\n")
     print(f"\n{len(CASOS) * vezes - mas} of {len(CASOS) * vezes} as expected")
     return 1 if mas else 0
 
