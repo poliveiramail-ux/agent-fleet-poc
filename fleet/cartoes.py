@@ -46,6 +46,7 @@ def _resumo(card: dict[str, Any], stage: str, origem: str) -> dict[str, Any]:
         "nome": card["name"],
         "descricao": card.get("description", ""),
         "capacidades": [t for t in propria.get("tags") or [] if t not in (TAG_INTERNO, TAG_PRINCIPAL)],
+        "exemplos": list(propria.get("examples") or []),
         "skills": [{"nome": s.get("name", ""), "descricao": s.get("description", ""),
                     "capacidades": list(s.get("tags") or [])} for s in outras],
         "area": area_do_cartao(card),
@@ -121,6 +122,7 @@ async def areas_com_principal(stages: str) -> list[dict[str, Any]]:
             "principal": card["name"],
             "trata": [t for e in dela for t in (e["descricao"], *(s["descricao"] for s in e["skills"])) if t]
             + [f"{s['name']}. {s.get('description', '')}" for s in processos],
+            "exemplos": [x for e in dela for x in e["exemplos"]],
             "palavras_chave": sorted(chaves),
         })
     return sorted(out, key=lambda a: normalize(a["area"]))

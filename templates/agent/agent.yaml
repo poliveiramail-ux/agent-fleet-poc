@@ -31,6 +31,10 @@ capabilities:
   - example
   - time
 
+# Two or three questions it answers, as a person would ask them. They go on its A2A card.
+exemplos:
+  - What time is it?
+
 # Skills to include: folder names under skills/ (at the repo root or
 # inside this agent's folder). Example:
 #   skills:

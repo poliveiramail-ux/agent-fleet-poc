@@ -26,3 +26,8 @@ def tokens(text: str) -> set[str]:
     return {
         t for t in re.split(r"[^a-z0-9]+", normalize(text)) if len(t) > 2 and t not in STOPWORDS
     }
+
+
+def texto_de(conteudo) -> str:
+    """O texto de um conteúdo do ADK (as partes de texto, juntas)."""
+    return " ".join(p.text for p in (conteudo.parts if conteudo else None) or [] if p.text).strip()

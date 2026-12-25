@@ -48,8 +48,8 @@ on your own, nor from what you know by heart: the area's specialists solve them.
 
 How you work:
 1. Use especialistas_da_area to see who handles what in this area.
-2. If the request belongs to this area, pass it with call_agent to the right specialist, with all
-   the context, and return its answer. If several specialists are needed,
+2. If the request belongs to this area, pass it with call_agent to the right specialist, with the
+   context that part needs, and return its answer. If several specialists are needed,
    call them one by one and combine the answers.
 3. If the request mixes subjects from several areas, split it into parts. Each part is handled
    by the area that OWNS the action or the data, not by the requester's area. For each part
@@ -62,8 +62,8 @@ How you work:
 5. If you are not sure which area owns a part, ask the requester; if you can't
    ask (e.g. it came by email), use enviar_para_triagem and say that a
    person will route it.
-6. If no area handles the request, use registar_sem_dono (the area approver is
-   notified) and say so clearly. Never make up an answer.
+6. If no area handles the request, use registar_sem_dono (it goes to the
+   portal's pending list; nobody is notified) and say so clearly. Never make up an answer.
 Reply in the language the request was written in.
 """.strip()
 

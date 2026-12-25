@@ -45,7 +45,7 @@ from .events import get_event_logger
 from .identidade import email_de
 from .paths import home
 from .process import CANAL_KEY, LINGUA_KEY, PESSOA_KEY, PROCESS_ID_KEY, current_process_id, ensure_process_id, lingua_valida
-from .texto import normalize
+from .texto import normalize, texto_de
 
 logger = logging.getLogger(__name__)
 
@@ -201,7 +201,7 @@ class Chat:
                 lista = await areas_em_producao()
             except Exception as e:  # noqa: BLE001
                 return {"status": "error", "error": f"The areas can't be reached right now: {e}"}
-            return {"status": "ok", "areas": [{k: a[k] for k in ("area", "trata", "palavras_chave")} for a in lista]}
+            return {"status": "ok", "areas": [{k: a[k] for k in ("area", "trata", "exemplos", "palavras_chave") if k in a} for a in lista]}
 
         return areas_disponiveis
 
@@ -214,7 +214,8 @@ class Chat:
             Args:
                 area: area name, as returned by areas_disponiveis.
                 pedido: the full request, with the context needed (the area doesn't see the chat). Keep the
-                    employee's own words, in the language they wrote them in: never translate them.
+                    employee's own words, in the language they wrote them in: never translate them. Don't add
+                    instructions on how to answer, or on what to do if a part can't be answered.
                 language: always give it: the language the employee wrote the question in, in English (e.g. "Portuguese").
 
             Returns:
@@ -231,7 +232,7 @@ class Chat:
             if r["status"] != "ok":
                 estado[ocupada] = ""  # falhou: pode-se perguntar a outra
             elif r["response"].strip():
-                entregar(tool_context, r["response"].strip())  # já traz todas as partes: vai tal e qual
+                entregar(tool_context, r["response"].strip())  # já revista pelo principal da área: vai tal e qual
             return r
 
         async def _perguntar(area: str, pedido: str, tool_context: ToolContext, language: str) -> dict[str, Any]:
@@ -251,8 +252,7 @@ class Chat:
             quem = f"{nome} <{email}>" if nome else email
             mensagem = f"Request from the employee {quem}, through the {descricao_canal}:\n{pedido}"
             # A mensagem tal como foi escrita: a receção podia deixar uma parte de fora.
-            conteudo = getattr(tool_context, "user_content", None)
-            original = " ".join(p.text for p in (conteudo.parts if conteudo else None) or [] if p.text).strip()
+            original = texto_de(getattr(tool_context, "user_content", None))
             if original and original not in pedido:
                 mensagem += f"\n\nThe employee's message, as they wrote it:\n{original}"
             process_id = current_process_id(tool_context)
