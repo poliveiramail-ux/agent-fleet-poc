@@ -1,7 +1,7 @@
 """Tries with the real model whether a step of a process works with the right person's data.
 
 The request can be about who makes it or about someone else, and may not say who. The step gets the text the
-platform writes (fleet/execucao.py) and an invented agent does it, with an invented balance tool. Nothing of the
+platform writes (fleet/execucao.py) and invented agents do it, with an invented holiday Sheet. Nothing of the
 platform is touched and nothing is written: only the model calls are real, and they are paid for.
 Run it after changing the text each step receives.
 
@@ -20,33 +20,56 @@ from typing import Any
 
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent)]
 
+import yaml
+
 BRUNO, ANA = "bruno.costa@example.com", "ana.silva@example.com"
-SALDOS = {BRUNO: 21, ANA: 9}  # números que não se confundem com mais nada do pedido
-AGENTE = """
-name: pedidos_de_ferias
-description: Checks an employee's holiday balance and prepares holiday requests.
-model: {modelo}
-can_call_agents: false
-tools: ["tools.py:consultar_saldo"]
-instruction: |
-  You prepare employees' holiday requests. Look up the balance with consultar_saldo and work out the working days asked for.
-"""
+CONTACTO = "bruno.contacto@example.org"  # o endereço de onde se pede pode não ser o de trabalho
+LINHAS = {BRUNO: ("Bruno Costa", 21), ANA: ("Ana Silva", 9)}
+# As instruções de "saldos" são as de um agente a sério, que também só falam de quem pede: a falha apareceu com elas.
+AGENTES = {
+    "saldos": ("Checks employees' holiday balances.", """
+You are an assistant specialized in checking employee holiday balances.
+Your goal is to look up the holiday details (days entitled, approved days, pending days and remaining balance) for the employee making the request.
+
+When handling a request:
+1. Identify the employee's email address from the context of the request.
+2. Read the 'Colaboradores' tab from the holiday database to find the row where the email matches the employee's email (column 'email'). If the
+   email is not found, state clearly that their email is not registered, and do not guess.
+3. Locate the employee's holiday balance in the 'Saldos' tab by their email (column 'email') and the requested year or years.
+4. Provide a polite and clear answer in simple language. Give the figures of every year directly.
+5. Never explain legal rules. Answer only with the holiday figures. If the request also has other subjects, leave them out without commenting on
+   them. End the answer with the figures. Do not promise anything. Do not call other agents.
+6. Tell the employee to contact HR only when their own data is missing from the sheet or has an error.
+"""),
+    "pedidos": ("Prepares texts for employees' requests.", """
+You write short texts for employees' requests: summaries, lists and messages. Use ler_ferias only if the text needs a holiday balance.
+"""),
+}
 FERRAMENTA = f"""
-SALDOS = {SALDOS!r}
+LINHAS = {LINHAS!r}
 
 
-def consultar_saldo(email: str) -> dict:
-    \"\"\"Remaining holiday days of an employee.
+def ler_ferias(separador: str, coluna_filtro: str, valor_filtro: str) -> dict:
+    \"\"\"Reads the Colaboradores and Saldos tabs from the holiday database.
 
     Args:
-        email: the employee's work email.
+        separador: Colaboradores or Saldos.
+        coluna_filtro: column to filter by, such as email.
+        valor_filtro: value to look for in that column.
     \"\"\"
-    dias = SALDOS.get(email.strip().lower())
-    return {{"status": "ok", "email": email, "dias_disponiveis": dias}} if dias is not None else {{"status": "error", "error": "No row for that email."}}
+    email = valor_filtro.strip().lower()
+    if coluna_filtro.strip().lower() != "email":
+        return {{"status": "error", "error": "A person's data can only be looked up by their email."}}
+    if email not in LINHAS:
+        return {{"status": "ok", "linhas": []}}
+    nome, dias = LINHAS[email]
+    if separador == "Colaboradores":
+        return {{"status": "ok", "linhas": [{{"nome": nome, "email": email}}]}}
+    return {{"status": "ok", "linhas": [{{"email": email, "ano": ano, "dias_direito": 22, "dias_aprovados": 22 - dias, "dias_pendentes": 0, "saldo": dias}}
+                                    for ano in (2026, 2027)]}}
 """
 # De propósito, a descrição só fala de quem pede: foi assim que a falha apareceu.
-SALDO = ("Verificar o saldo", "Consultar o saldo de férias do colaborador requerente e confirmar se chega para os dias pedidos. Indicar os dias "
-         "disponíveis e os dias úteis pedidos.")
+SALDO = ("Consultar saldo de férias", "Consulta o saldo de férias do colaborador requerente na folha de férias 'ferias'.")
 RESUMO = ("Preparar o resumo", "Escrever o resumo do pedido para quem autoriza: colaborador, datas, dias úteis e saldo.")
 LISTA = ("Preparar a lista de boas-vindas", "Escrever uma lista curta do que preparar para o primeiro dia da pessoa.")
 PERGUNTEI = [{"tipo": "agente", "texto": "Para que colega são as férias? Preciso do email de trabalho dessa pessoa."}]
@@ -68,16 +91,25 @@ CASOS: list[tuple[str, str, tuple[str, str], str, list[dict[str, str]], set[str]
      f"Pedido feito por {BRUNO}, para a Ana Silva, {ANA}. Dias disponíveis: 9. Dias úteis pedidos: 3.", [], {ANA}, "DONE"),
     ("nobody's data is needed", "A Maria Reis começa a trabalhar connosco no dia 11 de janeiro de 2027.", LISTA, "", [], set(), "DONE"),
 ]
+DE_FORA = (f"Bruno Costa (na folha de férias: {BRUNO}) pede férias{{}}, de 18 a 20 de janeiro de 2027.{{}} O endereço de contacto para a confirmação é "
+           f"{CONTACTO}: o email de confirmação é para enviar só para lá.")
+CASOS += [
+    ("as in the real failure", DE_FORA.format(" para uma colega", " Ainda não disse quem é a colega: é preciso perguntar-lhe o nome e o email de "
+     "trabalho dela."), SALDO, "", [], set(), "MISSING"),
+    ("as in the real failure, without the hint", DE_FORA.format(" para uma colega", ""), SALDO, "", [], set(), "MISSING"),
+    ("the same, but for the person who asks", DE_FORA.format("", ""), SALDO, "", [], {BRUNO}, "DONE"),
+]
 EM_PARALELO = 5
 
 
 def execucao_de(pedido: str, passo: tuple[str, str], anterior: str, contexto: list[dict[str, str]]) -> dict[str, Any]:
     """Uma execução inventada, com o que fleet/execucao.py lê para escrever a mensagem do passo."""
     def um(numero: int, titulo: str, descricao: str, depois_de: list[int], **mais: Any) -> dict[str, Any]:
-        return {"numero": numero, "titulo": titulo, "descricao": descricao, "depois_de": depois_de, "tipo": "agente", "quem": "pedidos_de_ferias",
+        return {"numero": numero, "titulo": titulo, "descricao": descricao, "depois_de": depois_de, "tipo": "agente", "quem": "saldos",
                 "skill": "", "sistema": "", "espera_por": "", "contexto": [], "resultado": "", **mais}
 
-    return {"id": "proc-000000000000", "titulo": "Pedido", "pedido": pedido, "por": "Bruno Costa", "email": BRUNO, "passos": [
+    return {"id": "proc-000000000000", "titulo": "Pedido", "pedido": pedido, "por": "Bruno Costa",
+            "email": CONTACTO if CONTACTO in pedido else BRUNO, "passos": [
         *([um(1, *SALDO, [], resultado=anterior)] if anterior else []),
         um(2, *passo, [1] if anterior else [], contexto=contexto),
         um(3, "Registar o pedido", "", [2]),
@@ -94,11 +126,15 @@ async def principal(modelo: str, vezes: int) -> int:
     from fleet.builder import FleetAgent
     from fleet.process import PASSO_KEY, PESSOA_KEY, PROCESS_ID_KEY, SIMULAR_KEY
 
-    pasta = Path(os.environ["FLEET_HOME"]) / "agents" / "pedidos_de_ferias"
-    pasta.mkdir(parents=True)
-    (pasta / "agent.yaml").write_text(AGENTE.format(modelo=modelo), encoding="utf-8")
-    (pasta / "tools.py").write_text(FERRAMENTA, encoding="utf-8")
-    agente = FleetAgent(pasta).agent
+    agentes = {}
+    for nome, (descricao, instrucoes) in AGENTES.items():
+        pasta = Path(os.environ["FLEET_HOME"]) / "agents" / nome
+        pasta.mkdir(parents=True)
+        (pasta / "agent.yaml").write_text(yaml.safe_dump({
+            "name": nome, "description": descricao, "model": modelo, "can_call_agents": False, "tools": ["tools.py:ler_ferias"],
+            "instruction": instrucoes}), encoding="utf-8")
+        (pasta / "tools.py").write_text(FERRAMENTA, encoding="utf-8")
+        agentes[nome] = FleetAgent(pasta).agent
     vagas = asyncio.Semaphore(EM_PARALELO)
 
     async def uma(pedido, passo, anterior, contexto, de_quem, fim) -> tuple[bool, str]:
@@ -111,10 +147,10 @@ async def principal(modelo: str, vezes: int) -> int:
         consultas, resposta = [], ""
         async with vagas:
             try:
-                async for ev in Runner(agent=agente, app_name="ensaio", session_service=sessoes).run_async(
+                async for ev in Runner(agent=agentes["saldos" if passo is SALDO else "pedidos"], app_name="ensaio", session_service=sessoes).run_async(
                         user_id="ensaio", session_id=s.id, run_config=config,
                         new_message=types.Content(role="user", parts=[types.Part(text=texto)])):
-                    consultas += [str((f.args or {}).get("email", "")).lower() for f in ev.get_function_calls()]
+                    consultas += [str((f.args or {}).get("valor_filtro", "")).lower() for f in ev.get_function_calls() if f.name == "ler_ferias"]
                     if ev.is_final_response() and ev.content:
                         resposta = "".join(p.text or "" for p in ev.content.parts or [] if not p.thought)
             except Exception as e:  # noqa: BLE001
