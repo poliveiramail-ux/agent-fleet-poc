@@ -136,9 +136,16 @@ def ferramenta(em_teste: bool, eventos: Any):
         seguinte = ("If the message has nothing else to handle, answer now with the confirmation. If it does, handle the rest: the platform "
                     "puts the confirmation before an area's answer.")
         inventada = next((x for x in DE_TESTE if x["referencia"] == ref), None) if em_teste else None
-        if inventada or metadado(config, SIMULAR_KEY):
+        if inventada or em_teste or metadado(config, SIMULAR_KEY):  # num teste nunca se grava
             if inventada and inventada["tipo"] == espera.AUTORIZACAO and not decidiu:
                 return {"status": "error", "error": f"The question {ref} needs a clear yes or no."}
+            if not inventada:
+                try:
+                    r = await asyncio.to_thread(espera.pedir, "de", email=metadado(config, PESSOA_KEY), referencias=[ref])
+                except (espera.NaoPode, espera.Indisponivel) as e:
+                    return {"status": "error", "error": f"Not recorded. {e} Say so."}
+                if ref in r["citadas"]:
+                    return {"status": "error", "error": f"Not recorded. The question {ref} {r['citadas'][ref]}. Say so."}
             status = "simulado"
         else:
             try:

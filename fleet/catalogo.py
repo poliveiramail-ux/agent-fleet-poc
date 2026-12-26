@@ -675,7 +675,7 @@ def _build_perguntar(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[..., A
             pedido: what the requester asked, in their own words.
             mensagem: your whole reply to the requester, in their language: everything you can already answer, what was asked to
                 whom, and that the request waits. Write [number] where the number of the request goes and [deadline] where the
-                date until which it waits goes: the platform fills them in.
+                date until which it waits goes: the platform fills them in. Don't promise to tell them when there is an answer.
 
         Returns:
             status. After ok, the requester gets your mensagem and you are done: nothing was authorised or done yet.
