@@ -35,6 +35,7 @@ from google.adk.tools import ToolContext
 from . import acesso, entradas, identidade
 from .events import get_event_logger
 from .fontes import Fonte, obter_fonte
+from .process import orienta
 from .texto import normalize, tokens
 
 logger = logging.getLogger(__name__)
@@ -192,7 +193,7 @@ def _build_sheet_ler(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[..., A
         por_email = bool(coluna_filtro) and identidade.coluna_de_email(coluna_filtro)
         pode = _acesso(fonte, ctx, tool_context)
         if coluna_filtro:
-            if erro := identidade.erro_de_procura(cabecalho, coluna_filtro, valor_filtro):
+            if erro := identidade.erro_de_procura(cabecalho, coluna_filtro, valor_filtro, tool_context.state):
                 return {"status": "erro", "erro": erro}
         if erro := pode.erro_ao_ler(cabecalho, coluna_filtro, valor_filtro):
             ctx.log(tool_context, "acesso_recusado", f"{fonte.nome}/{separador}")
@@ -241,7 +242,8 @@ def _build_sheet_acrescentar(cfg: dict[str, Any], ctx: Contexto) -> list[Callabl
         if emails and any(valores.get(c) for c in identidade.colunas_de_nome(cabecalho)) and not any(
                 identidade.email_de(valores.get(c)) for c in emails):
             return {"status": "erro", "erro": (
-                f"People are identified by email, never by name: fill in '{emails[0]}' too. If you don't have it, ask for it.")}
+                f"People are identified by email, never by name: fill in '{emails[0]}' too."
+                + orienta(tool_context.state, "If you don't have it, ask for it."))}
         if erro := _acesso(fonte, ctx, tool_context).erro_ao_escrever(cabecalho, None, valores):
             return {"status": "erro", "erro": erro}
         if ctx.simular:
@@ -289,7 +291,7 @@ def _build_sheet_atualizar(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[
             return {"status": "erro", "erro": str(e)}
         if coluna_chave not in cabecalho or any(k not in cabecalho for k in alteracoes):
             return {"status": "erro", "erro": f"Existing columns: {cabecalho}"}
-        if erro := identidade.erro_de_procura(cabecalho, coluna_chave, valor_chave):
+        if erro := identidade.erro_de_procura(cabecalho, coluna_chave, valor_chave, tool_context.state):
             return {"status": "erro", "erro": erro}
         encontradas = [i for i, r in enumerate(linhas) if _same(r.get(coluna_chave, ""), valor_chave)]
         if len(encontradas) != 1:
@@ -686,8 +688,8 @@ def _build_perguntar(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[..., A
 
         estado = tool_context.state
         if estado.get(PASSO_KEY):
-            return {"status": "erro", "erro": "This is a step of a process: the platform asks people in the steps meant for that. "
-                    "Say in your answer what is missing."}
+            return {"status": "erro", "erro": "This is a step of a process: the platform asks people in the steps meant for that."
+                    + orienta(estado, "Say in your answer what is missing.")}
         if falta := [m for m in ("[number]", "[deadline]") if m not in mensagem]:
             return {"status": "erro", "erro": f"Nothing was asked: mensagem has to say {' and '.join(falta)}, written exactly like that."}
         lingua = str(estado.get(LINGUA_KEY) or "") or da_pergunta(pedido) or da_pergunta(mensagem)
@@ -699,7 +701,7 @@ def _build_perguntar(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[..., A
         except espera.NaoPode as e:
             return {"status": "erro", "erro": str(e)}
         except espera.Indisponivel as e:
-            return {"status": "erro", "erro": f"Nothing was asked. {e} Say that the request couldn't go on and to try again later."}
+            return {"status": "erro", "erro": f"Nothing was asked. {e}" + orienta(estado, "Say that the request couldn't go on and to try again later.")}
         for x in r["perguntas"]:
             ctx.log(tool_context, "pergunta_a_espera", f"{x['referencia']} ({x['tipo']}) {x['a_quem']}: {x['pergunta']}")
         return {"status": "ok", "numero": r["numero"], "referencias": [x["referencia"] for x in r["perguntas"]],

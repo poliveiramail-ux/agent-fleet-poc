@@ -51,7 +51,7 @@ from .events import get_event_logger
 from .identidade import email_de
 from .paths import home
 from .process import (CANAL_KEY, LINGUA_KEY, PESSOA_KEY, PROCESS_ID_KEY, SIMULAR_KEY, cadeia_de_chamadas, current_process_id,
-                      ensure_process_id, lingua_valida, metadado, new_process_id)
+                      ensure_process_id, lingua_valida, metadado, new_process_id, orienta)
 from .protocolo import CALL_TIMEOUT, Desistiu, Resposta
 from .texto import normalize, texto_de
 
@@ -78,15 +78,15 @@ How you work:
 4. If you can't tell which area owns it, ask the employee ONE short question.
 5. If areas_disponiveis shows that no area handles what the employee asks, there are two steps, in this order:
    a) call registar_sem_dono;
-   b) only after it returns, write your reply: say only that there is no information you can use to answer it. Never say that it was logged, that
-      no area handles it, or what the areas do handle.
+   b) only after it returns, write your reply: say plainly that no area handles it and that the request was logged, and list what the areas do
+      handle. Never say that a request was logged unless registar_sem_dono confirmed it for this message.
    Anything the employee wants to know or to have done is a request, also when it is written as a question ("Can you tell me...?") and also when
    it has nothing to do with work. The only messages you don't log are a greeting, a thank you, and a question about this chat
    itself ("What can you do?").
    Never make up an answer, and don't tell the employee to contact a person or a service: you don't know if it exists.
 6. When the area answers, the platform gives its answer to the employee: you are done. When you do write
    (rules 4 and 5, or an area that can't be reached), do not talk about agents, tools, tests or the platform, nor
-   about requests being logged or whether anyone was or will be notified. Never promise that a request that no area
+   about where a request is logged or whether anyone was or will be notified. Never promise that a request that no area
    handles will be passed on or dealt with.
 7. A request about another person's data, to look it up, add to it or change it: you don't decide. Pass it on as it is: the area's own rules
    say whether it can be done. If that person's email is missing, pass it on all the same, without asking for it: the area asks if it needs it.
@@ -97,6 +97,14 @@ How you work:
 9. When you write the reference of a question, copy it character by character from the message or from the list of waiting questions. Never add or
    remove digits or zeros.
 """.strip() + "\n" + lingua.INSTRUCAO
+
+# A do agente que é a receção do chat. A de cima é a da receção interna, que serve até este ser aprovado.
+INSTRUCAO_DO_AGENTE = INSTRUCAO.removesuffix(lingua.INSTRUCAO).strip().replace(
+    """   b) only after it returns, write your reply: say plainly that no area handles it and that the request was logged, and list what the areas do
+      handle. Never say that a request was logged unless registar_sem_dono confirmed it for this message.
+""", """   b) only after it returns, write your reply: say only that there is no information you can use to answer it. Never say that it was logged, that
+      no area handles it, or what the areas do handle.
+""")
 
 
 # --- áreas em produção ---------------------------------------------------------------
@@ -322,18 +330,18 @@ def _ferramenta_sem_dono(events: Any, nome_rececao: str, stages: str):
         original = texto_de(getattr(tool_context, "user_content", None)) or pedido
         # A lista das áreas vem noutra língua, e o modelo às vezes seguia-a.
         na_lingua = lingua.da_pergunta(original) or lingua_valida(language) or "the language of their message"
-        seguinte = (f"Write your whole reply in {na_lingua}: the employee wrote \"{original}\". Say only that there is "
-                    "no information you can use to answer this. Don't say that it was logged.")
+        seguinte = orienta(estado, f"Write your whole reply in {na_lingua}: the employee wrote \"{original}\". Say that no area handles "
+                    "this and that the request was logged, and what the areas do handle, translated if needed.").strip()
         chave = f"temp:fleet_sem_dono:{tool_context.invocation_id}"
         if not estado.get(chave):  # uma linha por mensagem
             estado[chave] = True
             detalhe, pid = pedido.strip(), current_process_id(tool_context) or ""
             events.log(pendentes.SEM_DONO, detalhe, tool_context=tool_context)
             if stages != STAGE_PRODUCAO:
-                return {"status": "simulado", "o_que_faria": "Log the request as one that no area handles", "next": seguinte}
+                return {"status": "simulado", "o_que_faria": "Log the request as one that no area handles", **({"next": seguinte} if seguinte else {})}
             # Sem área: nenhuma o recebeu. O número do processo leva a quem pediu, na Monitorização.
             await asyncio.to_thread(pendentes.registar, pendentes.SEM_DONO, "", nome_rececao, detalhe, pid)
-        return {"status": "ok", "next": seguinte}
+        return {"status": "ok", **({"next": seguinte} if seguinte else {})}
 
     return registar_sem_dono
 

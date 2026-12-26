@@ -33,7 +33,7 @@ from typing import Any
 
 import yaml
 
-from . import cache_ficheiros, ciclo, respostas
+from . import cache_ficheiros, ciclo, regras, respostas
 from .fontes import Fonte, carregar_fontes
 from .identidade import EMAIL, email_de
 from .texto import normalize
@@ -100,8 +100,7 @@ How you work:
    request to the area that owns the main action: its main agent asks the others itself.
 4. If you hesitate between areas, use enviar_para_triagem and say that a person will route it.
 5. If no area handles it, use registar_sem_dono. Then tell the sender only that there is no information you can use to answer it. Never say
-   that it was logged, or that no area handles it. Never make up an answer, and don't tell the sender to
-   contact a person or a service: you don't know if it exists.
+   that it was logged, or that no area handles it. Never make up an answer, and don't tell the sender to contact a person or a service: you don't know if it exists.
 
 Your reply is what the sender gets by email, and nothing happens after it. When the areas' answers cover the
 request, finish with entregar_respostas: the sender gets them word for word, so don't write them again.
@@ -207,6 +206,7 @@ def definicao_principal(area: str, aprovador: str = "", testes: list[dict[str, s
         "papel": PRINCIPAL,
         "model": os.environ.get("FLEET_DEFAULT_MODEL", DEFAULT_MODEL),
         "instruction": INSTRUCAO_PRINCIPAL.format(area=area) + "\n",
+        "regras": regras.comuns(PRINCIPAL),
         "capabilities": [area],
         "ferramentas": [],
         "can_call_agents": True,
@@ -332,6 +332,7 @@ def _definicao_rececao(nome: str, descricao: str, instrucao: str, capacidade: st
         "papel": RECECAO,
         "model": os.environ.get("FLEET_DEFAULT_MODEL", DEFAULT_MODEL),
         "instruction": f"{instrucao}\n\n{respostas.INSTRUCAO}\n",
+        "regras": regras.comuns(RECECAO),
         "capabilities": [capacidade],
         "ferramentas": [],
         "can_call_agents": True,
@@ -351,9 +352,9 @@ def _rececao_da_caixa(fonte: Fonte, linha: dict[str, Any] | None) -> dict[str, A
 
 
 def _rececao_do_chat(area: str, linha: dict[str, Any] | None) -> dict[str, Any]:
-    from . import chat, lingua
+    from . import chat
 
-    instrucao = chat.INSTRUCAO.removesuffix(lingua.INSTRUCAO).strip().replace("{canal}", chat.DESCRICAO)  # a língua junta-se a todos
+    instrucao = chat.INSTRUCAO_DO_AGENTE.replace("{canal}", chat.DESCRICAO)
     return _definicao_rececao(
         NOME_RECECAO_CHAT, "Reception of the employee chat: passes each request to the main agent of the area that handles it, and "
         "records the answers to the questions that wait for a person.",
@@ -400,7 +401,7 @@ def _manter_rececoes(validas: dict[str, dict[str, Any]]) -> list[str]:
             continue
         atual = comp.definicao()
         if comp.estado() == ciclo.RETIRADO or not e_rececao(comp) or d == atual or (
-                comp.em_producao and all(d[k] == atual.get(k) for k in ("instruction", "description", "recebe_respostas"))):
+                comp.em_producao and all(d[k] == atual.get(k) for k in ("instruction", "regras", "description", "recebe_respostas"))):
             continue
         d["model"] = atual.get("model", d["model"])
         if d == atual:

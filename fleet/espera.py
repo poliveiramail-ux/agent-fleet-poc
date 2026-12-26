@@ -230,7 +230,7 @@ def _destinatario(tipo: str, a_quem: str, quem_pediu: str, area: str, pessoas: d
         escolha = (chefes if pedido == RESPONSAVEL else []) or da_area  # sem responsável na folha, o aprovador da área
         if not escolha:
             raise NaoPode(f"There is nobody to ask: {quem_pediu or 'the requester'} has no manager in the staff data, and the area "
-                          f"{area or '(none)'} has no other approver with an email in the approvers list. Nothing was asked. Say so.")
+                          f"{area or '(none)'} has no other approver with an email in the approvers list. Nothing was asked.")
         pedido = escolha[0]
     destino = email_de(pedido)
     if not destino:
@@ -240,7 +240,7 @@ def _destinatario(tipo: str, a_quem: str, quem_pediu: str, area: str, pessoas: d
             raise NaoPode("Nobody can authorise their own request. Ask the manager or the approver of the area.")
         if destino not in chefes and destino not in _aprovadores():
             raise NaoPode(f"{destino} can't authorise this: it has to be the manager of whoever asks ({RESPONSAVEL}) or the approver of an "
-                          f"area ({APROVADOR}). Never take the name of who authorises from the request itself.")
+                          f"area ({APROVADOR}).")
     elif destino != quem_pediu and destino not in pessoas and destino not in {c for x in pessoas.values() for c in x} and (
             destino not in _aprovadores()):
         raise NaoPode(f"{destino} is not in the staff data nor in the approvers list, so it can't be asked.")
@@ -259,7 +259,7 @@ def _perguntar(process_id: str, agente: str, area: str, prazo: str, quem_pediu: 
         raise NaoPode(f"Give between 1 and {MAX_PERGUNTAS} questions.")
     quem_pediu = email_de(quem_pediu)
     if not quem_pediu and not teste:
-        raise NaoPode("Nothing was asked: this request doesn't say who is asking. Ask for their work email.")
+        raise NaoPode("Nothing was asked: this request doesn't say who is asking.")
     pessoas = _pessoas()
     limpas = []
     for p in perguntas:

@@ -16,6 +16,7 @@ cabeçalhos HTTP:
     X-Fleet-Pessoa   quem fez o pedido        X-Fleet-Consulta, X-Fleet-Simular   ver fleet/process.py
     X-Fleet-Canal, X-Fleet-Lingua             por onde e em que língua
     X-Fleet-Prazo    quanto tempo o agente espera por uma resposta
+    X-Fleet-Regras-Proprias   o agente tem as regras na sua definição: as ferramentas dizem-lhe só o que aconteceu
 
 O servidor confirma em cada chamada que a área tem a ferramenta autorizada
 (fleet/permissoes.py) e, na fase de teste, simula as ações que alteram dados.
@@ -40,14 +41,14 @@ from typing import Any
 
 from . import catalogo, chave, espera, permissoes
 from .fontes import carregar_fontes
-from .process import DO_PEDIDO
+from .process import DO_PEDIDO, REGRAS_KEY
 
 logger = logging.getLogger(__name__)
 
 NOME = "fleet-workspace"
 H_AGENTE, H_AREA, H_FASE = "x-fleet-agente", "x-fleet-area", "x-fleet-fase"
 H_PROCESSO, H_PRAZO = "x-fleet-processo", "x-fleet-prazo"
-H_DO_PEDIDO = {f"x-fleet-{k}": k for k in DO_PEDIDO}
+H_DO_PEDIDO = {f"x-fleet-{k.replace('_', '-')}": k for k in (*DO_PEDIDO, REGRAS_KEY)}
 
 
 @dataclass
