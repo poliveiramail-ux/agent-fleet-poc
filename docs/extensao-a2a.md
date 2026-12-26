@@ -18,8 +18,7 @@ What the platform adds to an A2A request so that a chain of agents works as one.
 | `cadeia` | The agents the request already went through, separated by commas: none is called again |
 | `pessoa` | Who made the request, `Name <email>` |
 | `canal` | Where the request came from (chat, email) |
-| `lingua` | The language the person wrote in, in English |
-| `parte` | `1`: this is one part of a request; the caller handles the rest |
+| `lingua` | The language the person wrote in, in English, for the dates the platform writes |
 | `passo` | The step of a process the platform gave this agent |
 | `consulta` | `1`: another agent of a process asks for help; no data may be changed |
 | `simular` | `1`: the request comes from a test; no data is changed |

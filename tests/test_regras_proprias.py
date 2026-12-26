@@ -1,4 +1,4 @@
-"""Um agente com o campo `regras`: a plataforma não lhe junta instruções nem mexe no que ele escreve (Pedro, 2026-12-26)."""
+"""As regras de cada agente estão no campo `regras` da definição: a plataforma não lhe junta instruções nem mexe no que ele escreve (Pedro, 2026-12-26)."""
 
 import inspect
 from types import SimpleNamespace
@@ -10,7 +10,7 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from test_criador_ciclo import _call, _text
 
-from fleet import a2a_tools, areas, builder, cache_ficheiros, caminhos, lingua, pendentes, registry_client, regras, respostas, revisao
+from fleet import a2a_tools, areas, cache_ficheiros, caminhos, pendentes, registry_client, regras, respostas
 from fleet.a2a_tools import Resposta
 from fleet.agent_card import build_card_dict
 from fleet.builder import FleetAgent
@@ -26,13 +26,6 @@ def casa(tmp_path, monkeypatch):
     monkeypatch.setenv("FLEET_EVENTS_FILE", str(tmp_path / "events.csv"))
     cache_ficheiros.limpar()
 
-    def nada_disto(*a, **k):
-        raise AssertionError("a plataforma mexeu na resposta")
-
-    monkeypatch.setattr(lingua, "corrigir", nada_disto)
-    monkeypatch.setattr(lingua, "do_pedido", nada_disto)
-    for nome in ("rever", "rever_nota", "escolher", "o_que_falta"):
-        monkeypatch.setattr(revisao, nome, nada_disto)
     yield tmp_path
     cache_ficheiros.limpar()
 
@@ -86,10 +79,9 @@ async def test_o_principal_escreve_a_resposta_e_a_plataforma_nao_lhe_toca(casa, 
     assert feitas[1].response == {"status": "ok", "agent": "saldos", "area": "Férias", "response": "Tem 4 dias.", "not_covered": ["o pneu"]}
     assert feitas[2].response == {"status": "ok"} and len(pendentes.listar_locais()) == 1
     # As regras são as da definição, e não há outras.
-    assert regras.PERGUNTAS.strip() in instrucoes and builder.PRINCIPAL_INSTRUCTION.strip() not in instrucoes
+    assert instrucoes.startswith(fa.config.instruction.strip() + "\n\n" + fa.config.regras.strip()) and regras.PERGUNTAS.strip() in instrucoes
     [chamar] = [t for t in fa.agent.tools if getattr(t, "__name__", "") == "call_agent"]
     assert "language" not in inspect.signature(chamar).parameters and "The person writes in" in instrucoes
-    assert not {"entregar_respostas"} & {getattr(t, "__name__", "") for t in fa.agent.tools}
 
 
 async def test_a_linha_not_covered_nao_chega_a_uma_pessoa(casa):
@@ -109,7 +101,7 @@ async def test_a_rececao_e_que_ve_se_um_sim_tem_uma_condicao(monkeypatch):
     ctx = SimpleNamespace(state={}, invocation_id="i", run_config=SimpleNamespace(custom_metadata={}))
     respostas.comecar(ctx, "TES-0000-1: autorizo, mas só três dias")
     eventos = SimpleNamespace(log=lambda *a, **k: None)
-    gravar = respostas.ferramenta(True, eventos, True)
+    gravar = respostas.ferramenta(True, eventos)
     assert await gravar("TES-0000-1", "yes", "autorizo", ctx) == {"status": "simulado", "referencia": "TES-0000-1"}
     # O que confirma quem respondeu e a quê fica na plataforma.
     assert "copied exactly" in (await gravar("TES-0000-1", "yes", "sim, claro", ctx))["error"]
@@ -136,5 +128,50 @@ def test_um_agente_visto_numa_mensagem_pode_chamar_se_noutra_da_mesma_conversa()
 def test_os_caminhos_nao_levam_palavras_de_pedidos_de_outras_pessoas(casa):
     cartao = build_card_dict(AgentConfig(name="lei", description="Explica a lei", area="Jurídico", capabilities=["lei"]), [])
     caminhos.guardar("principal_a", "producao", "lei", "faltas por morte de um familiar", cartao)
-    assert "Explica a lei" in caminhos.instrucao("principal_a", "producao", True)
-    assert "familiar" not in caminhos.instrucao("principal_a", "producao", True)
+    assert "Explica a lei" in caminhos.instrucao("principal_a", "producao")
+    assert "familiar" not in caminhos.instrucao("principal_a", "producao")
+
+
+@pytest.mark.parametrize("papel", ["especialista", "principal", "rececao"])
+def test_a_plataforma_nao_junta_nenhuma_regra(casa, papel):
+    d = {"name": f"a_{papel}", "description": "x", "area": "RH", "papel": papel, "instruction": "Responde sempre em Português e Inglês."}
+    assert agente(casa, d, Principal()).agent.instruction.strip() == d["instruction"]
+    assert agente(casa, {**d, "regras": "As minhas."}, Principal()).agent.instruction.strip() == d["instruction"] + "\n\nAs minhas."
+
+
+def test_o_que_um_especialista_nao_cobre_nao_chega_a_pessoa():
+    texto, falta = a2a_tools.separar_por_cobrir("Tem 4 dias.\n\n**NOT COVERED: passar dias para o ano seguinte**\nNOT COVERED: subsídio\n")
+    assert texto == "Tem 4 dias." and falta == ["passar dias para o ano seguinte", "subsídio"]
+    assert a2a_tools.separar_por_cobrir("Tem 4 dias.") == ("Tem 4 dias.", [])
+    for nada in ("none", "nenhuma parte", "nenhuma parte do pedido ficou fora do meu âmbito.",
+                 "none of the parts of this request fall outside my job", "nothing; the whole question is about holidays.",
+                 "none. The whole request is about holidays.", "none identified; the whole question is about holidays."):
+        assert a2a_tools.separar_por_cobrir(f"Tem 4 dias.\nNOT COVERED: {nada}") == ("Tem 4 dias.", [])
+    for parte in ("no pay for days left", "nothing about the salary date, which is outside my area",
+                  "nada sobre o portátil: está fora da minha área", "nenhuma parte ficou fora, exceto a data do salário"):
+        assert a2a_tools.separar_por_cobrir(f"Tem 4.\nNOT COVERED: {parte}")[1] == [parte]
+
+
+async def test_chamadas_em_paralelo_ficam_cada_uma_com_o_seu_resultado():
+    from google.genai import types
+
+    class Paralelo(BaseLlm):
+        model: str = "paralelo"
+
+        async def generate_content_async(self, llm_request, stream=False):
+            if any(p.function_response for p in llm_request.contents[-1].parts):
+                yield _text("fim")
+                return
+            r = _call("ver", {"n": 1})
+            r.content.parts += _call("ver", {"n": 2}).content.parts
+            yield r
+
+    def ver(n: int) -> dict:
+        """Vê."""
+        return {"status": f"s{n}"}
+
+    from google.adk.agents import LlmAgent
+
+    agente = LlmAgent(name="a", model=Paralelo(), tools=[ver])
+    r = await conversar(Runner(app_name="t", agent=agente, session_service=InMemorySessionService()), "?", "s", "u")
+    assert [(f["args"]["n"], f["status"]) for f in r["ferramentas"]] == [(1, "s1"), (2, "s2")]

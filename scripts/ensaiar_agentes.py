@@ -1,14 +1,12 @@
-"""Compares, with the real model, the agents as they are today with the same agents after the rules moved into their definitions.
+"""Tries the published agents with the real model, on 12 kinds of conversation, from the chat and from the inbox.
 
-    python scripts/ensaiar_passagem.py --env C:/path/.env --publicado C:/path/publicado --modo hoje --repeticoes 10 --saida hoje.jsonl
-    python scripts/ensaiar_passagem.py --env C:/path/.env --publicado C:/path/publicado --modo novo --repeticoes 20 --saida novo.jsonl
+    python scripts/ensaiar_agentes.py --env C:/path/.env --publicado C:/path/publicado --repeticoes 10 --saida out.jsonl
 
 It runs apart from the platform, in a temporary FLEET_HOME: the published agents and skills are only copied from --publicado. Everything goes over A2A
 as in production (chat and email receptions, main agents, specialists), with an invented Sheet, an invented Labour Code and a local registry.
 No email is sent and nothing is written anywhere else. Only the model calls are real, and they are paid for: it stops at --limite USD.
 
---modo hoje: the definitions as published, and the internal chat reception. --modo novo: the same agents with scripts/passar_regras.py applied,
-and both receptions from the current templates.
+--modelos: the main agents and the receptions come from the templates in fleet/areas.py instead, to try a change before it is published.
 Each line of the output has the conversation, what each agent answered, what was logged, automatic checks, time and cost. Read the answers too:
 the checks don't see invented advice or a sentence that is missing.
 """
@@ -149,9 +147,9 @@ def _porta() -> int:
         return s.getsockname()[1]
 
 
-def preparar_casa(publicado: Path, modo: str) -> None:
-    """Uma casa temporária com os agentes e skills publicados, tal como estão ou com as regras na definição."""
-    from fleet import acesso, aprovadores, areas, cache_ficheiros, catalogo, ciclo  # noqa: F401
+def preparar_casa(publicado: Path, modelos: bool) -> None:
+    """Uma casa temporária com os agentes e skills publicados, tal como estão ou com os modelos de agora."""
+    from fleet import aprovadores, areas, cache_ficheiros, catalogo, ciclo
     from fleet.ciclo import ler_skill_md
 
     casa = Path(os.environ["FLEET_HOME"])
@@ -171,7 +169,7 @@ def preparar_casa(publicado: Path, modo: str) -> None:
     catalogo._kb_documents = lambda _id: LEI
     catalogo.responder_no_gmail = lambda id_, texto, simular=False: {"status": "ok", "para": ANA, "assunto": "Re"}
 
-    nomes = [*AGENTES, *([RECECAO_EMAIL] if modo == "hoje" else [])]
+    nomes = [*AGENTES, *([] if modelos else [RECECAO_EMAIL, RECECAO_CHAT])]
     for nome in nomes:
         shutil.copytree(publicado / "agents" / nome, casa / "agents" / nome, ignore=shutil.ignore_patterns("ciclo.json", "__pycache__"))
     for skill in sorted((publicado / "skills").glob("*/SKILL.md")) if (publicado / "skills").is_dir() else []:
@@ -195,13 +193,10 @@ def preparar_casa(publicado: Path, modo: str) -> None:
             aprovar(ciclo.SKILL, p.name)
     for nome in nomes:
         c = ciclo.Componente(ciclo.AGENTE, nome)
-        d = c.definicao()
-        if modo == "novo":
-            from scripts.passar_regras import nova_definicao
-
-            areas.gravar_definicao(c, nova_definicao(d))
+        if modelos and areas.e_principal(c):
+            areas.gravar_definicao(c, {**c.definicao(), **{k: areas.definicao_principal(c.area)[k] for k in ("instruction", "regras")}})
         aprovar(ciclo.AGENTE, nome)
-    if modo == "novo":
+    if modelos:
         areas.manter()  # cria as duas receções, pelos modelos de agora
         for nome in (RECECAO_EMAIL, RECECAO_CHAT):
             aprovar(ciclo.AGENTE, nome)
@@ -220,8 +215,8 @@ def _numeros(texto: str) -> set[str]:
     return {n for n in re.findall(r"\d+", re.sub(r"(?m)^NOT COVERED:.*$", "", texto)) if not re.fullmatch(r"20\d\d", n)}
 
 
-async def um_caso(plat: Any, conversas: Any, caso: tuple, i: int) -> dict[str, Any]:
-    from fleet import gatilhos, lingua, pendentes
+async def um_caso(plat: Any, caso: tuple, i: int) -> dict[str, Any]:
+    from fleet import chat, gatilhos, lingua, pendentes
 
     nome, canal, pessoa, mensagens, tem, nao, em, registos = caso
     t0, respostas, pids, conversa, erro = time.monotonic(), [], [], None, ""
@@ -232,7 +227,7 @@ async def um_caso(plat: Any, conversas: Any, caso: tuple, i: int) -> dict[str, A
                 respostas.append(r.get("resposta") or "")
                 pids.append(r.get("process_id") or "")
             else:
-                r = await conversas.mensagem(pessoa, "", texto, conversa)
+                r = await chat.mensagem(pessoa, "", texto, conversa)
                 conversa = r["conversa"]["id"]
                 respostas.append(r["mensagem"]["texto"])
                 pids.append(r["mensagem"].get("process_id") or "")
@@ -264,22 +259,21 @@ async def um_caso(plat: Any, conversas: Any, caso: tuple, i: int) -> dict[str, A
 
 
 async def main(args: argparse.Namespace) -> None:
-    from fleet.chat import Chat
     from fleet.plataforma import Plataforma
 
     gasto = contar(args.limite)
-    preparar_casa(Path(args.publicado), args.modo)
+    preparar_casa(Path(args.publicado), args.modelos)
     plat = Plataforma(host="127.0.0.1", registry_port=_porta(), portal_port=_porta(), base_port=args.porta, fases=("producao",))
     await plat.iniciar(portal=False, gatilhos=False)
-    print("Agents:", ", ".join(f"{n} ({'rules in its definition' if x.fleet_agent.regras_proprias else 'as today'})" for (n, _), x in plat.instancias.items()), flush=True)
+    print("Agents:", ", ".join(n for n, _ in plat.instancias), flush=True)
     if plat.erros:
         print("Errors at start:", plat.erros)
-    conversas, vagas = Chat(MODELO), asyncio.Semaphore(args.ao_mesmo_tempo)
+    vagas = asyncio.Semaphore(args.ao_mesmo_tempo)
     casos = [c for c in CASOS if re.search(args.casos, c[0])]
 
     async def um(i: int, caso: tuple) -> dict[str, Any]:
         async with vagas:
-            r = await um_caso(plat, conversas, caso, i)
+            r = await um_caso(plat, caso, i)
             with open(args.saida, "a", encoding="utf-8") as f:
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
             return r
@@ -300,13 +294,13 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--env", help="the .env with ANTHROPIC_API_KEY")
     p.add_argument("--publicado", required=True, help="the platform's publicado folder; it is only read")
-    p.add_argument("--modo", choices=("hoje", "novo"), required=True)
+    p.add_argument("--modelos", action="store_true", help="main agents and receptions from the templates in fleet/areas.py")
     p.add_argument("--repeticoes", type=int, default=1)
     p.add_argument("--casos", default="", help="only the cases whose name matches this expression")
     p.add_argument("--limite", type=float, default=0.5, help="USD")
     p.add_argument("--ao-mesmo-tempo", type=int, default=4)
     p.add_argument("--porta", type=int, default=18600)
-    p.add_argument("--saida", default="ensaio-passagem.jsonl")
+    p.add_argument("--saida", default="ensaio-agentes.jsonl")
     a = p.parse_args()
     if a.env:
         for linha in Path(a.env).read_text(encoding="utf-8").splitlines():
@@ -315,7 +309,7 @@ if __name__ == "__main__":
     for v in list(os.environ):
         if v.startswith(("FLEET_", "GOOGLE_", "AGENT_REGISTRY_")) or v.endswith("_SHEET_ID"):  # the real registry isn't touched
             os.environ.pop(v)
-    os.environ["FLEET_HOME"] = tempfile.mkdtemp(prefix="fleet-passagem-")
+    os.environ["FLEET_HOME"] = tempfile.mkdtemp(prefix="fleet-ensaio-")
     os.environ.update(FLEET_EVENTS_BACKEND="local", FLEET_EVENTS_FILE=str(Path(os.environ["FLEET_HOME"]) / "events.csv"), FLEET_DEFAULT_MODEL=MODELO,
                       FLEET_REGISTRY="local", REGISTRY_DATA_FILE=str(Path(os.environ["FLEET_HOME"]) / "registry.json"))
     asyncio.run(main(a))

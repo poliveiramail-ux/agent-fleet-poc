@@ -34,46 +34,30 @@ This guide summarises what is already implemented.
 
 ## Language of the replies
 
-Every reply, by email or in the chat, is only in the language of the question. It is a rule of the platform
-(`fleet/lingua.py`) for all agents and wins over an agent's own instructions, such as "always answer in two
-languages". The first agent says which language the person wrote in, and the platform passes it on with every
-A2A call, so it isn't lost when an agent rewords the request.
+Every reply, by email or in the chat, is only in the language of the question. It is one of the common rules in each agent's own definition
+([rules in the agents](regras-nos-agentes.md)): an agent that asks another says in the message which language the person wrote in. The
+platform translates nothing. It only recognises the language (`fleet/lingua.py`) to write the dates it fills in.
 
 ## Cross-area requests
 
-In an agent that has the common rules in its definition ([rules in the agents](regras-nos-agentes.md)), the agent does all of this by its own
-instructions, and writes the final reply. In an older one, the platform delivers and reviews the answers, as described here.
+The main agents and the receptions do all of this by their own instructions (`fleet/areas.py`), and write the final reply.
 
 - Whoever receives a request that touches several areas **orchestrates**: splits it, passes
   each part to the main agent of the area that owns the action or the data (not the
   requester's area), waits and combines the answers, saying which area gave each part. The
   process number follows every A2A call, so Monitoring shows the whole path.
-- The answers reach the requester **word for word**: the main agent finishes with `entregar_respostas`, and
-  the platform puts them together, each under its area when there are several. It only writes the reply
-  itself when it has to ask something, an agent failed, or a process was started. Otherwise, if it writes its own
-  version anyway, the requester still gets the answers as they came. If one agent
-  answered more than once, a review picks the answers that are enough to say everything, and they go whole.
-- A main agent that gets a part from **another area's main agent** answers only that part: it can't ask other areas or
-  log the rest as having no owner, because the one that passed it on takes care of that.
-  The email reception does the same, and in the chat the area's answer goes straight to the employee.
+- **Each main agent reviews and adjusts the text of its own area.** What other areas answered is copied, because they already reviewed theirs. The
+  platform doesn't review, translate or deliver any answer.
 - A request can have **any number of parts**: several areas, several specialists of the same area, several skills of
-  one agent. The main agent splits it, sends each agent only its part, gets first the answers that other parts depend
-  on, and is sent back when a part has no answer (`partes_sem_resposta`). If no area handles it, a note says so. If an area handles the
-  subject but its sources don't give that part, nothing is logged and the note says what the sources don't give.
+  one agent. The main agent splits it, sends each agent only its part and gets first the answers that other parts depend
+  on. If nobody can answer a part, the person is only told that there is no information to answer it.
 - A specialist that gets a part that isn't its job says so in a separate `NOT COVERED:` line. The platform takes it
-  out of the answer and tells the main agent.
-- **Each main agent reviews what its own area's specialists answer** before it uses it (`fleet/revisao.py`). From what the
-  A2A cards say each area does, it takes out sentences about other areas'
-  subjects, such as "I can't answer that" about something another area answers. It only deletes, never rewrites, and it
-  doesn't touch the other areas' answers. The event log keeps the original (`resposta_revista`).
-- The chat reception asks **one area at a time**, with the employee's message as they wrote it: that area's main
-  agent asks the others. The platform refuses a second area unless the first failed.
+  out of the answer and tells whoever asked (`not_covered`).
 - If it isn't sure which area is the owner, it asks the requester; if it can't (e.g. it
   came by email), it uses `enviar_para_triagem`: a `triagem` pending item is left for a person.
 - If no area handles the request, it uses `registar_sem_dono`: a `sem_dono` pending item
   in the `Pendentes` tab, which the portal lists in **Pending**, under "Requests no area handles". A person decides
-  there whether a new agent or skill makes sense. An agent is never created automatically because of it. Before logging, a model checks that the person really
-  asked for it.
+  there whether a new agent or skill makes sense. An agent is never created automatically because of it. The person isn't told about the log.
 - When the chat reception finds no area for a request, no main agent gets it, so the reception logs it itself: a
   `sem_dono` pending item with no area. Its process number leads to the conversation in Monitoring.
 - In the test phase these two tools are simulated (they don't write to the pending list).
@@ -104,8 +88,7 @@ instructions, and writes the final reply. In an older one, the platform delivers
   already in those questions or, failing that, the area's in the approvers Sheet. Until it is approved, it follows the template and those questions. If the area is not in the approvers Sheet, it stays as a draft.
 - It answers nothing itself. It picks the area that owns the request from the A2A cards in the
   registry and passes the email, with the sender's name and address, to that area's main agent. If the email mixes
-  areas, each one gets its part and the reply puts the answers together. Like a main agent, it gives the
-  answers word for word with `entregar_respostas`. The
+  areas, each one gets its part and the reply puts the answers together, copied as they came. The
   platform sends its answer as the reply, always to the address in From: a Reply-To is ignored,
   because the answer can have data of the person that From identifies. An automatic email (an out-of-office reply, a
   delivery failure) is never answered: it stays unread in the inbox for a person. A request that no area handles, or with a doubtful owner, is

@@ -124,8 +124,8 @@ def preparar(args: argparse.Namespace) -> dict[str, Any]:
     from google.adk.runners import Runner
     from google.adk.sessions import InMemorySessionService
 
-    from fleet import a2a_tools, acesso, cartoes, catalogo, chat, pendentes, registry_client, regras
-    from fleet.areas import INSTRUCAO_PRINCIPAL, INSTRUCAO_RECECAO
+    from fleet import a2a_tools, acesso, cartoes, catalogo, pendentes, registry_client, regras
+    from fleet.areas import INSTRUCAO_PRINCIPAL, INSTRUCAO_RECECAO, INSTRUCAO_RECECAO_CHAT
     from fleet.builder import FleetAgent
 
     casa = Path(os.environ["FLEET_HOME"])
@@ -164,12 +164,13 @@ def preparar(args: argparse.Namespace) -> dict[str, Any]:
     cartoes.areas_com_principal, cartoes.especialistas_da_area = areas_, especialistas
     registry_client.get_card = cartao
     a2a_tools.visivel = lambda *_: True
-    a2a_tools.enviar = chat.enviar = enviar
+    a2a_tools.enviar = enviar
 
     def agente(nome: str, d: dict[str, Any]) -> Runner:
         pasta = casa / "agents" / nome
         pasta.mkdir(parents=True)
         d = {"description": "Holidays (férias).", "area": "Férias", **d, "name": nome, "model": args.modelo, "gatilhos": [], "testes": []}
+        d["regras"] = regras.do_agente(d)
         (pasta / "agent.yaml").write_text(yaml.safe_dump(d, allow_unicode=True), encoding="utf-8")
         return Runner(app_name=nome, agent=FleetAgent(pasta).agent, session_service=InMemorySessionService())
 
@@ -195,7 +196,7 @@ def preparar(args: argparse.Namespace) -> dict[str, Any]:
                                                           "the area of whoever asks, in the Colaboradores tab, is RH", "registering new employees")),
         "principal": agente("principal_ferias", {"papel": "principal", "instruction": INSTRUCAO_PRINCIPAL.format(area="Férias")}),
         "rececao": agente("rececao_caixa", {"papel": "rececao", "area": "Receção", "instruction": INSTRUCAO_RECECAO.format(descricao="HR email inbox")}),
-        "chat": chat.Chat(model=args.modelo),
+        "chat": agente("rececao_chat", {"papel": "rececao", "area": "Receção", "instruction": INSTRUCAO_RECECAO_CHAT.replace("{canal}", "employee chat")}),
     }
 
 
@@ -221,14 +222,14 @@ async def main(args: argparse.Namespace) -> None:
     gastos, runners = contar(), preparar(args)
     vagas = asyncio.Semaphore(6)
 
-    async def um(i: int, caso: tuple) -> dict[str, Any]:
+    async def um(caso: tuple) -> dict[str, Any]:
         grupo, quem, pessoa, pergunta, tem, nao, pode = caso
         async with vagas:
             escrito, passado = [], []
             ESCRITO.set(escrito), PASSADO.set(passado)
             texto, meta = do_passo(pessoa, pergunta) if quem.endswith("_passo") else (pergunta, {PESSOA_KEY: pessoa})
             try:
-                r = await (runners[quem].pedido(pessoa, "", texto, f"c{i}") if quem == "chat" else conversar(runners[quem], texto, None, "a2a", meta))
+                r = await conversar(runners[quem], texto, None, "a2a", meta)
             except Exception as e:  # noqa: BLE001
                 r = {"resposta": "", "erro": f"{type(e).__name__}: {e}", "ferramentas": []}
         resposta = r["resposta"] or ""
@@ -239,7 +240,7 @@ async def main(args: argparse.Namespace) -> None:
                 "passado": passado, "ferramentas": [f"{f['nome']}:{f.get('args')}" for f in r["ferramentas"]]}
 
     casos = [c for c in CASOS if re.search(args.casos, c[0])]
-    linhas = await asyncio.gather(*(asyncio.create_task(um(i, c)) for i, c in enumerate(casos * args.repeticoes)))
+    linhas = await asyncio.gather(*(asyncio.create_task(um(c)) for c in casos * args.repeticoes))
     with open(args.saida, "w", encoding="utf-8") as f:
         f.writelines(json.dumps(x, ensure_ascii=False) + "\n" for x in linhas)
     for c in casos:

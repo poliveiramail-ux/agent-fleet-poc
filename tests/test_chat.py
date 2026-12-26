@@ -8,7 +8,7 @@ from typing import AsyncGenerator
 import httpx
 from google.adk.models import BaseLlm, LlmRequest, LlmResponse
 
-from fleet import ciclo
+from fleet import aprovadores, areas, ciclo
 from fleet.chat import areas_em_producao
 from test_criador_ciclo import AgenteFalso, CriadorFalso, _call, _text, free_port, home  # noqa: F401
 
@@ -22,16 +22,11 @@ class RececaoFalsa(BaseLlm):
         last = llm_request.contents[-1]
         fr = [p.function_response for p in last.parts if p.function_response]
         if not fr:
-            yield _call("areas_disponiveis", {})
-        elif fr[0].name == "areas_disponiveis":
-            lista = fr[0].response["areas"]
-            if not lista:
-                yield _text("No area handles this yet.")
-            else:
-                yield _call("perguntar_area", {"area": lista[0]["area"], "pedido": "Que faltas são justificadas?"})
+            yield _call("areas_da_organizacao", {})
+        elif fr[0].name == "areas_da_organizacao":
+            yield _call("call_agent", {"agent_name": fr[0].response["areas"][0]["principal"], "message": "Que faltas são justificadas?"})
         else:
-            r = fr[0].response
-            yield _text(f"{r.get('response') or r.get('error')} ({r.get('area', '')})")
+            yield _text(f"{fr[0].response.get('response') or fr[0].response.get('error')}")
 
 
 def fabrica(nome: str, stage: str) -> BaseLlm:
@@ -48,8 +43,10 @@ async def _aprovar(portal: httpx.AsyncClient) -> None:
     assert r.status_code == 200, r.text
 
 
-async def test_chat_dos_colaboradores(home):
+async def test_chat_dos_colaboradores(home, monkeypatch):
     tmp, _ = home
+    monkeypatch.setattr(aprovadores, "_ler", lambda: [
+        {"area": a, "aprovador": "Pedro", "suplente": "", "ativo": "sim"} for a in ("Faltas e justificações", areas.AREA_RECECAO)])
     from fleet.plataforma import Plataforma
 
     plat = Plataforma(
@@ -71,14 +68,19 @@ async def test_chat_dos_colaboradores(home):
             await portal.post("/api/criador", json={"texto": "Sim, pode criar."})
             assert ciclo.Componente(ciclo.AGENTE, "principal_faltas_e_justificacoes").em_teste
             assert await areas_em_producao() == []
-            r = (await portal.post("/api/chat/mensagem", json={**ana, "texto": "Que faltas são justificadas?"})).json()
-            assert r["mensagem"]["texto"] == "No area handles this yet." and r["mensagem"]["areas"] == []
+            assert (await portal.post("/api/chat/mensagem", json={**ana, "texto": "Que faltas são justificadas?"})).status_code == 502
 
             # Em produção: a receção passa o pedido ao principal da área, por A2A.
             await _aprovar(portal)
-            areas = await areas_em_producao()
-            assert [a["area"] for a in areas] == ["Faltas e justificações"]
-            assert areas[0]["trata"] == ["Trata justificações de faltas dos colaboradores."]
+            await plat.sincronizar()
+            # Sem uma receção aprovada, ninguém responde: a plataforma mostra o aviso de erro.
+            assert ciclo.Componente(ciclo.AGENTE, "rececao_chat").em_teste
+            assert (await portal.post("/api/chat/mensagem", json={**ana, "texto": "Que faltas são justificadas?"})).status_code == 502
+            ciclo.Componente(ciclo.AGENTE, "rececao_chat").publicar("Pedro")
+            await plat.sincronizar()
+            em_producao = await areas_em_producao()
+            assert [a["area"] for a in em_producao] == ["Faltas e justificações"]
+            assert em_producao[0]["trata"] == ["Trata justificações de faltas dos colaboradores."]
             r = (await portal.post("/api/chat/mensagem", json={**ana, "texto": "Que faltas são justificadas?"})).json()
             msg = r["mensagem"]
             assert "artigo 249" in msg["texto"] and msg["areas"] == ["Faltas e justificações"]
@@ -90,7 +92,7 @@ async def test_chat_dos_colaboradores(home):
             conv = (await portal.get(f"/api/chat/conversas/{conversa}", params={"pessoa": "ana.silva@empresa.pt"})).json()
             assert [m["de"] for m in conv["mensagens"]] == ["eu", "agente", "eu", "agente"]
             assert conv["titulo"] == "Que faltas são justificadas?"
-            assert len((await portal.get("/api/chat/conversas", params={"pessoa": ana["pessoa"]})).json()["conversas"]) == 2
+            assert len((await portal.get("/api/chat/conversas", params={"pessoa": ana["pessoa"]})).json()["conversas"]) == 1  # sem resposta, nada fica guardado
 
             # Cada pessoa só vê as suas conversas.
             rui = {"pessoa": "rui@empresa.pt"}
@@ -110,50 +112,10 @@ async def test_chat_dos_colaboradores(home):
             with (tmp / "events.csv").open(encoding="utf-8") as f:
                 eventos = [e for e in csv.DictReader(f) if e["process_id"] == msg["process_id"]]
             recebido = next(e for e in eventos if e["agente"] == "principal_faltas_e_justificacoes" and e["evento"] == "pedido_recebido")
-            assert recebido["detalhe"].startswith("via agent rececao_chat: Request from the employee Ana Silva <ana.silva@empresa.pt>")
+            assert recebido["detalhe"].startswith("via agent rececao_chat: Que faltas são justificadas?")
             perc = (await portal.get(f"/api/monitor/{msg['process_id']}")).json()
             assert perc["passos"][0]["titulo"] == "Request (chat)"
 
-            # O chat não entra nas relações observadas (não é um agente da frota).
-            from fleet import relacoes
-
-            assert not [c for c in relacoes.chamadas() if c["de"] == "rececao_chat"]
         assert any(p.suffix == ".json" for p in (tmp / "conversas").iterdir())
     finally:
         await plat.parar()
-
-
-async def test_o_que_nenhuma_area_trata_fica_registado(tmp_path, monkeypatch):
-    from types import SimpleNamespace
-
-    from fleet import chat, pendentes
-
-    monkeypatch.setenv("FLEET_HOME", str(tmp_path))
-    monkeypatch.setenv("FLEET_PENDENTES_DIR", str(tmp_path / "pendentes"))
-    monkeypatch.setenv("FLEET_EVENTS_BACKEND", "local")
-    monkeypatch.setenv("FLEET_EVENTS_FILE", str(tmp_path / "events.csv"))
-    monkeypatch.setattr(pendentes, "_separador", lambda: None)
-    registo = {"em_baixo": True}
-
-    async def areas():
-        if registo["em_baixo"]:
-            raise RuntimeError("em baixo")
-        return []
-
-    monkeypatch.setattr(chat, "areas_em_producao", areas)
-    rececao = chat.Chat(RececaoFalsa())
-    tool = next(t for t in rececao.agent.tools if t.__name__ == "registar_sem_dono")
-    ctx = SimpleNamespace(invocation_id="i", state={"process_id": "proc-1"})
-
-    # Sem o registo A2A não se sabe se há uma área para isto.
-    assert (await tool("um portátil novo", ctx))["status"] == "error" and not pendentes.listar_locais()
-    registo["em_baixo"] = False
-    # Uma área já tem o pedido: é ela que regista o que ninguém trata.
-    ctx.state[chat._ocupada(ctx)] = "Férias"
-    assert (await tool("um portátil novo", ctx))["status"] == "error" and not pendentes.listar_locais()
-    ctx.state[chat._ocupada(ctx)] = ""
-    r = [await tool("um portátil novo", ctx, "Portuguese"), await tool("um portátil novo", ctx)]
-    assert "whole reply in Portuguese" in r[0]["next"]
-    assert [x["status"] for x in r] == ["ok", "ok"] and "onde" not in r[0]
-    assert [(l["tipo"], l["area"], l["agente"], l["detalhe"], l["processo"]) for l in pendentes.listar_locais()] == [
-        ("sem_dono", "", "rececao_chat", "um portátil novo", "proc-1")]

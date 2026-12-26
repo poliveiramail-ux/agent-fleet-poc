@@ -26,7 +26,6 @@ import sys
 import tempfile
 import time
 import traceback
-import uuid
 from pathlib import Path
 from typing import Any, AsyncGenerator
 
@@ -144,7 +143,7 @@ class FolhaFicticia:
 def isolar(ficticio: bool) -> None:
     """Nothing leaves this process except model calls and, with --base, reads of Sheets and documents."""
     os.environ.update(FLEET_REGISTRY="local", FLEET_TRACE_EXPORTER="none", FLEET_EVENTS_BACKEND="local", FLEET_GATILHOS="0")
-    for k in ("FLEET_MCP_URL", "FLEET_PUBLIC_HOST", "FLEET_CHAT_MODEL", "FLEET_CRIADOR_MODEL"):
+    for k in ("FLEET_MCP_URL", "FLEET_PUBLIC_HOST", "FLEET_CRIADOR_MODEL"):
         os.environ.pop(k, None)
     from fleet import aprovadores, catalogo, pendentes, permissoes
 
@@ -222,7 +221,7 @@ def nova_casa(base: Path | None, modelo: str) -> Path:
             if (base / n).is_file():
                 shutil.copy(base / n, casa / n)
         return casa
-    from fleet import areas, ciclo
+    from fleet import areas, ciclo, regras
 
     (casa / "fontes.yaml").write_text(yaml.safe_dump({"fontes": org.FONTES}, allow_unicode=True), encoding="utf-8")
     for a in org.AGENTES:
@@ -231,12 +230,13 @@ def nova_casa(base: Path | None, modelo: str) -> Path:
         aprovador = next(x["aprovador"] for x in org.AREAS if x["area"] == a["area"])
         testes = [{k: v for k, v in t.items() if k != "outra_area"} for t in a["testes"]]
         comp.ficheiro.write_text(yaml.safe_dump(
-            {**a, "testes": testes, "owner": a["area"], "aprovador": aprovador, "can_call_agents": True},
+            {**a, "testes": testes, "owner": a["area"], "aprovador": aprovador, "can_call_agents": True, "regras": regras.do_agente(a)},
             allow_unicode=True, sort_keys=False), encoding="utf-8")
         limpar_caches()
         principal = areas.criar_principal(a["area"], aprovador, comp)
         comp.publicar(aprovador)
         principal.publicar(aprovador)
+    areas.criar_rececao(areas._rececao_do_chat(areas.AREA_RECECAO, None), True).publicar("Marta")
     limpar_caches()
     return casa
 
@@ -293,19 +293,17 @@ def percurso(casa: Path, process_id: str | None) -> list[str]:
 
 
 async def rotas(args, medidor: Medidor, gravar) -> None:
-    from fleet import areas, ciclo
-    from fleet.chat import Chat
+    from fleet import areas, chat, ciclo
 
     casa = nova_casa(args.base, args.modelo)
     especialistas = args.especialistas or args.modelo
-    principais = {c.nome for c in ciclo.listar(ciclo.AGENTE) if areas.e_principal(c)}
+    principais = {c.nome for c in ciclo.listar(ciclo.AGENTE) if areas.encaminha(c)}
     lista = perguntas(args.base)[: args.max]
     plat = plataforma(lambda nome, stage: criar_modelo(
         args.modelo if nome in principais else especialistas, nome, medidor, args.esforco))
     plat.fases = ("producao",)
     await plat.iniciar(portal=False, gatilhos=False)
     try:
-        chat = Chat(model=criar_modelo(args.modelo, "rececao_chat", medidor, args.esforco))
         for rep in range(args.repeticoes):
             for i, q in enumerate(lista):
                 shutil.rmtree(casa / "caminhos", ignore_errors=True)  # cada pedido descobre de novo
@@ -313,19 +311,22 @@ async def rotas(args, medidor: Medidor, gravar) -> None:
                 t0 = time.monotonic()
                 # Whoever writes their email in the question is that person.
                 dito = re.search(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", q["pergunta"])
-                r = await chat.pedido(dito[0] if dito else args.pessoa, "" if dito else args.nome, q["pergunta"], uuid.uuid4().hex)
+                try:
+                    r = (await chat.mensagem(dito[0] if dito else args.pessoa, "" if dito else args.nome, q["pergunta"]))["mensagem"]
+                except Exception as e:  # noqa: BLE001
+                    r = {"texto": "", "erro": f"{type(e).__name__}: {e}"}
                 segundos = round(time.monotonic() - t0, 1)
                 for inst in plat.instancias.values():
                     inst.fleet_agent.events.flush()
                 visitados = percurso(casa, r.get("process_id"))
-                outros = {a for a in visitados if a in principais and a != areas.nome_principal(q["area"] or "-")}
+                outros = {a for a in visitados if a.startswith("principal_") and a != areas.nome_principal(q["area"] or "-")}
                 verificacoes = {
-                    "respondeu": bool(r["resposta"]) and not r.get("erro"),
-                    "chegou_ao_dono": q["dono"] in visitados if q["dono"] else not (set(visitados) - principais - {"rececao_chat"}),
+                    "respondeu": bool(r["texto"]) and not r.get("erro"),
+                    "chegou_ao_dono": q["dono"] in visitados if q["dono"] else not (set(visitados) - principais),
                     **({"consultou_outra_area": bool(outros)} if q["entre_areas"] else {}),
                 }
                 gravar({"tipo": "rota", "n": i, "rep": rep, "modelo": args.modelo, "especialistas": especialistas, **q,
-                        "resposta": r["resposta"], "erro": r.get("erro"), "percurso": visitados, "segundos": segundos,
+                        "resposta": r["texto"], "erro": r.get("erro"), "percurso": visitados, "segundos": segundos,
                         "verificacoes": verificacoes, "uso": medidor.total(limpa)})
     finally:
         await plat.parar()

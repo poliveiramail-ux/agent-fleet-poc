@@ -186,32 +186,14 @@ def esquecer(agente: str, fase: str, alvo: str) -> bool:
     return True
 
 
-def instrucao(agente: str, fase: str, so_a_lista: bool = False) -> str:
-    """Texto a juntar às instruções em cada pedido (vazio se ainda não há caminhos).
+def instrucao(agente: str, fase: str) -> str:
+    """A lista a juntar às instruções em cada pedido (vazia se ainda não há caminhos). O que fazer com ela está na definição do agente.
 
-    so_a_lista: o que fazer com ela já está na definição do agente (fleet/regras.py). Vai só o que o cartão de cada um diz: os temas
-        são palavras de pedidos de outras pessoas, e o agente tomava-os por coisas ditas nesta conversa."""
-    refs = referencias(agente, fase)
-    if not refs:
+    Vai só o que o cartão de cada um diz: os temas são palavras de pedidos de outras pessoas, e o agente tomava-os por coisas ditas nesta conversa."""
+    if not (refs := referencias(agente, fase)):
         return ""
-    linhas = [
-        f"- {r['agente']}{' (preferred)' if r['preferencial'] else ''}: {r.get('descricao', '')} "
-        f"[{'does in the same process' if r.get('nasceu_com') else 'helped with'}: {', '.join(r.get('temas') or [])}]"
-        for r in refs
-    ]
-    if so_a_lista:
-        return "Agents that helped you before, in other requests:\n" + "\n".join(
-            f"- {r['agente']}{' (preferred)' if r['preferencial'] else ''}: {r.get('descricao') or ', '.join(r.get('temas') or [])}" for r in refs)
-    do_processo = (
-        "The ones in the same process as you: ask them for help or information, but never to start their step. "
-        "The platform passes each step on.\n" if any(r.get("nasceu_com") for r in refs) else ""
-    )
-    return (
-        "Agents you already know:\n" + "\n".join(linhas) + "\n" + do_processo +
-        "If a request needs one of these subjects, even in part, don't decline it as outside your job: call that agent directly with call_agent, without "
-        "find_agents. For any other subject, search with find_agents. If one of them fails, search again. "
-        "If it answers that the subject is not its job, use forget_agent on it and search again."
-    )
+    return "Agents that helped you before, in other requests:\n" + "\n".join(
+        f"- {r['agente']}{' (preferred)' if r['preferencial'] else ''}: {r.get('descricao') or ', '.join(r.get('temas') or [])}" for r in refs)
 
 
 def para_portal(agente: str) -> list[dict[str, Any]]:

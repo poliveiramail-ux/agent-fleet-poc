@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from .identidade import coluna_de_email, colunas_de_nome, email_de, palavras, tem_pessoa
-from .process import CONSULTA_KEY, PASSO_KEY, PESSOA_KEY, SIMULAR_KEY, orienta
+from .process import CONSULTA_KEY, PASSO_KEY, PESSOA_KEY, SIMULAR_KEY
 
 _RESPONSAVEL = {"responsavel", "chefe", "chefia", "gestor", "gestora", "manager", "supervisor", "supervisora", "superior",
                 "diretor", "diretora", "lider", "boss"}
@@ -28,7 +28,7 @@ _DA_PESSOA = {"email", "mail", "trabalho", "work", "empresa", "profissional", "a
 
 AVISO = ("Only the rows this person may see are here: their own and those of the people they are the manager of. Rows of "
          "other people were left out.")
-AVISO_ORIENTA = "Don't draw conclusions about anybody else from what is missing."
+
 
 
 def coluna_do_responsavel(coluna: str) -> bool:
@@ -67,7 +67,6 @@ class Acesso:
     quem: str
     livre: bool
     responsaveis: Callable[[], dict[str, set[str]]] = field(repr=False)
-    estado: Any = field(default_factory=dict, repr=False)
 
     def ve(self, pessoa: Any) -> bool:
         if self.livre:
@@ -78,9 +77,8 @@ class Acesso:
     def recusa(self) -> str:
         if not self.quem:
             return ("Nothing was read: this request doesn't say who is asking, and a person's data is only shown to that "
-                    "person and their manager." + orienta(self.estado, "Say so in your answer."))
-        return (f"Not allowed: {self.quem} is asking, and a person's data is only for that person and their manager."
-                + orienta(self.estado, "Say so in your answer. Don't say if there is data about the other person, and don't suggest giving another email."))
+                    "person and their manager.")
+        return (f"Not allowed: {self.quem} is asking, and a person's data is only for that person and their manager.")
 
     def erro_ao_ler(self, cabecalho: list[str], coluna: str, valor: Any) -> str:
         """Porque é que não se pode ler este separador com este filtro, ou ""."""
@@ -96,7 +94,7 @@ class Acesso:
         dono = coluna_do_dono(cabecalho)
         if self.livre or not dono:
             return linhas, ""
-        return [r for r in linhas if self.ve(r.get(dono))], AVISO + orienta(self.estado, AVISO_ORIENTA)
+        return [r for r in linhas if self.ve(r.get(dono))], AVISO
 
     def erro_ao_escrever(self, cabecalho: list[str], linha: dict[str, Any] | None, valores: dict[str, Any]) -> str:
         """Porque é que não se pode mudar a linha (None: uma nova) com estes valores, ou "".
@@ -110,7 +108,7 @@ class Acesso:
         pessoa = valores.get(dono, (linha or {}).get(dono))
         if email_de(pessoa) != self.quem and not self.ve(pessoa) and any(
                 _emails(v) for c, v in valores.items() if coluna_do_responsavel(c)):
-            return "Nothing was written: only that person's current manager, or a process, can say who the manager is." + orienta(self.estado, "Say so in your answer.")
+            return "Nothing was written: only that person's current manager, or a process, can say who the manager is."
         return ""
 
 
@@ -119,4 +117,4 @@ def do_pedido(estado: Any, em_teste: bool, responsaveis: Callable[[], dict[str, 
     quem = email_de(estado.get(PESSOA_KEY))
     teste = em_teste or bool(estado.get(SIMULAR_KEY))
     livre = bool(estado.get(PASSO_KEY) or estado.get(CONSULTA_KEY)) or (teste and not quem)
-    return Acesso(quem, livre, responsaveis, estado)
+    return Acesso(quem, livre, responsaveis)

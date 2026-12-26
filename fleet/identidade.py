@@ -13,21 +13,9 @@ import re
 from email.utils import parseaddr
 from typing import Any
 
-from .process import orienta
 from .texto import normalize
 
 EMAIL = re.compile(r"[^@\s<>]+@[^@\s<>]+")
-
-INSTRUCAO = """
-People are identified by their email address, NEVER by their name: two people can have the same name.
-- Look up a person's data only by their email. A row with the same name and another email, or with no
-  email, is not that person: don't use it and don't show it. Say that you found nothing for that email.
-- The email of whoever is asking comes with the request. If you need it and it isn't there, or the
-  request is about somebody else and gives only a name, ask for that person's work email.
-- Whose data you may show or change is in your own rules. The tools also refuse some: when one refuses, say
-  that you can't show it, and don't suggest trying another email.
-- When you pass a request to another agent, include the email of the person it is about.
-"""
 
 # Cabeçalhos que só podem ser o nome de uma pessoa. "Nome", sozinho, pode ser de outra coisa
 # (um feriado, um curso): só conta quando o separador também tem uma coluna de email.
@@ -67,16 +55,14 @@ def colunas_de_nome(cabecalho: list[str]) -> list[str]:
     return out
 
 
-def erro_de_procura(cabecalho: list[str], coluna: str, valor: Any, estado: Any = None) -> str:
+def erro_de_procura(cabecalho: list[str], coluna: str, valor: Any) -> str:
     """Porque é que não se pode chegar a uma linha por esta coluna, ou ""."""
     if email_de(valor) or normalize(coluna).strip() not in {normalize(c).strip() for c in colunas_de_nome(cabecalho)}:
         return ""
     emails = [c for c in cabecalho if coluna_de_email(c)]
     if not emails:
-        return (f"People are identified by email, never by name, and this tab has no email column ({cabecalho})."
-                + orienta(estado or {}, "Say that you can't identify the person here, and that the tab needs an email column."))
-    return (f"People are identified by email, never by name: use the column '{emails[0]}' with the person's email."
-            + orienta(estado or {}, "If you don't have it, ask for it."))
+        return (f"People are identified by email, never by name, and this tab has no email column ({cabecalho}).")
+    return (f"People are identified by email, never by name: use the column '{emails[0]}' with the person's email.")
 
 
 def sem_nomes(linhas: list[dict[str, Any]], cabecalho: list[str]) -> list[dict[str, Any]]:

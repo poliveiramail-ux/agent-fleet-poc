@@ -20,8 +20,7 @@ Nothing goes back to the platform, or is added to it, without asking the owner o
 
 ## Agents made before
 
-An agent without `regras` works as before: the platform adds the rules to its instructions, delivers the answers itself, reviews them and
-translates them. To move one:
+An agent without `regras` gets no common rules from anywhere. To give them to one made before 2026-12-26:
 
 ```
 python scripts/passar_regras.py --ver saldos_ferias    # what would change
@@ -29,5 +28,4 @@ python scripts/passar_regras.py saldos_ferias          # a new version, in testi
 ```
 
 Production doesn't change until that version passes its tests and is approved. The receptions get their new version by themselves, also in
-testing. When no agent works the old way, that code can be removed (`fleet/revisao.py`, `entregar_respostas`, the instructions in
-`fleet/builder.py`).
+testing. `scripts/ensaiar_agentes.py` tries the published agents, or the current templates, with the real model.

@@ -429,9 +429,7 @@ def _rececao_da_caixa(fonte: Fonte, linha: dict[str, Any] | None) -> dict[str, A
 
 
 def _rececao_do_chat(area: str, linha: dict[str, Any] | None) -> dict[str, Any]:
-    from . import chat
-
-    instrucao = INSTRUCAO_RECECAO_CHAT.replace("{canal}", chat.DESCRICAO)
+    instrucao = INSTRUCAO_RECECAO_CHAT.replace("{canal}", "employee chat")
     return _definicao_rececao(
         NOME_RECECAO_CHAT, "Reception of the employee chat: passes each request to the main agent of the area that handles it, and "
         "records the answers to the questions that wait for a person.",

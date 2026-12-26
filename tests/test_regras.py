@@ -4,7 +4,7 @@ import re
 
 import pytest
 
-from fleet import areas, chat, criador, redator, regras
+from fleet import areas, criador, redator, regras
 
 
 @pytest.mark.parametrize("instrucao", [criador.INSTRUCAO, redator.INSTRUCAO])
@@ -18,6 +18,6 @@ def test_cada_excecao_so_muda_a_sua_regra():
     assert regras.LER in regras.bloco(regras.ESCREVER_OUTROS) and regras.ESCREVER not in regras.bloco(regras.ESCREVER_OUTROS)
 
 
-@pytest.mark.parametrize("instrucao", [areas.INSTRUCAO_PRINCIPAL.format(area="X"), areas.INSTRUCAO_RECECAO.format(descricao="X"), chat.INSTRUCAO])
+@pytest.mark.parametrize("instrucao", [areas.INSTRUCAO_PRINCIPAL.format(area="X"), areas.INSTRUCAO_RECECAO.format(descricao="X"), areas.INSTRUCAO_RECECAO_CHAT])
 def test_quem_encaminha_deixa_a_decisao_ao_especialista_e_nao_fala_da_plataforma(instrucao):
     assert "you don't decide. Pass it on as it is" in instrucao and "Never answer questions about the platform" in instrucao
