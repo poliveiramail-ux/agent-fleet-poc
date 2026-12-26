@@ -32,7 +32,7 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
 
-from . import ciclo, registry_client
+from . import ciclo, lingua, registry_client
 from .builder import FleetAgent
 from .catalogo import STAGE_PRODUCAO, STAGE_TESTE
 from .paths import published_dir, skills_dir
@@ -342,7 +342,7 @@ class Plataforma:
         inst = self.instancias.get((nome, stage))
         if inst is None:
             raise LookupError(f"The agent {nome} is not running in {stage}")
-        return await conversar(inst.runner, texto, sessao, user_id, meta)
+        return await conversar(inst.runner, texto, sessao, user_id, lingua.com_lingua(meta, texto))
 
 
 async def conversar(

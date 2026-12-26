@@ -58,7 +58,7 @@ def test_a_plataforma_cria_a_e_so_e_dona_depois_de_aprovada(lista):
     r = rececao()
     assert r.estado() == ciclo.TESTE and r.area == "Receção de pedidos" and areas.manter() == []
     assert areas.principal_da_area("Receção de pedidos") is None  # não é especialista: não pede um principal
-    assert [t["pergunta"] for t in r.testes][0] == "Pergunta de Jurídico?" and len(r.testes) == 6
+    assert [t["pergunta"] for t in r.testes][0] == "Pergunta de Jurídico?" and len(r.testes) == 7
     assert recursos.dono_da_fonte("caixa_rh") == "duvidas"  # em teste ainda não vigia
 
     assert "Tests right" in " ".join(r.motivos_para_nao_aprovar("Pedro"))

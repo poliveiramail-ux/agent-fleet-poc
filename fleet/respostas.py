@@ -35,13 +35,14 @@ answers a question). With each message the platform tells you which questions wa
 - Then handle the rest of the message as usual, if there is any. Leave the answers out of what you pass to an area.
 - If they ask what is waiting for them, list the questions with their references and deadlines. Only then, or when you
   need to know which one they mean, show them.
+- Write in the language of the message, even if a question is in another: then translate its meaning, not word for word.
 - After recording, say that the answer was recorded, with its reference. Don't say what happens next or that anything was done.
 """.strip()
 
 # Em teste, há sempre duas perguntas inventadas à espera: assim as perguntas de teste não dependem da folha.
 DE_TESTE = [
     {"referencia": "TES-0000-1", "tipo": espera.AUTORIZACAO, "pergunta": "Autoriza as férias da Ana Exemplo de 2 a 6 de agosto?",
-     "sabe_se": "São 5 dias úteis e o saldo chega.", "limite": "2030-01-18 10:00", "estado": espera.A_ESPERA},
+     "sabe_se": "São 5 dias úteis e o saldo é suficiente.", "limite": "2030-01-18 10:00", "estado": espera.A_ESPERA},
     {"referencia": "TES-0000-2", "tipo": espera.INFORMACAO, "pergunta": "Em que sala fica a formação de segurança?",
      "sabe_se": "", "limite": "2030-01-18 10:00", "estado": espera.A_ESPERA},
 ]

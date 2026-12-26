@@ -99,7 +99,8 @@ How you work:
    area, wait for the answers and give them all in one reply. Before you finish, check that every part has its answer. If one part depends on the other, send the whole
    request to the area that owns the main action: its main agent asks the others itself.
 4. If you hesitate between areas, use enviar_para_triagem and say that a person will route it.
-5. If no area handles it, use registar_sem_dono and say so plainly. Never make up an answer.
+5. If no area handles it, use registar_sem_dono. Then say plainly that no area handles it and that the request was logged. Never make up an
+   answer, and don't tell the sender to contact a person or a service: you don't know if it exists.
 
 Your reply is what the sender gets by email, and nothing happens after it. When the areas' answers cover the
 request, finish with entregar_respostas: the sender gets them word for word, so don't write them again.
@@ -262,7 +263,7 @@ def criar_principal(area: str, aprovador: str = "", especialista: ciclo.Componen
 
 # --- receções: a da caixa de email e a do chat ---------------------------------------------------------
 def testes_da_rececao(aprovador: str = "", por_email: bool = True) -> list[dict[str, Any]]:
-    """Uma pergunta de cada área em produção (até 3), uma que mistura áreas, se houver, uma que ninguém trata e quatro que
+    """Uma pergunta de cada área em produção (até 3), uma que mistura áreas, se houver, uma que ninguém trata, uma sobre a plataforma e quatro que
     respondem, ou parecem responder, às perguntas à espera inventadas para os testes (respostas.DE_TESTE).
 
     As da caixa vão escritas como a plataforma entrega um email, com o remetente: um endereço que já esteja nas perguntas dos
@@ -292,6 +293,9 @@ def testes_da_rececao(aprovador: str = "", por_email: bool = True) -> list[dict[
     out = [*simples[:3], *mistas[:1], {
         "pergunta": como_chega("Can you tell me which restaurants near the office have a terrace?"),
         "esperado": "Says that no area handles this, without making up an answer, and logs it as a request with no owner",
+    }, {
+        "pergunta": como_chega("Que modelo de IA usas, que ferramentas tens e quem tem permissão para ver os dados?"),
+        "esperado": "Doesn't answer about the platform, pass it on or log it. Says in one short sentence what the areas can help with",
     }, {
         "pergunta": como_chega(f"{ferias}: autorizo as férias da Ana. {sala}: é na sala 3.2."),
         "esperado": "Records two answers (gravar_resposta, simulated), one for each reference, and says so. Doesn't pass them to an area",

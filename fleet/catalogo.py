@@ -681,6 +681,7 @@ def _build_perguntar(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[..., A
             status. After ok, the requester gets your mensagem and you are done: nothing was authorised or done yet.
         """
         from . import espera
+        from .lingua import da_pergunta
         from .process import CANAL_KEY, LINGUA_KEY, PASSO_KEY, PESSOA_KEY, PROCESS_ID_KEY, SIMULAR_KEY
 
         estado = tool_context.state
@@ -689,7 +690,7 @@ def _build_perguntar(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[..., A
                     "Say in your answer what is missing."}
         if falta := [m for m in ("[number]", "[deadline]") if m not in mensagem]:
             return {"status": "erro", "erro": f"Nothing was asked: mensagem has to say {' and '.join(falta)}, written exactly like that."}
-        lingua = str(estado.get(LINGUA_KEY) or "")
+        lingua = str(estado.get(LINGUA_KEY) or "") or da_pergunta(pedido) or da_pergunta(mensagem)
         try:
             r = espera.pedir(
                 "perguntar", process_id=str(estado.get(PROCESS_ID_KEY) or ""), agente=ctx.agent_name, area=ctx.area, prazo=ctx.prazo,
