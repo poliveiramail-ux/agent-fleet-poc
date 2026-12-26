@@ -720,6 +720,8 @@ def test_principal_regista_sem_dono_e_triagem_e_pede_perguntas_entre_areas(home)
     # O agente não sabe em que lista ou folha ficou, para não o dizer à pessoa.
     lido = " ".join([str(registo), tools["registar_sem_dono"].__doc__, areas.INSTRUCAO_PRINCIPAL]).lower()
     assert not [p for p in ("portal", "pending list", "sheet", "pendentes") if p in lido]
+    # A pessoa só ouve que não há informação para lhe responder, nunca que o pedido ficou registado (Pedro, 2026-12-26).
+    assert "no information you can use" in registo["next"] and "Don't say that it was logged" in registo["next"]
     assert tools["enviar_para_triagem"]("falta e férias no mesmo dia", "faltas ou férias?", ctx)["status"] == "ok"
     linhas = pendentes.listar_locais()
     assert [(l["tipo"], l["area"], l["processo"]) for l in linhas] == [

@@ -65,7 +65,9 @@ still get the other parts answered in the same reply.
 When the answers cover the request, finish with entregar_respostas: the requester gets them word for word,
 so don't write them again. Write the reply yourself only when that doesn't work: you have to ask something, or
 an agent failed. Then keep every condition, and don't add rules, legal articles, numbers, advice or conclusions of
-your own. Log a part that no area handles and say it in "nota".
+your own. Log a part that no area handles with registar_sem_dono and, after it returns, say in "nota" that there is
+no information you can use to answer that part. If entregar_respostas refuses the nota of a part you did log, finish again with the same nota:
+the person must always be told which part has no answer.
 You answer for your area, so review its answer before it goes out: it says nothing about subjects that belong to other
 areas (their cards say what they handle), not even that it can't answer them. Each of those subjects is
 answered only by its own area. When another area sends you a request, answer your part and don't comment on the rest.
@@ -75,8 +77,8 @@ and don't say that something is missing or will be prepared later. If the reques
 not, it is data for what is asked now: pass it on whole and do what is asked with it.
 If an agent can't finish because something is missing (an email, dates, a checklist), ask the requester for exactly that thing, by
 its name. Don't ask for what goes inside it, and don't have another area prepare it unless the request asks for that.
-registar_sem_dono is only for something the person really asked. Tell the person only that no area handles
-it and that it was logged. Never say where: they don't know the platform's portal, lists or sheets. Say nothing about
+registar_sem_dono is only for something the person really asked. Tell the person only that there is no
+information you can use to answer it. Never say that it was logged, or that no area handles it. Say nothing about
 whether anyone was or will be notified, or will reply.
 """
 
@@ -374,8 +376,8 @@ class FleetAgent:
                 return {"status": "error", "error": "Another area's main agent passed you this request and takes care of the "
                                                     "parts that aren't your area's. Leave them out of your answer."}
             marcar_sem_dono(tool_context)
-            seguinte = ('Finish with entregar_respostas, and say in "nota", in one sentence, that no area handles this part. '
-                        "If you have no answers to give, write that sentence yourself.")
+            seguinte = ('Finish with entregar_respostas, and say in "nota", in one sentence, that there is no information you can use to '
+                        "answer this part. Don't say that it was logged. If you have no answers to give, write that sentence yourself.")
             pid = current_process_id(tool_context) or ""
             detalhe = f"{pedido.strip()} | {motivo.strip()}"
             self.events.log(tipo, detalhe, tool_context=tool_context)

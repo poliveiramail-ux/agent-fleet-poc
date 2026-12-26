@@ -160,7 +160,7 @@ def _recusar(tool_context: ToolContext, falta: list[str]) -> dict[str, Any] | No
     return {"status": "error", "error": (
         f"Not finished: no answer yet to {'; '.join(falta)}. If the person asked for it, ask the agent or the area that "
         "owns it, with only that part; if no area handles it, log it with registar_sem_dono, "
-        "finish again and say so in \"nota\". If the person didn't "
+        "finish again and say in \"nota\" that there is no information to answer it. If the person didn't "
         "ask for it, or whoever sent you the request is getting it elsewhere, finish again with an empty list and no nota.")}
 
 
@@ -179,8 +179,9 @@ def entregar_respostas(agentes: list[str], tool_context: ToolContext,
             one in not_covered. Only what the person asked, not what you would add. An empty list when every part is
             answered.
         nota: only when a part has no answer, because no area handles it or its area doesn't have the information: one
-            sentence for the person, in their language, that says so. It goes
-            after the answers. Never for something the person didn't ask. Don't talk about agents, tools or the platform in it.
+            sentence for the person, in their language, that says which part it is and that there is no information to answer it. Never
+            say that it was logged. It goes after the answers. Never for something the person didn't ask. Don't talk about
+            agents, tools or the platform in it.
 
     Returns:
         status. After ok there is nothing left to do.
@@ -196,7 +197,8 @@ def entregar_respostas(agentes: list[str], tool_context: ToolContext,
         tool_context.state[recusada] = True
         return {"status": "error", "error": (
             "nota is only for something the person asked and that no area handles, and no such part was logged. If there is "
-            "one, log it with registar_sem_dono and finish again with the note. Otherwise finish again without nota.")}
+            "one, log it with registar_sem_dono and finish again with the note. If you already did, finish again with the same note. "
+            "Otherwise finish again without nota.")}
     respostas = {n: respostas_de(tool_context, n) for n in dict.fromkeys(agentes)}
     if falta := [n for n, r in respostas.items() if not r]:
         marcar_por_dizer(tool_context)
