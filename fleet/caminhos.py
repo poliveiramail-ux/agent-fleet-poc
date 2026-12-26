@@ -189,7 +189,8 @@ def esquecer(agente: str, fase: str, alvo: str) -> bool:
 def instrucao(agente: str, fase: str, so_a_lista: bool = False) -> str:
     """Texto a juntar às instruções em cada pedido (vazio se ainda não há caminhos).
 
-    so_a_lista: o que fazer com ela já está na definição do agente (fleet/regras.py)."""
+    so_a_lista: o que fazer com ela já está na definição do agente (fleet/regras.py). Vai só o que o cartão de cada um diz: os temas
+        são palavras de pedidos de outras pessoas, e o agente tomava-os por coisas ditas nesta conversa."""
     refs = referencias(agente, fase)
     if not refs:
         return ""
@@ -199,7 +200,8 @@ def instrucao(agente: str, fase: str, so_a_lista: bool = False) -> str:
         for r in refs
     ]
     if so_a_lista:
-        return "Agents that helped you before:\n" + "\n".join(linhas)
+        return "Agents that helped you before, in other requests:\n" + "\n".join(
+            f"- {r['agente']}{' (preferred)' if r['preferencial'] else ''}: {r.get('descricao') or ', '.join(r.get('temas') or [])}" for r in refs)
     do_processo = (
         "The ones in the same process as you: ask them for help or information, but never to start their step. "
         "The platform passes each step on.\n" if any(r.get("nasceu_com") for r in refs) else ""

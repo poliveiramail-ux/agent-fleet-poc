@@ -10,7 +10,7 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from test_criador_ciclo import _call, _text
 
-from fleet import a2a_tools, areas, builder, cache_ficheiros, lingua, pendentes, registry_client, regras, respostas, revisao
+from fleet import a2a_tools, areas, builder, cache_ficheiros, caminhos, lingua, pendentes, registry_client, regras, respostas, revisao
 from fleet.a2a_tools import Resposta
 from fleet.agent_card import build_card_dict
 from fleet.builder import FleetAgent
@@ -131,3 +131,10 @@ def test_um_agente_visto_numa_mensagem_pode_chamar_se_noutra_da_mesma_conversa()
     a2a_tools.anotar_listados(SimpleNamespace(state=estado, invocation_id="i1"), ["principal_a"])
     a2a_tools.anotar_listados(SimpleNamespace(state=estado, invocation_id="i2"), ["principal_b"])
     assert set(estado[a2a_tools.LISTADOS_KEY]) == {"principal_a", "principal_b"}
+
+
+def test_os_caminhos_nao_levam_palavras_de_pedidos_de_outras_pessoas(casa):
+    cartao = build_card_dict(AgentConfig(name="lei", description="Explica a lei", area="Jurídico", capabilities=["lei"]), [])
+    caminhos.guardar("principal_a", "producao", "lei", "faltas por morte de um familiar", cartao)
+    assert "Explica a lei" in caminhos.instrucao("principal_a", "producao", True)
+    assert "familiar" not in caminhos.instrucao("principal_a", "producao", True)
