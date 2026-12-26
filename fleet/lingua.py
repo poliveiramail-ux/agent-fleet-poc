@@ -14,7 +14,7 @@ from .process import LINGUA_KEY, lingua_valida
 
 # Palavras pequenas que quase só existem numa destas línguas.
 _SINAIS = {nome: set(palavras.split()) for nome, palavras in {
-    "Portuguese": "não um uma os as do da dos das em no na nos nas quantos quantas posso tenho são meu minha meus minhas dias férias ano passar é ao até eu você o sim isso está obrigado obrigada",
+    "Portuguese": "não um uma os as do da dos das em no na nos nas quantos quantas posso tenho são meu minha meus minhas dias férias ano passar é ao até eu você o sim isso está obrigado obrigada autorizo",
     "English": "the is are do does how many can i my what have to and for next year days holiday when of if am would yes it this you your not no please thanks go",
     "Spanish": "el los las del cuántos cuántas puedo tengo mi mis días vacaciones año qué cómo y una es en al hasta yo sí está no gracias",
     "French": "le les des du combien puis je mon mes jours congés année quel quelle est et une au vers ai pour jusqu oui ce vous non merci",

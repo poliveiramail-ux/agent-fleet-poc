@@ -390,3 +390,38 @@ async def test_a_rececao_aprovada_atende_o_chat_e_as_duas_gravam(casa, monkeypat
             "FER-0001-1": ("autorizado", "chat"), "FER-0002-1": ("autorizado", "email inbox")}
     finally:
         await plat.parar()
+
+
+# --- o que a receção diz tem de ser verdade ---------------------------------------------------------------
+class DizQueRegistou(BaseLlm):
+    model: str = "diz"
+    frase: str
+
+    async def generate_content_async(self, llm_request, stream=False):
+        ditas = [p.function_response for p in llm_request.contents[-1].parts if p.function_response]
+        yield _text(f"Registado: {ditas[0].response['status']}. No area handles this." if ditas else self.frase)
+
+
+@pytest.mark.parametrize("qual", ["chat", "email"])
+async def test_se_diz_que_registou_fica_mesmo_registado(casa, monkeypatch, qual):
+    async def nada(*a):
+        return []
+
+    monkeypatch.setattr(chat, "areas_em_producao", nada)
+    from fleet.fontes import Fonte
+    comp = areas.criar_rececao(areas._rececao_do_chat("Receção", None) if qual == "chat"
+                               else areas._rececao_da_caixa(Fonte("rh", "gmail", "Caixa do RH", area_rececao="Receção"), None))
+
+    async def pedir(frase, texto="Que restaurantes há perto?"):
+        fa = FleetAgent(comp.dir, model=DizQueRegistou(frase=frase), stage="teste")
+        return await conversar(Runner(app_name="t", agent=fa.agent, session_service=InMemorySessionService()), texto, "s", "a2a", {PESSOA_KEY: MARTA})
+
+    for frase in ("No area handles this. I've logged your request so it's on record.", "Nenhuma das áreas trata disso.", "O seu pedido ficou registado."):
+        r = await pedir(frase)
+        assert [f["nome"] for f in r["ferramentas"]] == ["registar_sem_dono"] and r["resposta"].startswith("Registado: simulado")
+        assert r["ferramentas"][0]["args"]["pedido"] == "Que restaurantes há perto?"
+    for frase in ("Posso ajudar com férias e dúvidas de lei.", "A resposta à TES-0000-1 ficou registada.", "Your answer was recorded."):
+        assert (await pedir(frase))["ferramentas"] == []
+    # Uma referência mal copiada é acertada pela que a pessoa escreveu; as que ela tem à espera ficam como estão.
+    r = await pedir("A FER-0009999-1 não existe. Tem à espera a TES-0000-1.", "FER-9999-1: autorizo.")
+    assert r["resposta"] == "A FER-9999-1 não existe. Tem à espera a TES-0000-1."
