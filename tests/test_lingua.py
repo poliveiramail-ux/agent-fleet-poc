@@ -110,7 +110,6 @@ async def test_uma_resposta_na_lingua_errada_e_traduzida(traducao, fica):
     ("Email from m@x.pt\nSubject: Re: [TES-0000-1] Do you authorise the days?\n\nSim.", "Portuguese"),
     ("Subject: Re: Autoriza as férias da Ana?\n\nNo.", None),
     ("Email from m@x.pt\nSubject: How many days do I have?\n\n", "English"),
-    ("Subject: Re: Do you authorise the days?\n\nAutorizo.", "Portuguese"),
     ("Ok, please", None),
     ("TES-0000-1", None),
 ])

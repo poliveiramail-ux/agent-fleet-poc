@@ -234,11 +234,6 @@ def _a_espera(contexto: Any) -> str:
     return f"temp:fleet_a_espera:{contexto.invocation_id}"
 
 
-def _tratou(contexto: Any) -> str:
-    """Chave que diz que uma receção já passou este pedido a uma área, ou já o registou."""
-    return f"temp:fleet_tratou:{contexto.invocation_id}"
-
-
 # Ferramentas de um principal que escrevem na lista de pendentes.
 REGISTOS_DO_PRINCIPAL = ("registar_sem_dono", "enviar_para_triagem")
 
@@ -650,31 +645,11 @@ class FleetAgent:
                                        usage_metadata=llm_response.usage_metadata)
                 if not getattr(llm_response, "partial", False) and not any(p.function_call for p in content.parts):
                     escrito = "".join(p.text for p in content.parts if p.text and not getattr(p, "thought", False))
-                    if registo := self._registo_em_falta(escrito, llm_response, callback_context):
-                        return registo
-                    certo = await self._na_lingua(escrito, callback_context)
-                    if self.config.recebe_respostas:
-                        certo = respostas.acertar_referencias(callback_context, certo)
-                    if certo != escrito:
+                    if (certo := await self._na_lingua(escrito, callback_context)) != escrito:
                         callback_context.state[LAST_ANSWER_KEY] = certo.strip()
                         return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=certo)]),
                                            usage_metadata=llm_response.usage_metadata)
         return None
-
-    def _registo_em_falta(self, texto: str, llm_response: Any, contexto: Any) -> LlmResponse | None:
-        """Uma receção que diz que nenhuma área trata do pedido, ou que ele ficou registado, sem o ter registado: em vez da resposta,
-        segue a chamada à ferramenta que o regista. Depois o modelo volta a responder. Só uma vez por pedido."""
-        if self.config.papel != "rececao" or contexto.state.get(_tratou(contexto)) or not respostas.diz_sem_dono(texto):
-            return None
-        contexto.state[_tratou(contexto)] = True
-        contexto.state[LAST_ANSWER_KEY] = ""
-        self.events.log("registo_em_falta", f"antes: {texto}", tool_context=contexto)
-        args = {"pedido": texto_de(contexto.user_content)} | (
-            {} if self.config.rececao_do_chat else {"motivo": "the reception found no area that handles it"})
-        raciocinio = [p for p in llm_response.content.parts if getattr(p, "thought", False)]  # o Claude precisa dele antes de uma ferramenta
-        return LlmResponse(content=types.Content(role="model", parts=[
-            *raciocinio, types.Part(function_call=types.FunctionCall(name="registar_sem_dono", args=args))]),
-            usage_metadata=llm_response.usage_metadata)
 
     async def _before_tool(self, tool, args, tool_context):
         """Trava as alterações que este pedido não pode fazer (ver SIMULAR_KEY em fleet/process.py e fleet/travao.py)."""
@@ -711,8 +686,6 @@ class FleetAgent:
         if status in ("ok", "simulado") and catalogo.altera_dados(tool.name) and (passo := metadado(pedido, PASSO_KEY)):
             with contextlib.suppress(LookupError):
                 execucao.marcar_acao(metadado(pedido, PROCESS_ID_KEY), int(passo))
-        if status in ("ok", "simulado") and tool.name in ("perguntar_area", "call_agent", *REGISTOS_DO_PRINCIPAL):
-            tool_context.state[_tratou(tool_context)] = True
         if tool.name == catalogo.PERGUNTAR and status == "ok":
             feito = catalogo.conteudo_da_resposta(tool_response)
             tool_context.state[_a_espera(tool_context)] = feito["mensagem"]
