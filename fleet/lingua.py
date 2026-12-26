@@ -3,6 +3,9 @@
 É uma regra da plataforma, para todos os agentes: vai no fim das instruções de cada um e vale mais do que o que lá
 estiver escrito. A língua da pergunta segue nos metadados A2A (LINGUA_KEY em fleet/process.py), porque um agente pode
 passar o pedido por outras palavras, ou noutra língua, a quem o vai responder.
+
+Só para os agentes anteriores a 2026-12-26. Os que têm as regras na sua definição (fleet/regras.py) veem eles em que língua a
+pessoa escreveu, dizem-no na mensagem quando chamam outro agente e escrevem a resposta nessa língua: aqui nada lhes é junto nem traduzido.
 """
 
 from __future__ import annotations

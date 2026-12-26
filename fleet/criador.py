@@ -545,6 +545,7 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
         alterar_existente: bool = False,
         pede_ajuda: bool = True,
         prazo_resposta: str = "",
+        regras_comuns: str = "",
         simular: bool = False,
         tool_context: ToolContext = None,
     ) -> dict[str, Any]:
@@ -567,6 +568,8 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
                 False only if the person explicitly wants it never to ask others.
             prazo_resposta: only with the tool perguntar_esperar: how long to wait for an answer before the request is
                 cancelled, e.g. "3 working days". Empty: 5 working days, or what the agent already had.
+            regras_comuns: leave it empty: the agent gets the common rules (people, tools, questions, language), or keeps the ones it has.
+                Give it only when the person asks to change them for this agent: then the whole text, from ver_definicao, with the change.
             simular: true to check everything without saving, before the summary.
 
         Returns:
@@ -616,6 +619,7 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
             "aprovador": aprovador,
             "model": anterior.get("model") or os.environ.get("FLEET_DEFAULT_MODEL", DEFAULT_MODEL),
             "instruction": instrucoes.strip() + "\n",
+            "regras": "",
             "capabilities": capacidades,
             "exemplos": exemplos,
             "ferramentas": [f for f in ferr if f.get("tipo") != "agentes_chamar"],
@@ -628,6 +632,7 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
         }
         if anterior.get("tools"):
             definicao["tools"] = anterior["tools"]
+        definicao["regras"] = (regras_comuns or anterior.get("regras") or regras.do_agente(definicao)).strip() + "\n"
         try:
             AgentConfig.model_validate(definicao)
         except ValidationError as e:

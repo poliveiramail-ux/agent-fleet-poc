@@ -38,6 +38,13 @@ _LINGUA = re.compile(r"[^\W\d_][^\W\d_ ()-]*(?:[ (-]+[^\W\d_ ()-]+\)?){0,3}")
 PARTE_KEY = "parte"
 # Os que cada agente guarda no estado da sessão, em cada pedido, para as ferramentas saberem o que podem fazer.
 DO_PEDIDO = (PASSO_KEY, CONSULTA_KEY, SIMULAR_KEY, PESSOA_KEY, CANAL_KEY, LINGUA_KEY)
+# Não vem no pedido: diz às ferramentas que o agente tem as regras na sua definição (config.regras).
+REGRAS_KEY = "regras_proprias"
+
+
+def orienta(estado: Any, texto: str) -> str:
+    """O que uma ferramenta manda o agente dizer ou fazer. Um agente com as regras na sua definição só recebe o que aconteceu."""
+    return "" if estado.get(REGRAS_KEY) else f" {texto}"
 
 
 def new_process_id() -> str:

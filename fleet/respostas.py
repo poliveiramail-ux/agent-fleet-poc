@@ -3,7 +3,7 @@
 A receção lê a mensagem e diz a que pergunta responde cada parte. A plataforma confirma o que não pode depender do modelo:
 - a referência tem de estar no que a pessoa escreveu (ou no assunto do email), ou ter-lhe sido mostrada antes nesta conversa;
 - as palavras gravadas são as da pessoa;
-- um "sim" com condições não é uma autorização.
+- um "sim" com condições não é uma autorização (só nas receções anteriores a 2026-12-26: as outras têm essa regra na definição).
 Quem pode responder, e se a pergunta ainda está aberta, é confirmado ao gravar.
 """
 
@@ -17,7 +17,7 @@ from google.adk.tools import ToolContext
 
 from . import espera
 from .identidade import email_de
-from .process import CANAL_KEY, PESSOA_KEY, SIMULAR_KEY, metadado
+from .process import CANAL_KEY, PESSOA_KEY, SIMULAR_KEY, metadado, orienta
 from .texto import normalize, texto_de
 
 MOSTRADAS, DITAS = "fleet_referencias_mostradas", "fleet_mensagens_da_pessoa"
@@ -36,7 +36,7 @@ answers a question). With each message the platform tells you which questions wa
 - If they ask what is waiting for them, list the questions with their references and deadlines. Only then, or when you
   need to know which one they mean, show them.
 - Write in the language of the message, even if a question is in another: then translate its meaning, not word for word.
-- After recording, say that the answer was recorded, with its reference. Don't say what happens next or that anything was done.
+- After recording, say that the answer was recorded, with its reference, before the rest of your reply. Don't say what happens next or that anything was done.
 """.strip()
 
 # Em teste, há sempre duas perguntas inventadas à espera: assim as perguntas de teste não dependem da folha.
@@ -95,8 +95,9 @@ async def do_pedido(contexto: Any, em_teste: bool) -> str:
         try:
             r = await asyncio.to_thread(espera.pedir, "de", email=email, referencias=citadas)
         except (espera.Indisponivel, espera.NaoPode):
-            return ("The questions that wait for this person can't be read right now. If the message answers one, say that the answer could not "
-                    "be recorded and ask them to send it again later. Handle anything else as usual.")
+            return "The questions that wait for this person can't be read right now, and no answer can be recorded." + orienta(
+                contexto.state, "If the message answers one, say that the answer could not be recorded and ask them to send it again later. "
+                "Handle anything else as usual.")
         # Uma pergunta de um agente em teste responde-se no portal: não aparece a quem está a trabalhar.
         abertas += [x for x in r["abertas"] if em_teste or not x.get("teste")]
         situacao = {k: v for k, v in r["citadas"].items() if k not in {x["referencia"] for x in abertas}}
@@ -105,7 +106,8 @@ async def do_pedido(contexto: Any, em_teste: bool) -> str:
     return texto + "".join(f"\nThe question {ref} {como}." for ref, como in situacao.items())
 
 
-def ferramenta(em_teste: bool, eventos: Any):
+def ferramenta(em_teste: bool, eventos: Any, so_factos: bool = False):
+    """so_factos: a receção tem as regras na sua definição. É ela que vê se um "sim" traz uma condição e que diz o que gravou."""
     async def gravar_resposta(referencia: str, decisao: str, palavras: str, confirmacao: str, tool_context: ToolContext) -> dict[str, Any]:
         """Records the person's answer to ONE of the questions that wait for them.
 
@@ -122,13 +124,13 @@ def ferramenta(em_teste: bool, eventos: Any):
         ditas = list(estado.get(DITAS) or [])
         if ref not in _refs(ditas[-1] if ditas else "") and ref not in (estado.get(MOSTRADAS) or []):
             return {"status": "error", "error": (
-                f"Not recorded: the person didn't say that they are answering {ref}. Show them the waiting questions, with their "
-                "references, and ask which one it is.")}
+                f"Not recorded: the person didn't say that they are answering {ref}."
+                + orienta(estado, "Show them the waiting questions, with their references, and ask which one it is."))}
         limpo = " ".join(palavras.split())
         if not limpo or not any(normalize(limpo) in normalize(" ".join(d.split())) for d in ditas):
             return {"status": "error", "error": "Not recorded: palavras has to be copied exactly from what the person wrote."}
         decidiu = {"yes": espera.AUTORIZADO, "no": espera.RECUSADO}.get(decisao.strip().lower(), "")
-        if decidiu == espera.AUTORIZADO and CONDICAO.search(normalize(limpo)):
+        if not so_factos and decidiu == espera.AUTORIZADO and CONDICAO.search(normalize(limpo)):
             return {"status": "error", "error": (
                 "Not recorded: that yes seems to have a condition, and only a plain yes authorises. Ask the person to answer just yes or no "
                 f"to {ref}. If they want something changed, they have to answer no and say why.")}
@@ -143,20 +145,39 @@ def ferramenta(em_teste: bool, eventos: Any):
                 try:
                     r = await asyncio.to_thread(espera.pedir, "de", email=metadado(config, PESSOA_KEY), referencias=[ref])
                 except (espera.NaoPode, espera.Indisponivel) as e:
-                    return {"status": "error", "error": f"Not recorded. {e} Say so."}
+                    return {"status": "error", "error": f"Not recorded. {e}" + orienta(estado, "Say so.")}
                 if ref in r["citadas"]:
-                    return {"status": "error", "error": f"Not recorded. The question {ref} {r['citadas'][ref]}. Say so."}
+                    return {"status": "error", "error": f"Not recorded. The question {ref} {r['citadas'][ref]}." + orienta(estado, "Say so.")}
             status = "simulado"
         else:
             try:
                 await asyncio.to_thread(espera.pedir, "responder", referencia=ref, por=metadado(config, PESSOA_KEY), decisao=decidiu,
                                         resposta=limpo, por_onde=metadado(config, CANAL_KEY) or "portal")
             except (espera.NaoPode, espera.Indisponivel) as e:
-                return {"status": "error", "error": f"Not recorded. {e} Say so."}
+                return {"status": "error", "error": f"Not recorded. {e}" + orienta(estado, "Say so.")}
             status = "ok"
         eventos.log("resposta_gravada", f"{ref}{f' ({decidiu})' if decidiu else ''}: {limpo}", tool_context=tool_context)
+        if so_factos:
+            return {"status": status, "referencia": ref}
         chave = _chave(tool_context, "gravadas")
         estado[chave] = {**dict(estado.get(chave) or {}), ref: confirmacao.strip()}
         return {"status": status, "referencia": ref, "next": seguinte}
 
-    return gravar_resposta
+    if not so_factos:
+        return gravar_resposta
+
+    async def gravar(referencia: str, decisao: str, palavras: str, tool_context: ToolContext) -> dict[str, Any]:
+        """Records the person's answer to ONE of the questions that wait for them.
+
+        Args:
+            referencia: the reference of the question, such as FER-0042-1.
+            decisao: for an "autorizacao": "yes" or "no". Otherwise "".
+            palavras: the person's own words that answer this question, copied exactly from their message.
+
+        Returns:
+            status, or why it was not recorded.
+        """
+        return await gravar_resposta(referencia, decisao, palavras, "", tool_context)
+
+    gravar.__name__ = "gravar_resposta"
+    return gravar

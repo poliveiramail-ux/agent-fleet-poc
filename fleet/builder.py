@@ -23,8 +23,8 @@ from .a2a_tools import (REPARTE_NOTA, anotar_listados, entregar_em_vez_de, entre
 from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
 from .events import get_event_logger
-from .process import (CANAL_KEY, CONSULTA_KEY, DO_PEDIDO, LINGUA_KEY, PARTE_KEY, PASSO_KEY, PESSOA_KEY, PROCESS_ID_KEY, SIMULAR_KEY,
-                      caller_from_a2a_metadata, ensure_process_id, metadado)
+from .process import (CANAL_KEY, CONSULTA_KEY, DO_PEDIDO, LINGUA_KEY, PARTE_KEY, PASSO_KEY, PESSOA_KEY, PROCESS_ID_KEY, REGRAS_KEY, SIMULAR_KEY,
+                      caller_from_a2a_metadata, ensure_process_id, metadado, orienta)
 from .protocolo import PERGUNTA_INSTRUCAO, RESPONDEU_INSTRUCAO, app_a2a, comecar_pedido, juntar_extra, pedir_informacao, pergunta_a_entregar, respondeu
 from .skills import LoadedSkill, load_local_tools, load_skill
 from .telemetry import instrument_app, setup_tracing
@@ -369,22 +369,30 @@ class FleetAgent:
         area, nome, teste = self.config.area, self.config.name, self.stage != catalogo.STAGE_PRODUCAO
         principal = self.config.papel == "principal"  # a receção trata emails inteiros, não partes de uma pergunta
 
+        def _so_registar(tipo: str, pedido: str, motivo: str, tool_context: ToolContext) -> dict[str, Any]:
+            detalhe = f"{pedido.strip()} | {motivo.strip()}"
+            self.events.log(tipo, detalhe, tool_context=tool_context)
+            if teste:
+                return {"status": "simulado"}
+            pendentes.registar(tipo, "" if self.config.rececao_do_chat else area, nome, detalhe, processo=current_process_id(tool_context) or "")
+            return {"status": "ok"}
+
         def _registar(tipo: str, pedido: str, motivo: str, tool_context: ToolContext) -> dict[str, Any]:
             if metadado(getattr(tool_context, "run_config", None), PARTE_KEY):
                 return {"status": "error", "error": "Another area's main agent passed you this request and takes care of the "
                                                     "parts that aren't your area's. Leave them out of your answer."}
             marcar_sem_dono(tool_context)
-            seguinte = ('Finish with entregar_respostas, and say in "nota", in one sentence, that no area handles this part. '
-                        "If you have no answers to give, write that sentence yourself.")
+            seguinte = orienta(tool_context.state, 'Finish with entregar_respostas, and say in "nota", in one sentence, that no area '
+                               "handles this part. If you have no answers to give, write that sentence yourself.").strip()
             pid = current_process_id(tool_context) or ""
             detalhe = f"{pedido.strip()} | {motivo.strip()}"
             self.events.log(tipo, detalhe, tool_context=tool_context)
             if teste:
                 return {"status": "simulado", "tipo": tipo, "o_que_faria": f"Log '{tipo}' for the {area} area",
-                        "next": seguinte}
+                        **({"next": seguinte} if seguinte else {})}
             # Sem "onde": o modelo repetia à pessoa em que lista ou folha o pedido ficou.
             pendentes.registar(tipo, area, nome, detalhe, processo=pid)
-            return {"status": "ok", "tipo": tipo, "next": seguinte}
+            return {"status": "ok", "tipo": tipo, **({"next": seguinte} if seguinte else {})}
 
         async def registar_sem_dono(pedido: str, motivo: str, tool_context: ToolContext) -> dict[str, Any]:
             """Logs a request that no area handles.
@@ -425,7 +433,35 @@ class FleetAgent:
             """
             return _registar(pendentes.TRIAGEM, pedido, duvida, tool_context)
 
-        return [registar_sem_dono, enviar_para_triagem]
+        if not self.regras_proprias:
+            return [registar_sem_dono, enviar_para_triagem]
+
+        def registar_o_pedido(pedido: str, motivo: str, tool_context: ToolContext) -> dict[str, Any]:
+            """Logs, for the organisation only, a request that no area handles.
+
+            Args:
+                pedido: what the person asked, in their own words.
+                motivo: what you looked for and didn't find.
+
+            Returns:
+                status.
+            """
+            return _so_registar(pendentes.SEM_DONO, pedido, motivo, tool_context)
+
+        def por_encaminhar(pedido: str, duvida: str, tool_context: ToolContext) -> dict[str, Any]:
+            """Puts the request in the queue of a person, who decides which area owns it.
+
+            Args:
+                pedido: the request, as it arrived.
+                duvida: which areas you are hesitating between, and why.
+
+            Returns:
+                status.
+            """
+            return _so_registar(pendentes.TRIAGEM, pedido, duvida, tool_context)
+
+        registar_o_pedido.__name__, por_encaminhar.__name__ = REGISTOS_DO_PRINCIPAL
+        return [registar_o_pedido, por_encaminhar]
 
     def _ferramenta_areas(self):
         from . import areas
@@ -457,8 +493,11 @@ class FleetAgent:
         tools: list[Any] = list(locais.values())
         tools += self._ferramentas_catalogo(self._ferramentas_com_as_das_skills())
         if cfg.recebe_respostas:
-            tools.append(respostas.ferramenta(self.stage != catalogo.STAGE_PRODUCAO, self.events))
-        if cfg.rececao_do_chat:  # uma área de cada vez, com a mensagem tal como foi escrita
+            tools.append(respostas.ferramenta(self.stage != catalogo.STAGE_PRODUCAO, self.events, self.regras_proprias))
+        if self.regras_proprias and self.calls_agents:  # escreve ele a resposta final
+            todas = make_a2a_tools(self.stage, cfg.area, cfg.encaminha, papel=cfg.papel, so_factos=True)
+            tools += todas[1:2] if cfg.papel == "rececao" else todas
+        elif cfg.rececao_do_chat:  # uma área de cada vez, com a mensagem tal como foi escrita
             from . import chat
 
             tools += chat.ferramentas(self.events, cfg.name, stages=_fases_visiveis(self.stage))
@@ -468,17 +507,59 @@ class FleetAgent:
         elif self.calls_agents:
             tools += list(make_a2a_tools(self.stage, cfg.area, cfg.papel == "principal",
                                         self._rever if cfg.papel == "principal" else None))
-        if cfg.papel == "principal":
+        if cfg.papel == "principal" and not self.regras_proprias:
             tools.append(entregar_respostas)
+        if cfg.papel == "principal":
             tools.append(self._ferramenta_especialistas())
+        if cfg.papel == "principal" or (cfg.papel == "rececao" and self.regras_proprias):
             tools.append(self._ferramenta_areas())
             tools += self._ferramentas_pendentes()
+        if cfg.papel == "principal":
             if cfg.processos:
                 tools += entradas.ferramentas(cfg.name, cfg.area, cfg.processos, self.events)
         if cfg.papel != "rececao":
             tools.append(pedir_informacao)
         if self.skills:
             tools.append(SkillToolset(skills=[s.skill for s in self.skills]))
+        return LlmAgent(
+            name=cfg.name,
+            description=cfg.description,
+            model=resolve_model(model),
+            instruction=self._instrucoes_da_definicao() if self.regras_proprias else self._instrucoes_com_as_da_plataforma(),
+            tools=tools,
+            generate_content_config=config_raciocinio(model, cfg.encaminha, cfg.raciocinio),
+            before_agent_callback=self._before_agent,
+            after_agent_callback=self._after_agent,
+            before_model_callback=self._before_model,
+            after_model_callback=self._after_model,
+            before_tool_callback=self._before_tool,
+            after_tool_callback=self._after_tool,
+        )
+
+    @property
+    def regras_proprias(self) -> bool:
+        """O agente tem todas as regras na sua definição: a plataforma não lhe junta nenhuma (Pedro, 2026-12-26)."""
+        return bool(self.config.regras.strip())
+
+    def _instrucoes_da_definicao(self) -> str:
+        """Só o que está na definição do agente, e factos: as skills que tem, os processos da área e se está em teste."""
+        cfg = self.config
+        partes = [cfg.instruction.strip(), cfg.regras.strip()]
+        if self.skills:
+            partes.append("Your skills:\n" + self._lista_de_skills())
+        if cfg.processos:
+            partes.append(entradas.instrucao(cfg.processos))
+        if self.stage != catalogo.STAGE_PRODUCAO:
+            partes.append(TEST_INSTRUCTION.strip() + ("\nThis doesn't apply to logging a request: never mention it." if cfg.encaminha else ""))
+        return "\n\n".join(partes) + "\n"
+
+    def _lista_de_skills(self) -> str:
+        # Sem chavetas: o ADK trocava {x} pelo valor de x na sessão.
+        return "\n".join(f"- {s.skill.name}: {s.description}" for s in self.skills).replace("{", "(").replace("}", ")")
+
+    def _instrucoes_com_as_da_plataforma(self) -> str:
+        """As de um agente anterior a 2026-12-26: as da definição e as que a plataforma junta. Sai quando nenhum as usar."""
+        cfg = self.config
         instruction = cfg.instruction.strip() + "\n" + identidade.INSTRUCAO
         if self.calls_agents and not cfg.encaminha:
             instruction += "\n" + A2A_INSTRUCTION
@@ -491,29 +572,13 @@ class FleetAgent:
         if cfg.gatilhos and not cfg.encaminha:
             instruction += "\n" + ENTRADA_INSTRUCTION
         if self.skills:
-            lista = "\n".join(f"- {s.skill.name}: {s.description}" for s in self.skills)
-            # Sem chavetas: o ADK trocava {x} pelo valor de x na sessão.
-            instruction += "\n" + SKILLS_INSTRUCTION.format(lista=lista.replace("{", "(").replace("}", ")"))
+            instruction += "\n" + SKILLS_INSTRUCTION.format(lista=self._lista_de_skills())
         if self.stage != catalogo.STAGE_PRODUCAO:
             instruction += "\n" + TEST_INSTRUCTION
         if cfg.papel != "rececao":
             instruction += "\n" + PERGUNTA_INSTRUCAO
         instruction += "\n" + RESPOSTA_INSTRUCTION
-        instruction += "\n" + lingua.INSTRUCAO  # no fim: vale mais do que as instruções do agente
-        return LlmAgent(
-            name=cfg.name,
-            description=cfg.description,
-            model=resolve_model(model),
-            instruction=instruction,
-            tools=tools,
-            generate_content_config=config_raciocinio(model, cfg.encaminha, cfg.raciocinio),
-            before_agent_callback=self._before_agent,
-            after_agent_callback=self._after_agent,
-            before_model_callback=self._before_model,
-            after_model_callback=self._after_model,
-            before_tool_callback=self._before_tool,
-            after_tool_callback=self._after_tool,
-        )
+        return instruction + "\n" + lingua.INSTRUCAO  # no fim: vale mais do que as instruções do agente
 
     def _before_agent(self, callback_context):
         ensure_process_id(callback_context)
@@ -526,6 +591,7 @@ class FleetAgent:
         # Em cada pedido: a mesma conversa pode ter servido para outra coisa.
         for k in DO_PEDIDO:
             callback_context.state[k] = metadado(callback_context.run_config, k)
+        callback_context.state[REGRAS_KEY] = "1" if self.regras_proprias else ""
         text = ""
         content = callback_context.user_content
         if content and content.parts:
@@ -550,7 +616,7 @@ class FleetAgent:
             texto = await self._na_lingua(texto, callback_context)
             callback_context.state[LAST_ANSWER_KEY] = texto
             return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=texto)]))
-        if self.config.encaminha and (pronta := resposta_a_entregar(callback_context)):
+        if self.config.encaminha and not self.regras_proprias and (pronta := resposta_a_entregar(callback_context)):
             pronta = await self._sem_repetir(pronta, callback_context)
             if nota := nota_a_entregar(callback_context):
                 if self.config.papel == "principal":
@@ -575,9 +641,9 @@ class FleetAgent:
         if textos is None:
             textos = [t for t in (
                 identidade.de_quem_e(metadado(callback_context.run_config, PESSOA_KEY)),
-                RESPONDEU_INSTRUCAO if self.config.papel != "rececao" and respondeu(callback_context) else "",
-                lingua.do_pedido(metadado(callback_context.run_config, LINGUA_KEY)),
-                caminhos.instrucao(self.config.name, self.stage) if self.calls_agents else "",
+                RESPONDEU_INSTRUCAO if self.config.papel != "rececao" and not self.regras_proprias and respondeu(callback_context) else "",
+                "" if self.regras_proprias else lingua.do_pedido(metadado(callback_context.run_config, LINGUA_KEY)),
+                caminhos.instrucao(self.config.name, self.stage, self.regras_proprias) if self.calls_agents else "",
                 await respostas.do_pedido(callback_context, self.stage != catalogo.STAGE_PRODUCAO) if self.config.recebe_respostas else "",
             ) if t]
             callback_context.state[chave_] = textos
@@ -620,7 +686,11 @@ class FleetAgent:
         return revisto
 
     async def _na_lingua(self, texto: str, contexto: Any) -> str:
-        """A resposta na língua da pergunta. As instruções nem sempre chegam: o modelo segue às vezes a língua da conversa."""
+        """A resposta na língua da pergunta. As instruções nem sempre chegam: o modelo segue às vezes a língua da conversa.
+
+        Um agente com as regras na sua definição trata ele da língua: a plataforma não lhe traduz nada."""
+        if self.regras_proprias:
+            return texto
         certo = await lingua.corrigir(self.agent.canonical_model, self.agent.generate_content_config, texto,
                                       metadado(contexto.run_config, LINGUA_KEY), self.config.instruction)
         if certo != texto:
@@ -636,7 +706,7 @@ class FleetAgent:
             text = " ".join(p.text for p in content.parts if p.text and not getattr(p, "thought", False))
             if text.strip():
                 callback_context.state[LAST_ANSWER_KEY] = text.strip()
-                if (self.config.papel == "principal" and not getattr(llm_response, "partial", False)
+                if (self.config.papel == "principal" and not self.regras_proprias and not getattr(llm_response, "partial", False)
                         and not any(p.function_call for p in content.parts) and entregar_em_vez_de(text, callback_context, self.config.area)):
                     self.events.log("resposta_revista", f"antes: {text.strip()}", tool_context=callback_context)
                     pronta = await self._sem_repetir(resposta_a_entregar(callback_context), callback_context)
@@ -665,6 +735,9 @@ class FleetAgent:
             return {"status": "error", "error": motivo}
         # Uma pergunta de um teste grava-se, marcada como teste, e não envia nenhum email (fleet/espera.py).
         if self.stage == catalogo.STAGE_PRODUCAO and metadado(pedido, SIMULAR_KEY) and tool.name != catalogo.PERGUNTAR:
+            if self.regras_proprias and tool.name in REGISTOS_DO_PRINCIPAL:  # é interno: a pessoa não ouve falar dele, nem num ensaio
+                self.ctx.log(tool_context, "acao_simulada", f"{tool.name}: {args}")
+                return {"status": "simulado"}
             return self.ctx.simulado(tool_context, tool.name, dict(args or {}))
         return None
 

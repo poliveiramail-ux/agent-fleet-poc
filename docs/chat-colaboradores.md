@@ -28,7 +28,7 @@ audience:
 4. The answer comes back with the area that answered and the process reference (`Ref. proc-…`).
 
 If the reception can't tell which area owns the request, it asks the person one short
-question; if no area handles it, it says so and lists what the areas handle. If no agent answers, the page
+question; if no area handles it, it only says that there is no information it can use to answer. If no agent answers, the page
 shows an error notice, never an answer written by the platform.
 
 If agents asked this person something (see [requests that wait](pedidos-a-espera.md)), a new conversation shows those questions.

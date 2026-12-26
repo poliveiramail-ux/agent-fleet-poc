@@ -25,7 +25,7 @@ from typing import Any
 
 import yaml
 
-from . import aprovadores, areas, cache_ficheiros, caminhos, cartoes, catalogo, ciclo, execucao, fontes, processos, redator, sobreposicao
+from . import aprovadores, areas, cache_ficheiros, caminhos, cartoes, catalogo, ciclo, execucao, fontes, processos, redator, regras, sobreposicao
 from .catalogo import STAGE_PRODUCAO, STAGE_TESTE
 from .config import AgentConfig
 from .criador import DEFAULT_MODEL, modelo_por_omissao
@@ -105,6 +105,7 @@ def _escrever(p: dict[str, Any], tipo: str, item: dict[str, Any], texto: redator
             "ferramentas": existem, "can_call_agents": True, **({"ferramentas_pedidas": faltam} if faltam else {}),
             "skills": [], "gatilhos": [], "testes": testes,
         }
+        d["regras"] = regras.do_agente(d)
         AgentConfig.model_validate(d)
         conteudo = (f"# Created with the process {p['nome']} (Agent Fleet portal).\n"
                     + yaml.safe_dump(d, allow_unicode=True, sort_keys=False, width=100))
