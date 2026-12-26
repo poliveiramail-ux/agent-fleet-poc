@@ -284,6 +284,8 @@ def validar(proposta: dict[str, Any], anterior: dict[str, Any] | None = None) ->
         for f in p["ferramentas"]:
             if f["tipo"] in catalogo.CATALOGO:
                 erros += [f"{onde}: {e}" for e in catalogo.validar(f)]
+                if f["tipo"] == "perguntar_esperar":
+                    erros.append(f"{onde}: 'perguntar_esperar' is not for a process. Who has to authorise, answer or do something is a step of its own.")
             elif not f.get("descricao"):
                 erros.append(f"{onde}: the tool '{f['tipo']}' is not in the catalogue; describe what it should do.")
     if len(set(numeros)) == len(numeros) and all(r in numeros for p in passos for r in p["depois_de"]):

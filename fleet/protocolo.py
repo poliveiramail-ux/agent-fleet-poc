@@ -30,6 +30,7 @@ from google.adk.a2a.executor.a2a_agent_executor import A2aAgentExecutor
 from google.adk.a2a.executor.config import A2aAgentExecutorConfig, ExecuteInterceptor
 from google.adk.a2a.utils.agent_to_a2a import to_a2a
 from google.adk.tools import ToolContext
+from google.protobuf.json_format import MessageToDict
 from google.protobuf.struct_pb2 import Struct
 
 from . import chave
@@ -41,6 +42,8 @@ CALL_TIMEOUT = float(os.environ.get("FLEET_A2A_TIMEOUT", "120"))
 CANCEL_TIMEOUT = 10.0
 # No estado da sessão: o pedido atual acaba com uma pergunta à pessoa, e não com a resposta.
 PERGUNTA_KEY = "fleet_pergunta"
+# Também no estado da sessão: o que segue com a resposta deste pedido, nos metadados A2A.
+EXTRA_KEY = "fleet_extra"
 
 _MAL = {
     TaskState.TASK_STATE_FAILED: "the agent could not finish the request",
@@ -56,6 +59,8 @@ class Resposta(NamedTuple):
     context_id: str | None = None
     # A tarefa que ficou à espera, se o texto é uma pergunta: a mensagem seguinte ao mesmo agente leva-a.
     pergunta: str = ""
+    # O que o agente juntou à resposta para quem o chamou (EXTRA_KEY), ex.: que áreas responderam. A pessoa não o vê.
+    extra: dict[str, Any] = {}
 
 
 class Desistiu(RuntimeError):
@@ -96,6 +101,7 @@ def _juntar(tarefa: Task, r: StreamResponse) -> Task:
         u = r.status_update
         tarefa.id, tarefa.context_id = u.task_id or tarefa.id, u.context_id or tarefa.context_id
         tarefa.status.CopyFrom(u.status)
+        tarefa.metadata.MergeFrom(u.metadata)
     elif r.HasField("artifact_update"):
         novo = r.artifact_update.artifact
         velho = next((a for a in tarefa.artifacts if a.artifact_id == novo.artifact_id), None)
@@ -118,12 +124,12 @@ async def _cancelar(client: Any, task_id: str) -> bool:
         return False
 
 
-async def _pedir(client: Any, request: SendMessageRequest) -> Task | Message:
+async def _pedir(client: Any, request: SendMessageRequest, espera: float) -> Task | Message:
     """Envia e espera até ao fim. Se não chegar ao fim, por qualquer razão, cancela a tarefa."""
     tarefa = Task()
     acabou = False
     try:
-        async with asyncio.timeout(CALL_TIMEOUT):
+        async with asyncio.timeout(espera):
             async for r in client.send_message(request):
                 if r.HasField("message"):
                     acabou = True
@@ -137,34 +143,35 @@ async def _pedir(client: Any, request: SendMessageRequest) -> Task | Message:
         # shield: quem nos chamou pode cancelar-nos enquanto cancelamos.
         cancelada = bool(tarefa.id) and await asyncio.shield(_cancelar(client, tarefa.id))
         acabou = True
-        raise Desistiu(f"no answer in {CALL_TIMEOUT:g} seconds; " + (
+        raise Desistiu(f"no answer in {espera:g} seconds; " + (
             "the request was cancelled" if cancelada else "it couldn't be cancelled, so the agent may still finish it")) from e
     finally:
         if tarefa.id and not acabou:
             await asyncio.shield(_cancelar(client, tarefa.id))
 
 
-async def enviar(card_json: dict[str, Any], request: SendMessageRequest) -> Resposta:
+async def enviar(card_json: dict[str, Any], request: SendMessageRequest, espera: float | None = None) -> Resposta:
     """Envia um pedido A2A ao agente do cartão e espera pela resposta.
 
     Um pedido que o agente não conseguiu acabar, recusou ou cancelou é uma falha, não uma resposta.
     """
+    espera = espera or CALL_TIMEOUT
     request, extensao = _com_extensao(card_json, request)
     # O agente chamado pode demorar (modelo + ferramentas): os 5 s por omissão
     # do httpx não chegam. FLEET_A2A_TIMEOUT (omissão 120 s).
-    http = httpx.AsyncClient(timeout=httpx.Timeout(CALL_TIMEOUT + CANCEL_TIMEOUT, connect=10.0),
+    http = httpx.AsyncClient(timeout=httpx.Timeout(espera + CANCEL_TIMEOUT, connect=10.0),
                              headers={**chave.cabecalhos_para(card_json), **extensao})
     # Por partes (streaming), se o agente o fizer: o id da tarefa chega logo, e sem ele não se pode cancelar.
     client = await create_client(parse_agent_card(card_json), client_config=ClientConfig(streaming=True, httpx_client=http))
     async with http, client:
         try:
-            fim = await _pedir(client, request)
+            fim = await _pedir(client, request, espera)
         except (TaskNotFoundError, UnsupportedOperationError):
             if not request.message.task_id:
                 raise
             # A tarefa que esperava pela resposta já não existe (o agente reiniciou): começa outra na mesma conversa.
             request.message.ClearField("task_id")
-            fim = await _pedir(client, request)
+            fim = await _pedir(client, request, espera)
     if isinstance(fim, Message):
         return Resposta(get_message_text(fim), fim.context_id or None)
     texto = get_stream_response_text(StreamResponse(task=fim))
@@ -173,8 +180,9 @@ async def enviar(card_json: dict[str, Any], request: SendMessageRequest) -> Resp
         raise RuntimeError(_MAL[fim.status.state] + (f": {motivo}" if motivo else ""))
     # A resposta deve vir nos artefactos, mas há agentes que a põem só na mensagem do estado.
     texto = texto or get_message_text(fim.status.message)
-    espera = fim.status.state == TaskState.TASK_STATE_INPUT_REQUIRED
-    return Resposta(texto, fim.context_id or None, fim.id if espera else "")
+    a_espera = fim.status.state == TaskState.TASK_STATE_INPUT_REQUIRED
+    extra = MessageToDict(fim.metadata).get(EXTRA_KEY) if fim.HasField("metadata") else None
+    return Resposta(texto, fim.context_id or None, fim.id if a_espera else "", extra if isinstance(extra, dict) else {})
 
 
 # --- servir um agente nosso ---------------------------------------------------------
@@ -241,6 +249,11 @@ def comecar_pedido(contexto: Any) -> None:
     """No início de cada pedido: guarda se o anterior acabou numa pergunta, e este começa sem nenhuma."""
     contexto.state[f"temp:{PERGUNTA_KEY}_anterior:{contexto.invocation_id}"] = bool(contexto.state.get(PERGUNTA_KEY))
     contexto.state[PERGUNTA_KEY] = False
+    contexto.state[EXTRA_KEY] = {}
+
+
+def juntar_extra(contexto: Any, **dados: Any) -> None:
+    contexto.state[EXTRA_KEY] = {**dict(contexto.state.get(EXTRA_KEY) or {}), **dados}
 
 
 def pergunta_a_entregar(contexto: Any) -> str:
@@ -263,6 +276,8 @@ async def _estado_final(contexto: Any, evento: Any) -> Any:
             app_name=contexto.app_name, user_id=contexto.user_id, session_id=contexto.session_id)
         if sessao and sessao.state.get(PERGUNTA_KEY):
             evento.status.state = TaskState.TASK_STATE_INPUT_REQUIRED
+        if sessao and (extra := sessao.state.get(EXTRA_KEY)):
+            evento.metadata.update({EXTRA_KEY: extra})
     return evento
 
 

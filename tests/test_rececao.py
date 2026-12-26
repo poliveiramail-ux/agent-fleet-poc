@@ -58,7 +58,7 @@ def test_a_plataforma_cria_a_e_so_e_dona_depois_de_aprovada(lista):
     r = rececao()
     assert r.estado() == ciclo.TESTE and r.area == "Receção de pedidos" and areas.manter() == []
     assert areas.principal_da_area("Receção de pedidos") is None  # não é especialista: não pede um principal
-    assert [t["pergunta"] for t in r.testes][0] == "Pergunta de Jurídico?" and len(r.testes) == 2
+    assert [t["pergunta"] for t in r.testes][0] == "Pergunta de Jurídico?" and len(r.testes) == 6
     assert recursos.dono_da_fonte("caixa_rh") == "duvidas"  # em teste ainda não vigia
 
     assert "Tests right" in " ".join(r.motivos_para_nao_aprovar("Pedro"))
@@ -83,7 +83,7 @@ def test_enquanto_nao_e_aprovada_acompanha_os_agentes_em_producao(lista):
     cache_ficheiros.limpar()
     d.publicar("Pedro")
     assert any("updated from the template" in m for m in areas.manter()) and areas.manter() == []
-    [t, _] = rececao().testes
+    t = rececao().testes[0]
     assert t["pergunta"].startswith("Email from ana@x.pt\n") and "no sender" not in t["esperado"]
 
     rececao().publicar("Pedro")
@@ -120,13 +120,13 @@ def test_o_criador_nao_a_altera(lista):
     areas.manter()
     t = {f.__name__: f for f in construir_ferramentas(None)}
     r = asyncio.run(t["guardar_agente"](NOME, "x", "x", [], [], [], "Receção de pedidos", "Pedro", alterar_existente=True))
-    assert any("reception of an email inbox" in e for e in r["erros"])
+    assert any("is a reception" in e for e in r["erros"])
 
 
 def test_so_encaminha_e_ninguem_a_encontra(lista, monkeypatch):
     areas.manter()
     fa = FleetAgent(rececao().dir, stage="teste")
-    assert {f.__name__ for f in fa.agent.tools} == {"call_agent", "entregar_respostas", "areas_da_organizacao", "registar_sem_dono", "enviar_para_triagem"}
+    assert {f.__name__ for f in fa.agent.tools} == {"call_agent", "entregar_respostas", "areas_da_organizacao", "registar_sem_dono", "enviar_para_triagem", "gravar_resposta"}
     card = fa.card_dict
     assert TAG_RECECAO in card["skills"][0]["tags"]
     assert not a2a_tools.visivel(card, "Jurídico") and not a2a_tools.visivel(card, "Receção de pedidos")

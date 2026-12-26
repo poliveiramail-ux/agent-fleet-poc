@@ -4,7 +4,7 @@ Ficam em definicoes.json, na pasta da plataforma (FLEET_HOME), que os contentore
 partilham: o portal escreve e o executor e o servidor MCP leem. O que está aqui vale
 mais do que o .env; sem o ficheiro, vale o .env.
 
-    {"aprovadores_sheet_id": "...", "historico": [{"em", "por", "de", "para"}]}
+    {"aprovadores_sheet_id": "...", "pedidos_sheet_id": "...", "historico": [{"em", "por", "de", "para"}]}
 """
 
 from __future__ import annotations
@@ -46,6 +46,11 @@ def aprovadores_sheet_id() -> str:
     return ler().get("aprovadores_sheet_id") or os.environ.get("APROVADORES_SHEET_ID", "")
 
 
+def pedidos_sheet_id() -> str:
+    """Id da Sheet dos pedidos à espera (fleet/espera.py), posto por scripts/preparar_pedidos.py. "" se não houver."""
+    return ler().get("pedidos_sheet_id") or os.environ.get("PEDIDOS_SHEET_ID", "")
+
+
 def origem_aprovadores() -> str:
     """De onde vem o id: "portal", "env" ou "" (não configurado)."""
     if ler().get("aprovadores_sheet_id"):
@@ -73,7 +78,14 @@ def mudar_aprovadores(sheet_id: str, por: str) -> None:
     dados = ler()
     historico = [*dados.get("historico", []),
                  {"em": agora(), "por": por, "de": aprovadores_sheet_id(), "para": sheet_id}]
-    novo = {**dados, "aprovadores_sheet_id": sheet_id, "historico": historico}
+    _gravar({**dados, "aprovadores_sheet_id": sheet_id, "historico": historico})
+
+
+def mudar_pedidos(sheet_id: str) -> None:
+    _gravar({**ler(), "pedidos_sheet_id": sheet_id})
+
+
+def _gravar(novo: dict[str, Any]) -> None:
     # Escreve ao lado e troca, para os outros contentores nunca lerem meio ficheiro.
     temporario = _ficheiro().with_suffix(".json.tmp")
     temporario.write_text(json.dumps(novo, ensure_ascii=False, indent=2), encoding="utf-8")

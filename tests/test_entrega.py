@@ -230,9 +230,9 @@ async def test_a_rececao_pergunta_a_uma_area_de_cada_vez_e_leva_a_mensagem_origi
     monkeypatch.setattr(chat, "areas_em_producao", areas_em_producao)
     monkeypatch.setattr(chat.registry_client, "get_card", get_card)
     monkeypatch.setattr(chat, "enviar", enviar)
-    c, ctx = chat.Chat(model=RececaoQueResume()), _ctx()
+    ctx = _ctx()
     ctx.user_content = types.Content(role="user", parts=[types.Part(text="Quantos dias tenho e posso guardá-los?")])
-    perguntar = c._ferramenta_perguntar()
+    perguntar = chat._ferramenta_perguntar(chat.get_event_logger("t"), "t", chat.STAGE_PRODUCAO)
     a, b = await asyncio.gather(perguntar("Férias", "saldo", ctx), perguntar("Jurídico", "guardar dias", ctx))
     assert a["status"] == b["status"] == "error" and [n for n, _ in enviados] == ["Férias"]
     assert "Quantos dias tenho e posso guardá-los?" in enviados[0][1] and not a2a_tools.resposta_a_entregar(ctx)

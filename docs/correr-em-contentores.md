@@ -7,7 +7,7 @@ Containers on your PC and the agent catalogue in Google Agent Registry:
 | `portal` | Portal, creator and test copies (simulated writes) | http://localhost:8080 |
 | | Employee chat (production agents only), same container | http://localhost:8080/chat |
 | `executor` | All production agents; each has its own A2A address `http://executor:8200/agentes/<name>/` and is loaded when it is called | http://localhost:8200/health |
-| `mcp` | fleet-workspace MCP server: the catalogue tools (Sheets, Drive, Gmail), with each area's permissions; registered in Agent Registry | http://localhost:8300/health |
+| `mcp` | fleet-workspace MCP server: the catalogue tools (Sheets, Drive, Gmail), with each area's permissions, and the only writer of the requests Sheet (run a single copy); registered in Agent Registry | http://localhost:8300/health |
 
 Agent Registry (in the cloud) only stores each agent's card. Calls between agents are
 direct, between the containers. The knowledge base (Drive folder), the Sheets, Gemini and

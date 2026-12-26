@@ -18,7 +18,9 @@ audience:
    are; the name is only how to address them. Without a valid email the chat refuses the message. Conversations are
    kept per email in `conversas/` (one file per person, not in Git). Each person only sees
    their own.
-2. Each message goes to the chat reception (`rececao_chat`). It answers nothing itself: it
+2. Each message goes to the chat reception (`rececao_chat`), an agent like the others: it shows in the portal,
+   has test questions and is approved. The portal finds it by its A2A card in the registry (label `fleet-chat`). Until
+   it is approved, an internal piece with the same instructions does the job. It answers nothing itself: it
    looks at the areas that have a **main agent in production** and passes the request, over
    A2A, to the main agent of the area that owns it, with the person's name and email.
 3. That main agent routes it as usual: to the area's specialist, or to other areas' main
@@ -26,7 +28,11 @@ audience:
 4. The answer comes back with the area that answered and the process reference (`Ref. proc-…`).
 
 If the reception can't tell which area owns the request, it asks the person one short
-question; if no area handles it, it says so and lists what the areas handle.
+question; if no area handles it, it says so and lists what the areas handle. If no agent answers, the page
+shows an error notice, never an answer written by the platform.
+
+If agents asked this person something (see [requests that wait](pedidos-a-espera.md)), a new conversation shows those questions.
+Choosing one writes its reference in the message; the reception records the answer.
 
 Areas, specialists and anything still in testing never show up in the chat. An area appears
 only once its main agent is approved.

@@ -19,7 +19,7 @@ from . import caminhos, registry_client, relacoes
 from .agent_card import area_do_cartao, e_interno, e_principal, e_rececao
 from .events import get_event_logger
 from .process import LINGUA_KEY, PARTE_KEY, PASSO_KEY, PROCESS_ID_KEY, cadeia_de_chamadas, current_process_id, lingua_valida, metadado, que_segue
-from .protocolo import Desistiu, Resposta, enviar, marcar_pergunta, pedido_a2a
+from .protocolo import EXTRA_KEY, Desistiu, Resposta, enviar, juntar_extra, marcar_pergunta, pedido_a2a
 from .texto import normalize
 
 # Pesquisas no registo por pedido: sem limite, um agente pode ficar a pesquisar
@@ -32,6 +32,9 @@ CALLER_KEY = "caller"
 CADEIA_KEY = "cadeia"
 PESQUISAR = "Look for another agent with find_agents."
 PRODUCAO = "producao"
+# O que um principal fica a saber quando o especialista perguntou a alguém e terminou (fleet/espera.py).
+A_ESPERA = ("The request {numero} now waits for somebody's answer. This response already tells the requester its number and until when: give it "
+            "word for word. Don't ask the requester or anybody else for that answer, don't call the agent again for this part, and don't say it is done.")
 
 
 def _summary(entry: dict[str, Any]) -> dict[str, Any]:
@@ -111,6 +114,12 @@ def guardar_resposta(tool_context: ToolContext, de: str, area: str, texto: str, 
         chave = f"{_prefixo_respostas(tool_context)}{getattr(tool_context, 'function_call_id', None) or uuid.uuid4().hex}"
         tool_context.state[chave] = {"de": de, "area": area, "texto": texto.strip(), "por_cobrir": por_cobrir or [],
                                      "pergunta": pergunta}
+
+
+def areas_que_responderam(contexto: Any, areas: list[str]) -> None:
+    """As áreas que responderam a este pedido, para o chat as mostrar."""
+    antes = (contexto.state.get(EXTRA_KEY) or {}).get("areas") or []
+    juntar_extra(contexto, areas=list(dict.fromkeys([*antes, *(a for a in areas if a)])))
 
 
 def _prefixo_respostas(tool_context: Any) -> str:
@@ -408,7 +417,7 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
 
         events.log("chamada_agente", f"{agent_name}: {message}", process_id=process_id)
         try:
-            answer, context_id, pergunta = Resposta(*await enviar(card_json, request))
+            answer, context_id, pergunta, extra = Resposta(*await enviar(card_json, request))
         except Exception as e:  # noqa: BLE001
             events.log("erro_chamada_agente", f"{agent_name}: {e}", process_id=process_id)
             marcar_por_dizer(tool_context)
@@ -430,10 +439,15 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
         events.log("resposta_agente", f"{agent_name}: {answer}", process_id=process_id)
         if PASSO_KEY not in meta:  # fora de um processo, a linha do resultado de um passo não diz nada a ninguém
             answer = FIM_DE_PASSO.sub("", answer).strip()
+        numero = str(extra.get("espera") or "")
+        if numero:
+            juntar_extra(tool_context, espera=numero)
         answer, por_cobrir = separar_por_cobrir(answer) if encaminha else (answer, [])
         # O principal revê o que a sua área responde; as outras áreas já reviram o seu.
         if rever and answer.strip() and not e_principal(card_json):
-            answer = await rever(answer, tool_context, bool(pergunta))
+            revisto = await rever(answer, tool_context, bool(pergunta))
+            # O pedido ficou à espera de alguém: a pessoa tem de ficar a saber o número dele.
+            answer = answer if numero and numero not in revisto else revisto
             if not answer:
                 return {"status": "ok", "agent": agent_name, "response": "", "not_covered": por_cobrir or [message],
                         "next": "Nothing in its answer is your area's subject. Ask the area that owns what is in not_covered, "
@@ -449,8 +463,10 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
             events.log("caminho_guardado", f"{agent_name}: {encontrado['tema']}", process_id=process_id)
         if por_cobrir:
             return {"status": "ok", "agent": agent_name, "response": answer, "not_covered": por_cobrir,
+                    **({"waiting": A_ESPERA.format(numero=numero)} if numero else {}),
                     "next": "Ask who owns what is in not_covered, with only that part, unless you already did."}
-        return {"status": "ok", "agent": agent_name, "response": answer}
+        return {"status": "ok", "agent": agent_name, "response": answer,
+                **({"waiting": A_ESPERA.format(numero=numero)} if numero else {})}
 
     async def forget_agent(agent_name: str, reason: str, tool_context: ToolContext) -> dict[str, Any]:
         """Forgets an agent you had kept from earlier requests, when it says the subject is not its job.

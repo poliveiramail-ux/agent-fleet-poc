@@ -24,7 +24,7 @@ from pydantic import BaseModel
 
 from . import (
     aprovadores, cache_ficheiros, caminhos, catalogo, ciclo, construcao, definicoes, execucao, monitor, pendentes, permissoes,
-    processos,
+    processos, espera,
 )
 from .arquiteto import PROCESSO_KEY, criar_arquiteto, retomar, situacao
 from .catalogo import STAGE_PRODUCAO, STAGE_TESTE
@@ -56,6 +56,12 @@ class PedidoSemDono(BaseModel):
     em: str
     processo: str = ""
     detalhe: str = ""
+
+
+class RespostaPergunta(BaseModel):
+    por: str  # o email de quem responde
+    decisao: str = ""  # espera.AUTORIZADO ou RECUSADO, numa autorização
+    resposta: str = ""
 
 
 class MensagemChat(BaseModel):
@@ -232,16 +238,31 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
             raise HTTPException(400, str(e)) from e
         if conv is None:
             raise HTTPException(404, "Conversation not found.")
-        return conv
+        return {k: v for k, v in conv.items() if k != "a2a"}  # a ligação à receção é interna
 
     @app.post("/api/chat/mensagem")
     async def chat_mensagem(m: MensagemChat) -> dict[str, Any]:
+        from .chat import SemResposta
+
         try:
             return await chat().mensagem(m.pessoa, m.nome, m.texto, m.conversa)
+        except SemResposta as e:
+            logger.warning("Chat: no answer: %s", e)
+            raise HTTPException(502, "No agent answered, so there is no reply to show. If your message asked for something to be done, it may "
+                                "or may not have been done. Try again in a moment.") from e
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
         except LookupError as e:
             raise HTTPException(404, str(e)) from e
+
+    @app.get("/api/chat/perguntas")
+    def chat_perguntas(pessoa: str) -> dict[str, Any]:
+        """As perguntas dos agentes que esperam por esta pessoa."""
+        try:
+            abertas = espera.pedir("de", email=pessoa, referencias=[])["abertas"]
+        except (espera.Indisponivel, espera.NaoPode) as e:
+            raise HTTPException(502, str(e)) from e
+        return {"perguntas": [{k: x[k] for k in ("referencia", "tipo", "pergunta", "sabe_se", "limite")} for x in abertas if not x.get("teste")]}
 
     @app.get("/api/estado")
     def estado() -> dict[str, Any]:
@@ -461,6 +482,23 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
             logger.warning("Could not close a request no area handles: %s", e)
             raise HTTPException(502, "The approvers Sheet can't be changed right now. Try again in a minute.") from e
         return {"status": "ok"}
+
+    @app.get("/api/perguntas")
+    def ver_perguntas() -> dict[str, Any]:
+        """O que os agentes perguntaram a alguém: o que espera por resposta e o que já foi respondido."""
+        try:
+            return {"perguntas": espera.para_portal(), "sheet": definicoes.url_da_sheet(definicoes.pedidos_sheet_id())}
+        except espera.Indisponivel as e:
+            raise HTTPException(502, f"{e} Nothing was changed or cancelled. Try again in a minute.") from e
+
+    @app.post("/api/perguntas/{referencia}")
+    def responder_pergunta(referencia: str, r: RespostaPergunta) -> dict[str, Any]:
+        try:
+            return espera.pedir("responder", referencia=referencia, por=r.por, decisao=r.decisao, resposta=r.resposta, por_onde="portal")
+        except espera.NaoPode as e:
+            raise HTTPException(409, str(e)) from e
+        except espera.Indisponivel as e:
+            raise HTTPException(502, f"{e} The answer was not recorded. Try again in a minute.") from e
 
     @app.post("/api/pendentes/verificar")
     async def verificar_pendentes() -> dict[str, Any]:

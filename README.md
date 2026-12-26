@@ -57,7 +57,7 @@ agents/     One folder per agent (agent.yaml, ciclo.json)
 skills/     Shared skills (SKILL.md)
 publicado/  Approved versions, the ones that run in production
 fontes.yaml Data sources agents can use (ids in .env)
-docs/       criar-sem-codigo.md, processos.md, areas-e-agente-principal.md, correr-em-contentores.md, criar-agente.md, criar-skill.md, testar-com-credenciais.md
+docs/       criar-sem-codigo.md, processos.md, pedidos-a-espera.md, areas-e-agente-principal.md, correr-em-contentores.md, criar-agente.md, criar-skill.md, testar-com-credenciais.md
 tests/      Tests with fake models, no GCP
 ```
 

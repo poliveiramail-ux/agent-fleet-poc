@@ -15,14 +15,14 @@ assim que está em produção. Ela escolhe a área dona do pedido pelos cartões
 principal dessa área, com o nome e o email de quem escreveu. O que ela responde é enviado pela
 plataforma como resposta ao email.
 
-Enquanto a receção não estiver aprovada, continua a vigiar a caixa o agente que já tinha o gatilho,
-e quem distribui é uma receção interna ("rececao_email", como a do chat). Sem áreas em
-produção, o email vai a esse agente, que responde com email_responder.
+Enquanto a receção não estiver aprovada, continua a vigiar a caixa o agente que já tinha o gatilho: recebe
+o email e responde com email_responder.
 
 A um email automático (uma resposta de férias, por exemplo) não se responde: a outra caixa podia responder outra vez, sem fim.
 Fica por ler, para uma pessoa.
 
-Uma resposta a um email de um processo não passa por aqui: volta ao pedido que a esperava (fleet/entradas.py).
+Uma resposta a um email de um processo não passa por aqui: volta ao pedido que a esperava (fleet/entradas.py). A resposta a
+uma pergunta de um agente (FER-0042-1) passa pela receção, que a grava na linha certa (fleet/respostas.py).
 """
 
 from __future__ import annotations
@@ -44,7 +44,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 ETIQUETA = "agentes-recebido"
-RECECAO = "rececao_email"
 CANAL = "email inbox"
 TIPOS_GATILHO = {"email_novo": "When a new email arrives in the HR inbox"}
 
@@ -61,22 +60,6 @@ def texto_email(email: dict[str, Any]) -> str:
 def pedido_email(email: dict[str, Any]) -> str:
     """O que a receção recebe: o email como o colaborador o escreveu."""
     return f"Subject: {email['assunto']}\n\n{email['texto']}"
-
-
-_rececao: dict[str, Any] = {}
-
-
-async def rececao(plataforma: Plataforma | None = None):
-    """A receção do email (criada uma vez), ou None se não há áreas em produção."""
-    from .chat import Chat, areas_em_producao
-
-    if not await areas_em_producao():
-        return None
-    if "r" not in _rececao:
-        fabrica = getattr(plataforma, "model_factory", None)
-        _rececao["r"] = Chat(fabrica(RECECAO, STAGE_PRODUCAO) if fabrica else None,
-                             nome=RECECAO, canal=CANAL, descricao_canal="HR email inbox")
-    return _rececao["r"]
 
 
 def _da_rececao(inst: Any) -> bool:
@@ -111,9 +94,7 @@ async def _pela_rececao(plataforma: Plataforma, nome: str, email: dict[str, Any]
 
 
 async def entregar(plataforma: Plataforma, dono: str, email: dict[str, Any]) -> dict[str, Any]:
-    """Trata um email novo: pela receção e pelo principal da área, ou pelo agente que vigia a caixa."""
-    import uuid
-
+    """Trata um email novo: pela receção, ou pelo agente que vigia a caixa enquanto ela não está aprovada."""
     from .catalogo import marcar_lido, responder_no_gmail
 
     if await asyncio.to_thread(entradas.e_resposta_de_um_processo, email):
@@ -128,14 +109,9 @@ async def entregar(plataforma: Plataforma, dono: str, email: dict[str, Any]) -> 
         return {"automatico": True}
     if _da_rececao(plataforma.instancias.get((dono, STAGE_PRODUCAO))):
         out, eventos = await _pela_rececao(plataforma, dono, email)
-    elif (r := await rececao(plataforma)) is None:
+    else:
         logger.info("Email %s entregue a %s", email["assunto"], dono)
         return await plataforma.perguntar(dono, STAGE_PRODUCAO, texto_email(email), user_id="gatilho")
-    else:
-        nome, endereco = parseaddr(email["de"])
-        logger.info("Email %s entregue à receção do email", email["assunto"])
-        out = await r.pedido(endereco or email["de"], nome, pedido_email(email), conversa_id=uuid.uuid4().hex[:16])
-        eventos = r.events
     if not out.get("resposta"):
         logger.warning("Email %s: no answer from the areas (%s); left for a person", email["email_id"], out.get("erro"))
         return out

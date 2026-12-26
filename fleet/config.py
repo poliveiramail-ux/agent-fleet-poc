@@ -66,16 +66,20 @@ class AgentConfig(BaseModel):
     # Quem aprova a passagem a produção (nome da pessoa) e as perguntas de teste.
     area: str = ""  # área da organização; o aprovador vem da lista de aprovadores
     aprovador: str = ""
-    # "especialista" (omissão), "principal": o ponto de entrada da área, ou "rececao": o dono de uma
-    # caixa de email, que passa cada pedido ao principal da área certa (fleet/areas.py).
+    # "especialista" (omissão), "principal": o ponto de entrada da área, ou "rececao": quem recebe o que
+    # chega por um canal (a caixa de email ou o chat) e passa cada pedido ao principal da área certa (fleet/areas.py).
     # Fora da área só se encontram principais.
     papel: str = "especialista"
     # Sem efeito: ligações escritas na criação, de versões anteriores. Um agente descobre
     # quem o ajuda por pesquisa, em pedidos concretos (fleet/caminhos.py).
     depende_de: list[str] = Field(default_factory=list)
     testes: list[CasoTeste] = Field(default_factory=list)
-    # O que faz o agente trabalhar sozinho em produção, ex.: [{tipo: email_novo}].
+    # O que faz o agente trabalhar sozinho em produção, ex.: [{tipo: email_novo}]. {tipo: chat}: recebe o chat.
     gatilhos: list[dict[str, Any]] = Field(default_factory=list)
+    # Quanto tempo se espera pela resposta a uma pergunta que este agente fez a alguém (fleet/espera.py), ex.: "3 working days".
+    prazo_resposta: str = "5 working days"
+    # Só numa receção: trata também as respostas às perguntas que esperam por quem escreve (fleet/respostas.py).
+    recebe_respostas: bool = False
     # Raciocínio do Gemini antes de responder: minimal | low | medium | high | auto.
     # Vazio: a omissão da plataforma (fleet/builder.py, raciocinio_de).
     raciocinio: str = ""
@@ -87,6 +91,10 @@ class AgentConfig(BaseModel):
     def encaminha(self) -> bool:
         """Só passa pedidos a outros agentes; não os resolve."""
         return self.papel in ("principal", "rececao")
+
+    @property
+    def rececao_do_chat(self) -> bool:
+        return self.papel == "rececao" and any(g.get("tipo") == "chat" for g in self.gatilhos)
 
     @field_validator("name")
     @classmethod

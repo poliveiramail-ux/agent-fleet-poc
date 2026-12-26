@@ -37,7 +37,7 @@ _LINGUA = re.compile(r"[^\W\d_][^\W\d_ ()-]*(?:[ (-]+[^\W\d_ ()-]+\)?){0,3}")
 # O pedido vem do principal de outra área, só com a parte desta: é ele que trata do resto.
 PARTE_KEY = "parte"
 # Os que cada agente guarda no estado da sessão, em cada pedido, para as ferramentas saberem o que podem fazer.
-DO_PEDIDO = (PASSO_KEY, CONSULTA_KEY, SIMULAR_KEY, PESSOA_KEY)
+DO_PEDIDO = (PASSO_KEY, CONSULTA_KEY, SIMULAR_KEY, PESSOA_KEY, CANAL_KEY, LINGUA_KEY)
 
 
 def new_process_id() -> str:

@@ -108,12 +108,17 @@ A2A call, so it isn't lost when an agent rewords the request.
   delivery failure) is never answered: it stays unread in the inbox for a person. A request that no area handles, or with a doubtful owner, is
   logged for a person (`sem_dono`, `triagem`).
 - It is tested and approved in the portal like any agent, on its own. **It becomes the owner
-  of the inbox only when it is approved.** Until then the previous owner keeps watching, and the
-  internal `rececao_email` (like the chat's reception) routes the emails. From then on, only the
+  of the inbox only when it is approved.** Until then the previous owner keeps watching the inbox and
+  answers the emails itself. From then on, only the
   reception watches the inbox, even if another agent still has the `email_novo` trigger.
 - That other agent should then be changed, in the creator, to drop the trigger and the email tools. If the
   reception is retired and no other agent in production has the trigger, nobody watches the inbox.
   A retired reception is not created again.
+- The employee chat has a reception of its own, `rececao_chat`, made and approved the same way (see
+  [employee chat](chat-colaboradores.md)). Both also record the answers to the questions that wait for a person
+  (see [requests that wait](pedidos-a-espera.md)).
+- When the template of an approved reception changes, the new version goes to testing and the approved one keeps working until
+  the new one is approved.
 - No agent finds the reception (label `fleet-rececao` on its card): it only gives out requests.
 - A reply to an email of a running process doesn't go through it: it goes back to that request (see `processos.md`).
 
@@ -172,7 +177,7 @@ A2A call, so it isn't lost when an agent rewords the request.
 
 | File | What |
 |---|---|
-| `fleet/areas.py` | main agent and email reception templates, creation, `manter()` (requirements already met and missing main agents) |
+| `fleet/areas.py` | main agent and reception templates, creation, `manter()` (requirements already met and missing main agents) |
 | `fleet/ciclo.py` | `rascunho` state, pending issues, joint approval |
 | `fleet/agent_card.py` | `fleet-principal`, `fleet-interno` and `fleet-rececao` labels |
 | `fleet/gatilhos.py` | which agent watches the inbox, and where each email goes |

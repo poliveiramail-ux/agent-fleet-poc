@@ -14,6 +14,8 @@ cabeçalhos HTTP:
     X-Fleet-Fase     producao | teste         X-Fleet-Processo  número do processo
     X-Fleet-Passo    o passo, quando o agente está a fazer um passo de um processo
     X-Fleet-Pessoa   quem fez o pedido        X-Fleet-Consulta, X-Fleet-Simular   ver fleet/process.py
+    X-Fleet-Canal, X-Fleet-Lingua             por onde e em que língua
+    X-Fleet-Prazo    quanto tempo o agente espera por uma resposta
 
 O servidor confirma em cada chamada que a área tem a ferramenta autorizada
 (fleet/permissoes.py) e, na fase de teste, simula as ações que alteram dados.
@@ -36,7 +38,7 @@ from types import SimpleNamespace
 from urllib.parse import unquote
 from typing import Any
 
-from . import catalogo, chave, permissoes
+from . import catalogo, chave, espera, permissoes
 from .fontes import carregar_fontes
 from .process import DO_PEDIDO
 
@@ -44,7 +46,7 @@ logger = logging.getLogger(__name__)
 
 NOME = "fleet-workspace"
 H_AGENTE, H_AREA, H_FASE = "x-fleet-agente", "x-fleet-area", "x-fleet-fase"
-H_PROCESSO = "x-fleet-processo"
+H_PROCESSO, H_PRAZO = "x-fleet-processo", "x-fleet-prazo"
 H_DO_PEDIDO = {f"x-fleet-{k}": k for k in DO_PEDIDO}
 
 
@@ -144,7 +146,7 @@ def _chamar_factory(entrada: Entrada):
                 f"The area '{area or '(no area)'}' is not authorised to use {entrada.nome}. "
                 "The area approver has to confirm it (Ferramentas tab of the approvers list)."
             )}
-        contexto = catalogo.Contexto(agent_name=agente, stage=fase)
+        contexto = catalogo.Contexto(agent_name=agente, stage=fase, area=area, prazo=unquote(h.get(H_PRAZO, "")))
         fns = {_nome(entrada.cfg, f.__name__): f for f in catalogo.CATALOGO[entrada.cfg["tipo"]].build(entrada.cfg, contexto)}
         fn = fns[entrada.nome]
         if "tool_context" in inspect.signature(fn).parameters:
@@ -179,6 +181,8 @@ def criar_servidor():
             _chamar_factory(e), name=e.nome, description=e.descricao,
             annotations=ToolAnnotations(readOnlyHint=not e.altera, destructiveHint=e.altera),
         )
+
+    servidor.custom_route(espera.ROTA, methods=["POST"])(espera.rota)  # só aqui se escreve na Sheet dos pedidos
 
     @servidor.custom_route("/health", methods=["GET"])
     async def health(_request):
@@ -227,6 +231,7 @@ def main(argv: list[str] | None = None) -> None:
                         help="name by which agents reach the server (e.g. mcp)")
     args = parser.parse_args(argv)
     load_dotenv_file()
+    espera.sou_quem_escreve()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     url = f"http://{args.host_publico or args.host}:{args.porta}/mcp"
     if asyncio.run(registar_no_agent_registry(url)):
