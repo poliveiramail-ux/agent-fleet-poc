@@ -41,6 +41,9 @@ A2A call, so it isn't lost when an agent rewords the request.
 
 ## Cross-area requests
 
+In an agent that has the common rules in its definition ([rules in the agents](regras-nos-agentes.md)), the agent does all of this by its own
+instructions, and writes the final reply. In an older one, the platform delivers and reviews the answers, as described here.
+
 - Whoever receives a request that touches several areas **orchestrates**: splits it, passes
   each part to the main agent of the area that owns the action or the data (not the
   requester's area), waits and combines the answers, saying which area gave each part. The

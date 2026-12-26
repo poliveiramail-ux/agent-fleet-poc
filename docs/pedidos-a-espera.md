@@ -35,7 +35,8 @@ What the platform refuses, whatever the agent says (`fleet/espera.py`):
 - Only the email that was asked can answer, and only once.
 - In email and chat the reception agent reads the message and may record several answers. Without a reference it shows the waiting
   questions and asks which one; it never guesses. The platform checks (`fleet/respostas.py`) that the reference is in the message or was
-  shown before, that the recorded words are the person's, and that a yes with a condition isn't recorded as an authorisation.
+  shown before, that the recorded words are the person's, and who can answer. That a yes with a condition
+  isn't an authorisation is a rule of the reception itself. The text of the email that asks is all written by the agent.
 - If Google can't be reached, nothing is changed or cancelled, and the portal says so.
 
 ## Where it is kept

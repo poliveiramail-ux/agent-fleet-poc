@@ -13,6 +13,7 @@ import re
 from email.utils import parseaddr
 from typing import Any
 
+from .process import orienta
 from .texto import normalize
 
 EMAIL = re.compile(r"[^@\s<>]+@[^@\s<>]+")
@@ -66,16 +67,16 @@ def colunas_de_nome(cabecalho: list[str]) -> list[str]:
     return out
 
 
-def erro_de_procura(cabecalho: list[str], coluna: str, valor: Any) -> str:
+def erro_de_procura(cabecalho: list[str], coluna: str, valor: Any, estado: Any = None) -> str:
     """Porque é que não se pode chegar a uma linha por esta coluna, ou ""."""
     if email_de(valor) or normalize(coluna).strip() not in {normalize(c).strip() for c in colunas_de_nome(cabecalho)}:
         return ""
     emails = [c for c in cabecalho if coluna_de_email(c)]
     if not emails:
-        return (f"People are identified by email, never by name, and this tab has no email column ({cabecalho}). "
-                "Say that you can't identify the person here, and that the tab needs an email column.")
-    return (f"People are identified by email, never by name: use the column '{emails[0]}' with the person's email. "
-            "If you don't have it, ask for it.")
+        return (f"People are identified by email, never by name, and this tab has no email column ({cabecalho})."
+                + orienta(estado or {}, "Say that you can't identify the person here, and that the tab needs an email column."))
+    return (f"People are identified by email, never by name: use the column '{emails[0]}' with the person's email."
+            + orienta(estado or {}, "If you don't have it, ask for it."))
 
 
 def sem_nomes(linhas: list[dict[str, Any]], cabecalho: list[str]) -> list[dict[str, Any]]:

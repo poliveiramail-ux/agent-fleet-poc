@@ -49,6 +49,9 @@ class AgentConfig(BaseModel):
     # ou "anthropic/claude-..." (Claude pela API da Anthropic, com ANTHROPIC_API_KEY).
     model: str = "gemini-3.5-flash"
     instruction: str = ""
+    # As regras comuns a todos os agentes, escritas por extenso (fleet/regras.py, comuns). Quem as tem segue só o que está na sua
+    # definição: a plataforma não lhe junta instruções nem lhe diz o que responder. Vazio: um agente anterior a 2026-12-26.
+    regras: str = ""
     # Palavras-chave pelas quais outros agentes descobrem este no registo.
     capabilities: list[str] = Field(default_factory=list)
     # Duas ou três perguntas a que responde, como uma pessoa as faria: vão no cartão A2A e mostram o que faz.

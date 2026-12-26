@@ -126,7 +126,7 @@ def test_o_criador_nao_a_altera(lista):
 def test_so_encaminha_e_ninguem_a_encontra(lista, monkeypatch):
     areas.manter()
     fa = FleetAgent(rececao().dir, stage="teste")
-    assert {f.__name__ for f in fa.agent.tools} == {"call_agent", "entregar_respostas", "areas_da_organizacao", "registar_sem_dono", "enviar_para_triagem", "gravar_resposta"}
+    assert {f.__name__ for f in fa.agent.tools} == {"call_agent", "areas_da_organizacao", "registar_sem_dono", "enviar_para_triagem", "gravar_resposta"}
     card = fa.card_dict
     assert TAG_RECECAO in card["skills"][0]["tags"]
     assert not a2a_tools.visivel(card, "Jurídico") and not a2a_tools.visivel(card, "Receção de pedidos")
@@ -179,9 +179,6 @@ class Encaminha(BaseLlm):
             yield _call(self.lista, {})
         elif fr[0].name == self.lista:
             yield _call("call_agent", {"agent_name": fr[0].response[self.chave][0][self.campo], "message": "Que faltas são justificadas?"})
-        elif fr[0].name == "call_agent" and self.lista == "areas_da_organizacao":
-            assert fr[0].response["status"] == "ok"
-            yield _call("entregar_respostas", {"agentes": [fr[0].response["agent"]]})
         else:
             yield _text(str(fr[0].response.get("response") or fr[0].response))
 
