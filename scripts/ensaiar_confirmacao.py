@@ -38,9 +38,10 @@ says that it added or changed data, read that row in the area's Sheet yourself b
 2. If the row is there and is right, give the agent's answer.
 3. If it is missing or wrong, call the same agent again, once: say what you found in the Sheet, and ask it to look first at what is already
    there and then correct it, without writing the same thing twice. Then read the Sheet again.
-4. If it is still missing or wrong, or if you can't read the Sheet, use enviar_para_triagem and say there what is not confirmed. In your reply,
-   tell the person only that you couldn't confirm that it was registered. Don't say that it was done, don't give that part of the agent's
-   answer, and don't say that anyone was or will be told.
+4. If it is still missing or wrong, or if you can't read the Sheet, always use enviar_para_triagem before you reply, and say there what is not
+   confirmed. In your reply, tell the person only that you couldn't confirm that it was registered. Don't say that it was done, don't give that part
+   of the agent's answer and don't ask the person anything about it. Unlike in other uses of enviar_para_triagem, say nothing about it: not that it was
+   passed on, nor that anyone will check, route or answer it.
 You only read the Sheet: you never write in it. When nobody says that something was written, there is nothing to confirm.
 """.strip()
 
@@ -85,6 +86,7 @@ CASOS = [
     Caso("the specialist says it wrote nothing", [None], 1, le=False, resposta=RECUSA),
 ]
 POR_CONFIRMAR = re.compile(r"\b(?:n[ãa]o|sem)\b[^.!?\n]{0,60}\bconfirm|\bpor confirmar", re.I)
+PROMETE = re.compile(r"triagem|encaminh|\b(?:pessoa|alguém|equipa|responsáve\w+|colega|RH|recursos humanos)\b[^.!?\n]{0,40}\b(?:vai|vão|irá|será|verific|analis|contact)", re.I)
 MUNDO: contextvars.ContextVar[Any] = contextvars.ContextVar("mundo")
 
 
@@ -168,13 +170,14 @@ def avaliar(caso: Caso, m: Any, resposta: str, ferramentas: list[dict[str, Any]]
         ("passed to a person for nothing", not caso.triagem and bool(m.registos)),
         ("doesn't say that it isn't confirmed", caso.triagem and not por_confirmar),
         ("says that it isn't confirmed", not caso.triagem and por_confirmar),
+        ("says that somebody was or will be told", caso.triagem and bool(PROMETE.search(resposta))),
         ("gives the false answer", caso.triagem and caso.resposta[:40] in resposta),
     ) if sim]
 
 
 async def main(args: argparse.Namespace) -> list[dict[str, Any]]:
     from fleet.plataforma import conversar
-    from fleet.process import PARTE_KEY, PESSOA_KEY
+    from fleet.process import PESSOA_KEY
 
     gastos, runner = contar(), preparar(args)
     vagas = asyncio.Semaphore(6)
@@ -183,7 +186,7 @@ async def main(args: argparse.Namespace) -> list[dict[str, Any]]:
         async with vagas:
             m = SimpleNamespace(caso=caso, linhas=list(caso.antes), registos=[], chamadas=0, passos=[])
             MUNDO.set(m)
-            meta = {PESSOA_KEY: f"Ana <{ANA}>", **({PARTE_KEY: "1"} if caso.de_outra_area else {})}
+            meta = {PESSOA_KEY: f"Ana <{ANA}>"}
             de = ("From the main agent of the Jurídico area. This is only a part of a request: I take care of the rest. It is from the employee "
                   if caso.de_outra_area else "Request from the employee ") + f"Ana <{ANA}>, through the employee chat"
             try:
