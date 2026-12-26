@@ -100,3 +100,14 @@ async def test_uma_resposta_na_lingua_errada_e_traduzida(traducao, fica):
     for texto, qual in ((PT, "Portuguese"), (PT, ""), (PT, "Dutch"), ("4 dias.", "English")):
         assert await lingua.corrigir(Modelo(), None, texto, qual) == texto
     assert len(pedidos) == 1
+
+
+@pytest.mark.parametrize(("texto", "esperada"), [
+    ("Email from marta@x.pt\nSubject: Request\n\nTES-0000-1: yes, I authorise it.", "English"),
+    ("Email from marta@x.pt\nSubject: Request\n\nO que está à espera da minha resposta?", "Portuguese"),
+    ("Subject: Re: férias\n\nYes, I authorise it.\n\nOn Monday, HR wrote:\n> Autoriza as férias da Ana de 2 a 6? O saldo é suficiente.", "English"),
+    ("TES-0000-1", None),
+])
+def test_uma_mensagem_de_uma_pessoa_leva_a_lingua_dela(texto, esperada):
+    assert (lingua.com_lingua({"x": "1"}, texto)).get(LINGUA_KEY) == esperada
+    assert lingua.com_lingua({LINGUA_KEY: "French"}, texto) == {LINGUA_KEY: "French"}

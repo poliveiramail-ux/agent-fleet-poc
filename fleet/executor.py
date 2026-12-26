@@ -35,7 +35,7 @@ from typing import Any
 from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 
-from . import chave, pendentes, registry_client
+from . import chave, lingua, pendentes, registry_client
 from .agent_card import build_card
 from .builder import FleetAgent
 from .catalogo import STAGE_PRODUCAO
@@ -239,7 +239,7 @@ class Executor:
         meta: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         c = await self.carregar(nome)
-        return await conversar(c.runner, texto, sessao, user_id, meta)
+        return await conversar(c.runner, texto, sessao, user_id, lingua.com_lingua(meta, texto))
 
     # --- ASGI --------------------------------------------------------------------
     async def __call__(self, scope, receive, send) -> None:

@@ -558,7 +558,8 @@ class FleetAgent:
                                                     self.config.area, texto_de(callback_context.user_content), nota, pronta,
                                                     ficou_registado(callback_context))
                 pronta = f"{pronta}\n\n{nota}".strip()
-            pronta = "\n\n".join([*respostas.gravadas(callback_context), pronta])
+            if gravadas := respostas.gravadas(callback_context):
+                pronta = f"{await self._na_lingua(chr(10).join(gravadas), callback_context)}\n\n{pronta}"
             callback_context.state[LAST_ANSWER_KEY] = pronta
             return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=pronta)]))
         if textos := await self._do_pedido(callback_context):

@@ -225,10 +225,14 @@ async def test_o_agente_pergunta_termina_e_diz_o_numero_e_o_prazo(casa):
     [x] = espera.para_portal()
     assert r["resposta"] == f"Pedi a autorização. O pedido FER-0001 espera até {espera.por_extenso(x['limite'], 'Portuguese')}."
     assert (x["a_quem"], x["quem_pediu"], x["process_id"], x["agente"]) == (MARTA, ANA, "proc-9", "marca_ferias") and len(casa.emails) == 1
+    # Sem saber a língua (um teste no portal), vale a do pedido: a data não sai em inglês.
+    sem = {k: v for k, v in meta.items() if k != LINGUA_KEY}
+    r = await _agente(casa, Pergunta(mensagem="O seu pedido é o [number] e espera até ao dia [deadline]."), {**sem, PROCESS_ID_KEY: "p0"}, stage="teste")
+    assert espera.por_extenso(x["limite"], "Portuguese") in r["resposta"]
     # Sem o número e o prazo, nada se pergunta; em teste não se envia nada.
     assert "Nothing was asked" in (await _agente(casa, Pergunta(mensagem="Já pedi."), {**meta, PROCESS_ID_KEY: "p2"}))["resposta"]
     await _agente(casa, Pergunta(), {**meta, PROCESS_ID_KEY: "p3"}, stage="teste")
-    assert len(casa.emails) == 1 and [x["teste"] for x in espera.para_portal()] == ["", "sim"]
+    assert len(casa.emails) == 1 and [x["teste"] for x in espera.para_portal()] == ["", "sim", "sim"]
 
 
 async def test_o_criador_grava_o_prazo_e_recusa_um_que_nao_se_le(casa):
