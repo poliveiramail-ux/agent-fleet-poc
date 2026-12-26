@@ -106,6 +106,11 @@ async def test_uma_resposta_na_lingua_errada_e_traduzida(traducao, fica):
     ("Email from marta@x.pt\nSubject: Request\n\nTES-0000-1: yes, I authorise it.", "English"),
     ("Email from marta@x.pt\nSubject: Request\n\nO que está à espera da minha resposta?", "Portuguese"),
     ("Subject: Re: férias\n\nYes, I authorise it.\n\nOn Monday, HR wrote:\n> Autoriza as férias da Ana de 2 a 6? O saldo é suficiente.", "English"),
+    ("Email from m@x.pt\nSubject: Re: [TES-0000-1] Autoriza as férias da Ana de 2 a 6 de agosto?\n\nYes, please go ahead.\n\n> Autoriza?", "English"),
+    ("Email from m@x.pt\nSubject: Re: [TES-0000-1] Do you authorise the days?\n\nSim.", "Portuguese"),
+    ("Subject: Re: Autoriza as férias da Ana?\n\nNo.", None),
+    ("Email from m@x.pt\nSubject: How many days do I have?\n\n", "English"),
+    ("Ok, please", None),
     ("TES-0000-1", None),
 ])
 def test_uma_mensagem_de_uma_pessoa_leva_a_lingua_dela(texto, esperada):

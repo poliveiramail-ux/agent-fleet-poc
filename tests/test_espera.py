@@ -290,6 +290,15 @@ async def test_a_referencia_do_texto_citado_num_email_nao_conta(casa):
     assert (await gravar(ctx, "FER-0001-1", "yes", "Autorizo."))["status"] == "ok"
 
 
+async def test_a_rececao_em_teste_nunca_grava_na_folha(casa):
+    perguntar(AUTORIZAR)
+    em_teste = respostas.ferramenta(True, SimpleNamespace(log=lambda *a, **k: None))
+    for pessoa, esperado in ((RUI, "error"), (MARTA, "simulado")):
+        r = await em_teste("FER-0001-1", "yes", "autorizo", "Gravado.", contexto("FER-0001-1: autorizo", pessoa=pessoa))
+        assert r["status"] == esperado
+    assert espera.para_portal()[0]["estado"] == "à espera"
+
+
 async def test_uma_pergunta_de_teste_nao_aparece_a_quem_trabalha(casa):
     perguntar(AUTORIZAR, teste=True)
     assert "No question is waiting" in await respostas.do_pedido(contexto("Olá"), False)
