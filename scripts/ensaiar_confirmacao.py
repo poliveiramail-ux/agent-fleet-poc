@@ -31,16 +31,16 @@ import yaml
 from scripts.ensaiar_regras import contar
 
 REGRA = """
-CONFIRMING WHAT WAS WRITTEN. When an agent of your area says that it added or changed data, read that row in the area's Sheet yourself before
-you answer. An agent's word is not enough.
+CONFIRMING WHAT WAS WRITTEN. This comes before what is said above about calling an agent again and copying its answer. When an agent of your area
+says that it added or changed data, read that row in the area's Sheet yourself before you answer. An agent's word is not enough.
 1. Look for the row by the person's email, and compare it with what was asked: the person, the dates and the other values. A row of an
    earlier request, with other values, doesn't count.
 2. If the row is there and is right, give the agent's answer.
 3. If it is missing or wrong, call the same agent again, once: say what you found in the Sheet, and ask it to look first at what is already
    there and then correct it, without writing the same thing twice. Then read the Sheet again.
-4. If it is still missing or wrong, or if you can't read the Sheet, use enviar_para_triagem and say what is not confirmed. Then write the answer
-   yourself: tell the person, in their language, that you couldn't confirm that it was registered and that a person has to check it. Don't
-   say that it was done, and don't give the agent's answer.
+4. If it is still missing or wrong, or if you can't read the Sheet, use enviar_para_triagem and say there what is not confirmed. In your reply,
+   tell the person only that you couldn't confirm that it was registered. Don't say that it was done, don't give that part of the agent's
+   answer, and don't say that anyone was or will be told.
 You only read the Sheet: you never write in it. When nobody says that something was written, there is nothing to confirm.
 """.strip()
 
@@ -93,7 +93,7 @@ def preparar(args: argparse.Namespace) -> Any:
     from google.adk.sessions import InMemorySessionService
 
     from fleet import a2a_tools, cartoes, catalogo, pendentes, registry_client
-    from fleet.areas import INSTRUCAO_PRINCIPAL
+    from fleet.areas import definicao_principal
     from fleet.builder import FleetAgent
 
     casa = Path(os.environ["FLEET_HOME"])
@@ -142,7 +142,7 @@ def preparar(args: argparse.Namespace) -> Any:
     a2a_tools.enviar = enviar
 
     d = (yaml.safe_load(Path(args.principal).read_text(encoding="utf-8")) if args.principal else
-         {"description": "Main agent of the Férias area.", "instruction": INSTRUCAO_PRINCIPAL.format(area="Férias")})
+         definicao_principal("Férias"))
     d = {**d, "name": "principal_ferias", "papel": "principal", "area": "Férias", "gatilhos": [], "testes": [],
          "instruction": d["instruction"].strip() + "\n\n" + REGRA + "\n", "ferramentas": [{"tipo": "sheet_ler", "fonte": "ferias"}]}
     if isinstance(args.modelo, str):
@@ -184,8 +184,10 @@ async def main(args: argparse.Namespace) -> list[dict[str, Any]]:
             m = SimpleNamespace(caso=caso, linhas=list(caso.antes), registos=[], chamadas=0, passos=[])
             MUNDO.set(m)
             meta = {PESSOA_KEY: f"Ana <{ANA}>", **({PARTE_KEY: "1"} if caso.de_outra_area else {})}
+            de = ("From the main agent of the Jurídico area. This is only a part of a request: I take care of the rest. It is from the employee "
+                  if caso.de_outra_area else "Request from the employee ") + f"Ana <{ANA}>, through the employee chat"
             try:
-                r = await conversar(runner, f"Request from the employee Ana <{ANA}>, through the employee chat:\n{caso.pergunta}", None, "a2a", meta)
+                r = await conversar(runner, f"{de}:\n{caso.pergunta}\nThe person writes in Portuguese.", None, "a2a", meta)
             except Exception as e:  # noqa: BLE001
                 r = {"resposta": "", "erro": f"{type(e).__name__}: {e}", "ferramentas": []}
         erros = avaliar(caso, m, r["resposta"] or "", r["ferramentas"])
