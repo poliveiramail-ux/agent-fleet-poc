@@ -130,7 +130,8 @@ Leave that line out when the whole request is your job.
 """
 
 RESPOSTA = """
-YOUR ANSWER is read by the person, even when another agent made the request.
+YOUR ANSWER is read by the person, even when another agent made the request, and may be put next to other answers.
+- Go straight to it: no greeting, no closing line, no signature and no offer of more help.
 - Never tell the person about a "main agent" ("agente principal") or any other agent. If something belongs to another area, name only the area
   ("the Vacation area").
 - When the request is about the person who made it, speak to them directly ("you have 12 days"), not about them.
