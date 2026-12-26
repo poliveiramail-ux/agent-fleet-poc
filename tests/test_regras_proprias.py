@@ -1,5 +1,6 @@
 """Um agente com o campo `regras`: a plataforma não lhe junta instruções nem mexe no que ele escreve (Pedro, 2026-12-26)."""
 
+import inspect
 from types import SimpleNamespace
 
 import pytest
@@ -9,7 +10,7 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from test_criador_ciclo import _call, _text
 
-from fleet import a2a_tools, areas, builder, cache_ficheiros, pendentes, registry_client, regras, respostas, revisao
+from fleet import a2a_tools, areas, builder, cache_ficheiros, lingua, pendentes, registry_client, regras, respostas, revisao
 from fleet.a2a_tools import Resposta
 from fleet.agent_card import build_card_dict
 from fleet.builder import FleetAgent
@@ -28,6 +29,8 @@ def casa(tmp_path, monkeypatch):
     def nada_disto(*a, **k):
         raise AssertionError("a plataforma mexeu na resposta")
 
+    monkeypatch.setattr(lingua, "corrigir", nada_disto)
+    monkeypatch.setattr(lingua, "do_pedido", nada_disto)
     for nome in ("rever", "rever_nota", "escolher", "o_que_falta"):
         monkeypatch.setattr(revisao, nome, nada_disto)
     yield tmp_path
@@ -84,6 +87,8 @@ async def test_o_principal_escreve_a_resposta_e_a_plataforma_nao_lhe_toca(casa, 
     assert feitas[2].response == {"status": "ok"} and len(pendentes.listar_locais()) == 1
     # As regras são as da definição, e não há outras.
     assert regras.PERGUNTAS.strip() in instrucoes and builder.PRINCIPAL_INSTRUCTION.strip() not in instrucoes
+    [chamar] = [t for t in fa.agent.tools if getattr(t, "__name__", "") == "call_agent"]
+    assert "language" not in inspect.signature(chamar).parameters and "The person writes in" in instrucoes
     assert not {"entregar_respostas"} & {getattr(t, "__name__", "") for t in fa.agent.tools}
 
 

@@ -642,7 +642,7 @@ class FleetAgent:
             textos = [t for t in (
                 identidade.de_quem_e(metadado(callback_context.run_config, PESSOA_KEY)),
                 RESPONDEU_INSTRUCAO if self.config.papel != "rececao" and not self.regras_proprias and respondeu(callback_context) else "",
-                lingua.do_pedido(metadado(callback_context.run_config, LINGUA_KEY)),
+                "" if self.regras_proprias else lingua.do_pedido(metadado(callback_context.run_config, LINGUA_KEY)),
                 caminhos.instrucao(self.config.name, self.stage, self.regras_proprias) if self.calls_agents else "",
                 await respostas.do_pedido(callback_context, self.stage != catalogo.STAGE_PRODUCAO) if self.config.recebe_respostas else "",
             ) if t]
@@ -686,7 +686,11 @@ class FleetAgent:
         return revisto
 
     async def _na_lingua(self, texto: str, contexto: Any) -> str:
-        """A resposta na língua da pergunta. As instruções nem sempre chegam: o modelo segue às vezes a língua da conversa."""
+        """A resposta na língua da pergunta. As instruções nem sempre chegam: o modelo segue às vezes a língua da conversa.
+
+        Um agente com as regras na sua definição trata ele da língua: a plataforma não lhe traduz nada."""
+        if self.regras_proprias:
+            return texto
         certo = await lingua.corrigir(self.agent.canonical_model, self.agent.generate_content_config, texto,
                                       metadado(contexto.run_config, LINGUA_KEY), self.config.instruction)
         if certo != texto:

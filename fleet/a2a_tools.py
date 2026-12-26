@@ -43,7 +43,6 @@ CALL_AGENT_DOC = """Sends a request to another agent (over A2A) and returns its 
     Args:
         agent_name: the agent's name, as a search or a list from the registry returned it.
         message: the request, as that agent will read it.
-        language: the language the person wrote their question in, in English (e.g. "Portuguese").
 
     Returns:
         response: the agent's answer, and area: the area it belongs to. When they apply: not_covered, the parts it says are not its
@@ -516,9 +515,14 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
         _esquecer(me, agent_name, reason, current_process_id(tool_context))
         return {"status": "ok"} if so_factos else {"status": "ok", "note": PESQUISAR}
 
-    if so_factos:
-        call_agent.__doc__ = CALL_AGENT_DOC
-    return find_agents, call_agent, forget_agent
+    if not so_factos:
+        return find_agents, call_agent, forget_agent
+
+    async def chamar(agent_name: str, message: str, tool_context: ToolContext) -> dict[str, Any]:  # a língua vai na mensagem
+        return await call_agent(agent_name, message, tool_context)
+
+    chamar.__name__, chamar.__doc__ = "call_agent", CALL_AGENT_DOC
+    return find_agents, chamar, forget_agent
 
 
 find_agents, call_agent, forget_agent = make_a2a_tools(PRODUCAO)

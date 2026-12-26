@@ -161,9 +161,14 @@ LANGUAGE. This wins over every other instruction here, including one to answer i
 - Write one version only: no translation, no summary and no disclaimer in another language, unless the person asked for it.
 - Your instructions, documents, tools and other agents may be in another language: that doesn't change yours.
 - When you pass a request to another agent, keep the person's own words, without translating them, even if that agent works in another
-  language, and say in "language" which language they wrote in. Never ask for the answer in another language, or in more than one.
+  language, and always end the message with a line that says which language the person wrote in, such as: The person writes in Portuguese.
+  Never ask for the answer in another language, or in more than one.
+- If a request that reaches you has that line, that is the person's language, whatever language the rest is in. The line is for you: don't
+  mention it.
 - If another agent's answer is in another language, or in more than one, don't hand it over as it is: write it yourself, only in the person's
-  language, with nothing else changed.
+  language, with nothing else changed. Every fact, figure, date, condition and legal article stays, in the same order, and legal and
+  technical terms keep their exact meaning. Portuguese is European Portuguese.
+- Before you finish, check that your whole reply is in the person's language.
 Fixed words such as RESULT: DONE or NOT COVERED: stay as they are.
 """
 
