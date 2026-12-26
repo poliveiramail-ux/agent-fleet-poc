@@ -17,8 +17,8 @@ import pytest
 import yaml
 
 import fleet
-from fleet import areas, arquiteto, cache_ficheiros, chat, ciclo, gatilhos, registry_client
-from fleet.agent_card import TAG_INTERNO, TAG_PRINCIPAL, apresentacao
+from fleet import areas, arquiteto, cache_ficheiros, chat, ciclo, registry_client
+from fleet.agent_card import TAG_CHAT, TAG_INTERNO, TAG_PRINCIPAL, TAG_RECECAO, apresentacao
 from fleet.builder import FleetAgent
 from fleet.criador import construir_ferramentas
 from fleet.plataforma import copias_desejadas
@@ -87,6 +87,12 @@ async def _pela_rececao_da_caixa(casa):
     return await t["areas_da_organizacao"](contexto())
 
 
+async def _pela_rececao_do_chat(casa):
+    comp = areas.criar_rececao(areas._rececao_do_chat("Receção", None))
+    t = {f.__name__: f for f in FleetAgent(comp.dir, stage="producao").agent.tools}
+    return await t["areas_disponiveis"]()
+
+
 async def _pelo_criador(casa):
     t = {f.__name__: f for f in construir_ferramentas(None)}
     return [await t["procurar_agentes_parecidos"]("dias livres e minutas"),
@@ -97,14 +103,14 @@ async def _pelos_processos(casa):
     return await arquiteto.ver_cartoes()
 
 
-@pytest.mark.parametrize("procurar", [_pelos_principais, _pela_rececao, _pela_rececao_da_caixa, _pelo_criador, _pelos_processos])
+@pytest.mark.parametrize("procurar", [_pelos_principais, _pela_rececao, _pela_rececao_da_caixa, _pela_rececao_do_chat, _pelo_criador, _pelos_processos])
 async def test_quem_procura_agentes_ve_o_cartao_do_registo(casa, procurar):
     visto = str(await procurar(casa))
     assert "Do cartão: saldos" in visto and "Do cartão: contratos" in visto
     assert "do ficheiro" not in visto.lower()
 
 
-@pytest.mark.parametrize("procurar", [_pelos_principais, _pela_rececao, _pela_rececao_da_caixa])
+@pytest.mark.parametrize("procurar", [_pelos_principais, _pela_rececao, _pela_rececao_da_caixa, _pela_rececao_do_chat])
 async def test_quem_nao_esta_no_registo_nao_se_encontra_num_pedido(casa, procurar):
     casa.cards.clear()  # os ficheiros continuam lá
     visto = str(await procurar(casa))
@@ -116,9 +122,14 @@ async def test_as_skills_do_cartao_tambem_contam(casa):
     assert "marcar-dias" in ferias["palavras_chave"]
 
 
-async def test_a_rececao_do_email_procura_como_a_do_chat(casa):
-    casa.cards.clear()
-    assert await gatilhos.rececao() is None
+async def test_o_portal_encontra_a_rececao_do_chat_pelo_cartao(casa):
+    """A definição aprovada está nos ficheiros, mas só conta o que o registo mostra, com qualquer nome."""
+    comp = areas.criar_rececao(areas._rececao_do_chat("Receção", None))
+    assert areas.e_rececao_do_chat(comp) and await chat.rececao_aprovada() is None
+    casa.cards["outro_nome"] = {**cartao("outro_nome", "Receção", "Do cartão: receção", [TAG_RECECAO, TAG_CHAT])}
+    assert (await chat.rececao_aprovada())["name"] == "outro_nome"
+    casa.cards["outro_nome"]["skills"][0]["tags"] = [TAG_RECECAO]  # a do email não serve
+    assert await chat.rececao_aprovada() is None
 
 
 async def test_o_principal_so_chama_quem_viu_no_registo(casa):

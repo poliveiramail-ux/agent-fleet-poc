@@ -136,7 +136,7 @@ async function carregar() {
 }
 
 // Pending counts both lists: what is waiting for a person and the requests no area handles.
-const contaPendentes = () => st.pendentes.pendentes.length + (st.semDono || []).length || "";
+const contaPendentes = () => st.pendentes.pendentes.length + (st.semDono || []).length + ((st.perguntas || {}).perguntas || []).filter(x => x.estado === "à espera").length || "";
 
 async function lerSemDono() {
   st.semDono = (await api("/api/pendentes/sem-dono")).pedidos;
@@ -149,7 +149,7 @@ async function atualizarPendentes() {
   if (!novo || JSON.stringify(novo) === JSON.stringify(st.pendentes)) return;
   st.pendentes = novo;
   document.getElementById("conta-pendentes").textContent = contaPendentes();
-  if (location.hash === "#pendentes") vistaPendentes();
+  if (location.hash === "#pendentes" && !(document.activeElement && document.activeElement.closest("#perguntas"))) vistaPendentes();
 }
 
 function desenharLista() {
@@ -269,8 +269,12 @@ function vistaPendentes(aviso = "") {
     <div style="display:flex;align-items:center;gap:12px"><h2 style="margin:0">Pending</h2><span style="flex:1"></span>
       ${quem.length > 1 ? `<select id="filtro-resp" aria-label="Responsible"><option value="">Everyone</option>${quem.map(q => `<option ${q === st.responsavel ? "selected" : ""}>${esc(q)}</option>`).join("")}</select>` : ""}
       <button id="verificar">Check now</button></div>
-    <p class="muted">What is waiting for a person: requirements missing before an agent, skill or process can be tested, and steps of a running process to approve, do or answer. Items leave this list on their own once they are resolved.</p>
     ${aviso ? `<p class="erro">${esc(aviso)}</p>` : ""}
+    <h2>Questions waiting for an answer</h2>
+    <p class="muted">What agents asked people. Only the person who was asked can answer: here, in the employee chat or by email. For now the answer is recorded: the agent isn't called again on its own yet.</p>
+    <div id="perguntas"></div>
+    <h2>Requirements and steps</h2>
+    <p class="muted">What is waiting for a person: requirements missing before an agent, skill or process can be tested, and steps of a running process to approve, do or answer. Items leave this list on their own once they are resolved.</p>
     <div class="card rolar">${lista.length ? `<table><thead><tr><th>What is waiting</th><th>For</th><th>Responsible</th><th>Since</th></tr></thead><tbody>
       ${lista.map(x => `<tr><td><b>${esc(x.detalhe)}</b>${x.aviso ? ` <span class="badge ${x.aviso === "Overdue" ? "b-erro" : "b-teste"}">${esc(x.aviso)}</span>` : ""}<div class="muted">${esc(x.como)}</div></td><td><a href="${esc(x.ligacao)}">${esc(x.de)}</a></td><td>${esc(x.responsavel)}</td><td class="muted" style="white-space:nowrap">${x.desde ? esc(fmtHora(x.desde)) : "–"}</td></tr>`).join("")}</tbody></table>
       ${sheet ? `<p class="muted" style="margin-bottom:0">${ligacao(sheet, "Open the approvers Sheet ↗")}</p>` : ""}` : `<p class="muted" style="margin:0">Nothing is pending.</p>`}</div>
@@ -278,6 +282,7 @@ function vistaPendentes(aviso = "") {
     <p class="muted">Employees asked for these and no area could answer. Decide whether a new agent or skill makes sense: nothing is created on its own. Close a request once you have looked at it.</p>
     <div class="card rolar" id="sem-dono"></div>`;
   semDono();
+  perguntas();
   const filtro = document.getElementById("filtro-resp"), btn = document.getElementById("verificar");
   if (filtro) filtro.onchange = () => { st.responsavel = filtro.value; vistaPendentes(); };
   btn.onclick = async () => {
@@ -286,6 +291,48 @@ function vistaPendentes(aviso = "") {
     try { await api("/api/pendentes/verificar", {}); await carregar(); } catch (e) { erro = e.message; }
     if (location.hash === "#pendentes") vistaPendentes(erro);
   };
+}
+
+async function lerPerguntas() {
+  st.perguntas = await api("/api/perguntas");
+  document.getElementById("conta-pendentes").textContent = contaPendentes();
+}
+
+async function perguntas() {
+  const mostrar = html => { const el = document.getElementById("perguntas"); if (el) el.innerHTML = html; return el; };
+  if (!st.perguntas) mostrar(`<div class="card"><p class="muted" style="margin:0">Reading…</p></div>`);
+  try { await lerPerguntas(); }
+  catch (e) { mostrar(`<div class="card"><p class="erro" style="margin:0">${esc(e.message)}</p></div>`); return; }
+  const TIPOS = { autorizacao: "Authorisation", informacao: "Information", tarefa: "Task" }, lista = st.perguntas.perguntas;
+  const linha = x => {
+    const aberta = x.estado === "à espera", decisao = { autorizado: "Authorised", recusado: "Refused" }[x.decisao] || "";
+    return `<div class="card" data-ref="${esc(x.referencia)}">
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><b>${esc(x.referencia)}</b><span class="badge">${esc(TIPOS[x.tipo] || x.tipo)}</span>
+        ${x.teste ? `<span class="badge b-teste">Test</span>` : ""}
+        ${aberta ? "" : `<span class="badge">${x.estado === "respondida" ? "Answered" : x.estado === "cancelada" ? "Cancelled" : esc(x.estado)}</span>`}
+        ${x.aviso ? `<span class="badge ${x.aviso === "Overdue" ? "b-erro" : "b-teste"}">${esc(x.aviso)}</span>` : ""}</div>
+      <p style="margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere">${esc(x.pergunta)}</p>
+      ${x.sabe_se ? `<p class="muted" style="margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere">${esc(x.sabe_se)}</p>` : ""}
+      <div class="muted" style="overflow-wrap:anywhere">${esc(x.agente)} asked ${esc(x.a_quem)}${x.quem_pediu ? `, for a request from ${esc(x.quem_pediu)}` : ""}. Answer by ${esc(x.limite)}.
+        ${x.process_id ? `<a href="#processo/${encodeURIComponent(x.process_id)}">See the request</a>` : ""}
+        ${(x.email_enviado || "").startsWith("not sent") ? `<div class="erro">The email with this question was not sent: tell the person.</div>` : ""}</div>
+      ${aberta ? `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">
+          <input data-por type="email" placeholder="Your work email" aria-label="Your work email" style="flex:1 1 200px">
+          <input data-texto placeholder="${x.tipo === "autorizacao" ? "Reason or comment (optional)" : "Your answer"}" aria-label="Your answer" style="flex:2 1 240px">
+          ${x.tipo === "autorizacao" ? `<button class="prim" data-decisao="autorizado">Authorise</button><button data-decisao="recusado">Refuse</button>` : `<button class="prim" data-decisao="">Send answer</button>`}</div>
+        <p class="erro" data-erro style="margin:8px 0 0"></p>`
+      : x.estado === "respondida" ? `<p style="margin:8px 0 0;overflow-wrap:anywhere">${decisao ? `<b>${decisao}.</b> ` : ""}${esc(x.resposta)} <span class="muted">${esc(x.respondeu)}, through the ${esc(x.por_onde)}, ${esc(x.respondida_em)}</span></p>` : ""}</div>`;
+  };
+  const el = mostrar((lista.length ? lista.map(linha).join("") : `<div class="card"><p class="muted" style="margin:0">Nobody has a question to answer.</p></div>`)
+    + (st.perguntas.sheet ? `<p class="muted">${ligacao(st.perguntas.sheet, "Open the requests Sheet ↗")}</p>` : ""));
+  if (el) el.querySelectorAll("[data-ref]").forEach(c => c.querySelectorAll("[data-decisao]").forEach(b => b.onclick = async () => {
+    const erro = c.querySelector("[data-erro]"), botoes = c.querySelectorAll("button");
+    botoes.forEach(x => x.disabled = true); erro.textContent = "";
+    try {
+      await api("/api/perguntas/" + encodeURIComponent(c.dataset.ref), { por: c.querySelector("[data-por]").value, decisao: b.dataset.decisao, resposta: c.querySelector("[data-texto]").value });
+      perguntas();
+    } catch (e) { erro.textContent = e.message; botoes.forEach(x => x.disabled = false); }
+  }));
 }
 
 async function semDono(aviso = "") {
@@ -368,7 +415,7 @@ async function vistaComponente(tipo, nome) {
   const p = document.getElementById("principal");
   p.innerHTML = `
     <div style="display:flex;align-items:center;gap:10px"><h2 style="margin:0">${esc(c.nome)}</h2>${badgeDe(c)}
-      <span class="muted">${tipo === "skill" ? "skill" : (c.papel === "principal" ? "area main agent" : c.papel === "rececao" ? "email reception" : "agent")}${c.dono ? " · owner: " + esc(c.dono) : ""}${c.area ? " · area: " + esc(c.area) : ""}${(c.aprovadores_autorizados || []).length ? " · approver: " + esc(c.aprovadores_autorizados.join(" or ")) : ""}</span></div>
+      <span class="muted">${tipo === "skill" ? "skill" : (c.papel === "principal" ? "area main agent" : c.papel === "rececao" ? "reception" : "agent")}${c.dono ? " · owner: " + esc(c.dono) : ""}${c.area ? " · area: " + esc(c.area) : ""}${(c.aprovadores_autorizados || []).length ? " · approver: " + esc(c.aprovadores_autorizados.join(" or ")) : ""}</span></div>
     <p class="muted" style="margin:6px 0 0">${esc(c.descricao)}</p>
     ${c.erro ? `<p class="erro">${esc(c.erro)}</p>` : ""}
     <div class="tabs">${tabs.map(([k, t]) => `<button class="tab ${st.separador === k ? "ativo" : ""}" data-k="${k}">${t}</button>`).join("")}</div>
@@ -384,7 +431,7 @@ async function vistaComponente(tipo, nome) {
         `<div class="banner teste"><b>Test phase.</b> ${tipo === "skill" ? `It is tested with the test copy of agent <b>${esc(alvo || "?")}</b>. ` : ""}Production agents can't find it yet, and writing to Sheets or sending emails is <b>simulated</b> (shown in orange).</div>`}
       ${erroTeste ? `<p class="erro">${esc(erroTeste)}</p>` : ""}
       ${c.papel === "principal" ? `<div class="banner teste"><b>Area main agent.</b> It is the entry point of the ${esc(c.area)} area: it routes each request to the right specialist or to another area. It is approved together with the area's first specialist.</div>` : ""}
-      ${c.papel === "rececao" ? `<div class="banner teste"><b>Email reception.</b> It passes each new email to the main agent of the area that handles it, and the area's answer is sent as the reply. It starts watching the inbox once it is approved.</div>` : ""}
+      ${c.papel === "rececao" ? `<div class="banner teste"><b>Reception.</b> It passes each new message (from the email inbox or from the employee chat) to the main agent of the area that handles it, and gives the area's answer. It also records the answers to the questions that wait for a person: in testing, two made-up questions are always waiting. It receives real messages only once it is approved.</div>` : ""}
       <div class="grid2">
         <div class="card"><h3 style="margin-top:0">Chat with ${esc(alvo || nome)} (test)</h3>
           ${testeAtivo ? chatHtml("sb-" + chave, "Ask a question the way an employee would…") : `<p class="muted">No test copy is running.${c.papel === "principal" && c.estado !== "producao" ? " A main agent starts when its area has a specialist ready to be tested." : ""}</p>`}</div>
@@ -1346,7 +1393,7 @@ async function rota() {
   catch (e) { document.getElementById("principal").innerHTML = `<div class="vazio">${esc(e.message)}</div>`; }
 }
 window.addEventListener("hashchange", rota);
-rota().then(() => { if (location.hash !== "#pendentes") lerSemDono().catch(() => {}); });
+rota().then(() => { if (location.hash !== "#pendentes") { lerSemDono().catch(() => {}); lerPerguntas().catch(() => {}); } });
 setInterval(() => lerSemDono().catch(() => {}), 300000);  // in the Sheet, and Google limits how often it is read
 setInterval(() => carregar().then(() => { if (location.hash === "#testes") vistaTestes(); }).catch(() => {}), 15000);
 </script>

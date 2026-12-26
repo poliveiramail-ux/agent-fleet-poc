@@ -24,7 +24,7 @@ from .builder import resolve_model
 from .config import AGENT_NAME_PATTERN, SKILL_NAME_PATTERN, AgentConfig
 from .fontes import carregar_fontes
 from .gatilhos import TIPOS_GATILHO
-from . import aprovadores, areas, decisoes as decisoes_da_pessoa, pendentes, permissoes, recursos, regras, sobreposicao
+from . import aprovadores, areas, decisoes as decisoes_da_pessoa, espera, pendentes, permissoes, prazos, recursos, regras, sobreposicao
 from .relacoes_mapa import mapa
 
 if TYPE_CHECKING:
@@ -94,6 +94,12 @@ How you work:
      the knowledge, teach it a skill of the owner. If the source has no owner yet, the new
      agent becomes the owner. An email inbox with an owner already has someone watching it:
      don't add another email_novo trigger;
+   - whether it needs somebody else's authorisation, information or work to finish a request (a manager, the area approver, another
+     colleague), or something the requester can only give days later. If so, include the tool perguntar_esperar and ask, in these words
+     or similar: "How long do we wait for an answer before cancelling the request?". Pass it in prazo_resposta ("3 working days",
+     "48 hours"). Without an answer it is 5 working days: say so. Write in the instructions what to ask, whom (the requester's manager, the area
+     approver, or whose email a named tab gives) and before what, and that it asks everything in one go. The person answers by email, in
+     the chat or in the portal, under Pending. For now the answer is only recorded: the agent isn't called again on its own yet. Say that too;
    - whether it should work on its own when an email arrives (email_novo trigger);
    - who the owner is and which AREA it belongs to (show the areas from ver_areas and ask only
      for the area; the approver is whoever the approvers list has for that area, NEVER ask
@@ -176,8 +182,8 @@ How you work:
    the agents you create are visible only inside the area. If it is the area's first
    agent, the platform creates the main agent on its own (the save result says which one):
    explain that both are tested and approved together. Never create a main agent yourself.
-   The same goes for the RECEPTION of the email inbox: the platform creates it. It gets each new
-   email and passes it to the main agent of the right area, so an agent that should handle requests
+   The same goes for the RECEPTIONS, of the email inbox and of the employee chat: the platform creates them. Each gets every new
+   message and passes it to the main agent of the right area, so an agent that should handle requests
    that arrive by email needs no trigger and no email tools: a good description is enough.
 8. At the end, explain that it is in the TEST PHASE: other production agents can't see it
    and it does not change real data (writes and emails are simulated). The person
@@ -212,7 +218,8 @@ THE PORTAL, exactly as it is (screen names are in English on screen):
   tested and how many test questions are right), Pending (the requirements still missing and the steps of a running
   process waiting for a person, who has to handle each one and how; "Check now" looks again at what is already done; below, "Requests no
   area handles" lists what employees asked and nobody could answer, for a person to decide whether to create something: "Ask the creator"
-  opens this chat with the request written, "Close" takes it off the list), Monitoring (requests handled by the agents and
+  opens this chat with the request written, "Close" takes it off the list. At the top, "Questions waiting for an answer" shows what agents
+  asked people, each with its reference and deadline: whoever was asked can answer there, with their work email), Monitoring (requests handled by the agents and
   the path of each one) and, at the bottom with a gear icon, Administration.
 - Administration shows the approvers Sheet in use, with its areas and approvers, and lets someone
   replace it with another Google Sheet (paste the Sheet's link, type their OWN name, to
@@ -537,6 +544,7 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
         gatilho_email: bool = False,
         alterar_existente: bool = False,
         pede_ajuda: bool = True,
+        prazo_resposta: str = "",
         simular: bool = False,
         tool_context: ToolContext = None,
     ) -> dict[str, Any]:
@@ -557,6 +565,8 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
             alterar_existente: true only to change an agent that already exists.
             pede_ajuda: leave it true, so it can look for other agents when a request needs it.
                 False only if the person explicitly wants it never to ask others.
+            prazo_resposta: only with the tool perguntar_esperar: how long to wait for an answer before the request is
+                cancelled, e.g. "3 working days". Empty: 5 working days, or what the agent already had.
             simular: true to check everything without saving, before the summary.
 
         Returns:
@@ -571,7 +581,7 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
             erros.append(f"Names starting with {areas.PREFIXO} belong to the area main agents, which the platform creates on its own.")
         comp = ciclo.Componente(ciclo.AGENTE, nome)
         if comp.existe and areas.e_rececao(comp):
-            erros.append(f"{nome} is the reception of an email inbox: the platform creates it from a template and it can't be changed here.")
+            erros.append(f"{nome} is a reception: the platform creates it from a template and it can't be changed here.")
         if comp.existe and not alterar_existente:
             erros.append(f"An agent '{nome}' already exists. Pick another name or confirm that it should be changed.")
         ferr, pedidas = _separar_ferramentas(ferr)
@@ -593,6 +603,10 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
         if len(exemplos) < MIN_EXEMPLOS:
             erros.append(SEM_EXEMPLOS)
         anterior = comp.definicao() if comp.existe else {}
+        espera_resposta = any(f.get("tipo") == "perguntar_esperar" for f in ferr)
+        prazo_resposta = prazo_resposta.strip() or anterior.get("prazo_resposta") or espera.PRAZO_POR_OMISSAO
+        if espera_resposta and not prazos.duracao(prazo_resposta):
+            erros.append(f"prazo_resposta '{prazo_resposta}' can't be read. Write a number and a unit, such as \"3 working days\" or \"48 hours\".")
         definicao: dict[str, Any] = {
             "name": nome,
             "description": descricao.strip(),
@@ -606,6 +620,7 @@ def construir_ferramentas(plataforma: Plataforma | None, modelo: str | BaseLlm |
             "exemplos": exemplos,
             "ferramentas": [f for f in ferr if f.get("tipo") != "agentes_chamar"],
             "can_call_agents": pede_ajuda or catalogo.usa_agentes(ferr),
+            **({"prazo_resposta": prazo_resposta} if espera_resposta else {}),
             **({"ferramentas_pedidas": pedidas} if pedidas else {}),
             "skills": anterior.get("skills", []),
             "gatilhos": [{"tipo": "email_novo", "intervalo_segundos": 60}] if gatilho_email else [],

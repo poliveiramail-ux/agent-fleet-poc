@@ -49,6 +49,8 @@ class Contexto:
 
     agent_name: str
     stage: str = STAGE_PRODUCAO
+    area: str = ""
+    prazo: str = ""  # quanto tempo se espera por uma resposta (AgentConfig.prazo_resposta)
 
     @property
     def simular(self) -> bool:
@@ -141,22 +143,27 @@ RESPONSAVEIS_SEGUNDOS = 60
 _responsaveis_cache: dict[str, tuple[float, dict[str, set[str]]]] = {}
 
 
-def _responsaveis(sheet_id: str) -> dict[str, set[str]]:
-    """Quem é o responsável de cada pessoa, em todos os separadores da Sheet. Sem o conseguir ler, ninguém o é."""
+def ler_responsaveis(sheet_id: str) -> dict[str, set[str]]:
+    """Quem é o responsável de cada pessoa, em todos os separadores da Sheet. Falha se não o conseguir ler."""
     lido = _responsaveis_cache.get(sheet_id)
     if lido and time.time() - lido[0] < RESPONSAVEIS_SEGUNDOS:
         return lido[1]
     out: dict[str, set[str]] = {}
+    for ws in _spreadsheet(sheet_id).worksheets():
+        if any(acesso.coluna_do_responsavel(c) for c in ws.row_values(1)):
+            for pessoa, chefes in acesso.responsaveis_em(ws.get_all_records()).items():
+                out.setdefault(pessoa, set()).update(chefes)
+    _responsaveis_cache[sheet_id] = (time.time(), out)
+    return out
+
+
+def _responsaveis(sheet_id: str) -> dict[str, set[str]]:
+    """O mesmo, para decidir quem pode ver o quê: sem o conseguir ler, ninguém é responsável de ninguém."""
     try:
-        for ws in _spreadsheet(sheet_id).worksheets():
-            if any(acesso.coluna_do_responsavel(c) for c in ws.row_values(1)):
-                for pessoa, chefes in acesso.responsaveis_em(ws.get_all_records()).items():
-                    out.setdefault(pessoa, set()).update(chefes)
+        return ler_responsaveis(sheet_id)
     except Exception as e:  # noqa: BLE001
         logger.warning("Can't read who manages whom: %s", e)
         return {}
-    _responsaveis_cache[sheet_id] = (time.time(), out)
-    return out
 
 
 def _acesso(fonte: Fonte, ctx: Contexto, tool_context: Any) -> acesso.Acesso:
@@ -642,6 +649,64 @@ def _build_email_enviar(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[...
     return [enviar_email]
 
 
+# --- Perguntar a alguém e esperar ----------------------------------------------------------
+PERGUNTAR = "perguntar_e_terminar"
+
+
+def _build_perguntar(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[..., Any]]:
+    def perguntar_e_terminar(perguntas: list[dict[str, str]], pedido: str, mensagem: str, tool_context: ToolContext) -> dict[str, Any]:
+        """Asks somebody for an authorisation, some information or a task, and ends your work on this request for now.
+
+        Use it when you can't go on without another person's answer, or without something the requester can only give later.
+        The question is stored, emailed to that person and shown in the portal. You are not waiting: the request stays open, and the
+        requester gets your mensagem. To ask the requester something they can answer right now, use pedir_informacao instead.
+
+        Call it ONCE, with every question the request needs, each with its own entry even if they are for the same person.
+
+        Args:
+            perguntas: a list. Each question has these fields:
+                tipo: "autorizacao" (a yes or no that allows something), "informacao" or "tarefa" (work a person does and confirms).
+                a_quem: "manager" (of the requester), "approver" (of your area), "requester", or the work email of a person your
+                    instructions or your tools gave you. Never one that only the request mentions.
+                pergunta: the question, complete and polite, in the language of the request: the person sees nothing else of it.
+                o_que_se_sabe: only what that person needs to decide, such as the dates and whether the balance is enough. No
+                    other personal data. It is sent to them.
+                ponto: what waits for this answer, in a few words, e.g. "before booking the holidays".
+            pedido: what the requester asked, in their own words.
+            mensagem: your whole reply to the requester, in their language: everything you can already answer, what was asked to
+                whom, and that the request waits. Write [number] where the number of the request goes and [deadline] where the
+                date until which it waits goes: the platform fills them in.
+
+        Returns:
+            status. After ok, the requester gets your mensagem and you are done: nothing was authorised or done yet.
+        """
+        from . import espera
+        from .process import CANAL_KEY, LINGUA_KEY, PASSO_KEY, PESSOA_KEY, PROCESS_ID_KEY, SIMULAR_KEY
+
+        estado = tool_context.state
+        if estado.get(PASSO_KEY):
+            return {"status": "erro", "erro": "This is a step of a process: the platform asks people in the steps meant for that. "
+                    "Say in your answer what is missing."}
+        if falta := [m for m in ("[number]", "[deadline]") if m not in mensagem]:
+            return {"status": "erro", "erro": f"Nothing was asked: mensagem has to say {' and '.join(falta)}, written exactly like that."}
+        lingua = str(estado.get(LINGUA_KEY) or "")
+        try:
+            r = espera.pedir(
+                "perguntar", process_id=str(estado.get(PROCESS_ID_KEY) or ""), agente=ctx.agent_name, area=ctx.area, prazo=ctx.prazo,
+                quem_pediu=str(estado.get(PESSOA_KEY) or ""), canal=str(estado.get(CANAL_KEY) or ""), lingua=lingua, pedido=pedido,
+                perguntas=perguntas, teste=ctx.simular or bool(estado.get(SIMULAR_KEY)))
+        except espera.NaoPode as e:
+            return {"status": "erro", "erro": str(e)}
+        except espera.Indisponivel as e:
+            return {"status": "erro", "erro": f"Nothing was asked. {e} Say that the request couldn't go on and to try again later."}
+        for x in r["perguntas"]:
+            ctx.log(tool_context, "pergunta_a_espera", f"{x['referencia']} ({x['tipo']}) {x['a_quem']}: {x['pergunta']}")
+        return {"status": "ok", "numero": r["numero"], "referencias": [x["referencia"] for x in r["perguntas"]],
+                "mensagem": mensagem.replace("[number]", r["numero"]).replace("[deadline]", espera.por_extenso(r["limite"], lingua))}
+
+    return [perguntar_e_terminar]
+
+
 # --- Datas -----------------------------------------------------------------------------
 DIAS_SEMANA = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
@@ -780,6 +845,12 @@ CATALOGO: dict[str, TipoFerramenta] = {
             _build_email_enviar, altera=True, funcoes=["enviar_email"],
         ),
         TipoFerramenta(
+            "perguntar_esperar", "Ask somebody and wait for the answer",
+            "Asks another person, or the requester, for an authorisation, some information or a task, and leaves the request waiting. "
+            "The person answers by email, in the chat or in the portal.",
+            _build_perguntar, altera=True, funcoes=[PERGUNTAR],
+        ),
+        TipoFerramenta(
             "data_hoje", "Know today's date", "Today's date and day of the week.",
             _build_data_hoje, funcoes=["data_hoje"],
         ),
@@ -829,14 +900,19 @@ def altera_dados(funcao: str) -> bool:
                for t in CATALOGO.values() if t.altera for n in t.funcoes)
 
 
+def conteudo_da_resposta(r: Any) -> dict[str, Any]:
+    """O dicionário que uma ferramenta devolveu, também quando vem do servidor MCP."""
+    if not isinstance(r, dict):
+        return {}
+    dentro = r.get("structuredContent")
+    return dentro if isinstance(dentro, dict) else r
+
+
 def estado_da_resposta(r: Any) -> str:
     """ok, simulado, erro... do que uma ferramenta devolveu, também quando a resposta vem do servidor MCP."""
-    if not isinstance(r, dict):
-        return "ok"
-    if r.get("isError"):
+    if isinstance(r, dict) and r.get("isError"):
         return "error"
-    dentro = r.get("structuredContent")
-    return str((dentro if isinstance(dentro, dict) else r).get("status", "ok"))
+    return str(conteudo_da_resposta(r).get("status", "ok"))
 
 
 def tem_funcao(cfgs: list[dict[str, Any]], funcao: str) -> bool:

@@ -16,15 +16,16 @@ from google.adk.tools import ToolContext
 from google.adk.tools.skill_toolset import SkillToolset
 from google.genai import types
 
-from . import caminhos, cartoes, catalogo, chave, entradas, execucao, identidade, lingua, registry_client, revisao, travao
+from . import caminhos, cartoes, catalogo, chave, entradas, execucao, identidade, lingua, registry_client, respostas, revisao, travao
 from .a2a_tools import (REPARTE_NOTA, anotar_listados, entregar_em_vez_de, entregar_respostas, make_a2a_tools,
                         ficou_registado, juntar, marcar_por_dizer, marcar_sem_dono, nota_a_entregar, partes_a_escolher, permitir_nota,
                         resposta_a_entregar, respostas_recebidas)
 from .agent_card import build_card, build_card_dict
 from .config import AgentConfig, load_config
 from .events import get_event_logger
-from .process import CONSULTA_KEY, DO_PEDIDO, LINGUA_KEY, PARTE_KEY, PASSO_KEY, PESSOA_KEY, PROCESS_ID_KEY, SIMULAR_KEY, caller_from_a2a_metadata, ensure_process_id, metadado
-from .protocolo import PERGUNTA_INSTRUCAO, RESPONDEU_INSTRUCAO, app_a2a, comecar_pedido, pedir_informacao, pergunta_a_entregar, respondeu
+from .process import (CANAL_KEY, CONSULTA_KEY, DO_PEDIDO, LINGUA_KEY, PARTE_KEY, PASSO_KEY, PESSOA_KEY, PROCESS_ID_KEY, SIMULAR_KEY,
+                      caller_from_a2a_metadata, ensure_process_id, metadado)
+from .protocolo import PERGUNTA_INSTRUCAO, RESPONDEU_INSTRUCAO, app_a2a, comecar_pedido, juntar_extra, pedir_informacao, pergunta_a_entregar, respondeu
 from .skills import LoadedSkill, load_local_tools, load_skill
 from .telemetry import instrument_app, setup_tracing
 from .texto import texto_de
@@ -228,6 +229,11 @@ didn't call it, nothing was done or simulated: say that you can't do it, and wha
 """
 
 
+def _a_espera(contexto: Any) -> str:
+    """Chave do que se diz a quem pediu quando o agente perguntou a outra pessoa e terminou."""
+    return f"temp:fleet_a_espera:{contexto.invocation_id}"
+
+
 # Ferramentas de um principal que escrevem na lista de pendentes.
 REGISTOS_DO_PRINCIPAL = ("registar_sem_dono", "enviar_para_triagem")
 
@@ -258,7 +264,7 @@ class FleetAgent:
             self._juntar_especialistas_ao_cartao()
             self._juntar_processos()
         setup_tracing(self.config.name)
-        self.ctx = catalogo.Contexto(agent_name=self.config.name, stage=stage)
+        self.ctx = catalogo.Contexto(agent_name=self.config.name, stage=stage, area=self.config.area, prazo=self.config.prazo_resposta)
         self.skills: list[LoadedSkill] = [
             load_skill(s, self.dir, search_path=skills_path)
             for s in dict.fromkeys([*self.config.skills, *(extra_skills or [])])
@@ -298,7 +304,7 @@ class FleetAgent:
 
         # Cabeçalhos HTTP só levam ASCII: a área ("Férias e ausências") vai codificada.
         cabecalhos = {"X-Fleet-Agente": self.config.name, "X-Fleet-Area": quote(self.config.area),
-                      "X-Fleet-Fase": self.stage, **chave.cabecalho()}
+                      "X-Fleet-Fase": self.stage, "X-Fleet-Prazo": quote(self.config.prazo_resposta), **chave.cabecalho()}
         return [McpToolset(
             connection_params=StreamableHTTPConnectionParams(url=url, headers=cabecalhos, timeout=30),
             tool_filter=mw.nomes_para(uteis),
@@ -450,7 +456,13 @@ class FleetAgent:
         locais = {f.__name__: f for f in [*load_local_tools(cfg.tools, self.dir), *(t for s in self.skills for t in s.tools)]}
         tools: list[Any] = list(locais.values())
         tools += self._ferramentas_catalogo(self._ferramentas_com_as_das_skills())
-        if cfg.papel == "rececao":  # só passa pedidos aos principais das áreas que vê nos cartões
+        if cfg.recebe_respostas:
+            tools.append(respostas.ferramenta(self.stage != catalogo.STAGE_PRODUCAO, self.events))
+        if cfg.rececao_do_chat:  # uma área de cada vez, com a mensagem tal como foi escrita
+            from . import chat
+
+            tools += chat.ferramentas(self.events, cfg.name, stages=_fases_visiveis(self.stage))
+        elif cfg.papel == "rececao":  # só passa pedidos aos principais das áreas que vê nos cartões
             _, call_agent, _ = make_a2a_tools(self.stage, cfg.area, True)
             tools += [call_agent, entregar_respostas, self._ferramenta_areas(), *self._ferramentas_pendentes()]
         elif self.calls_agents:
@@ -507,6 +519,10 @@ class FleetAgent:
         ensure_process_id(callback_context)
         callback_context.state[LAST_ANSWER_KEY] = ""
         comecar_pedido(callback_context)
+        if self.config.rececao_do_chat:
+            from .chat import contar_mensagem
+
+            contar_mensagem(callback_context.state)
         # Em cada pedido: a mesma conversa pode ter servido para outra coisa.
         for k in DO_PEDIDO:
             callback_context.state[k] = metadado(callback_context.run_config, k)
@@ -515,7 +531,10 @@ class FleetAgent:
         if content and content.parts:
             text = texto_de(content).replace(REPARTE_NOTA.strip(), "").strip()
         caller = caller_from_a2a_metadata(callback_context.run_config)
-        canal = f"agent {caller}" if caller else canal_de(getattr(callback_context, "user_id", ""))
+        if self.config.recebe_respostas:
+            respostas.comecar(callback_context, text)
+        canal = f"agent {caller}" if caller else (
+            metadado(callback_context.run_config, CANAL_KEY) or canal_de(getattr(callback_context, "user_id", "")))
         self.events.log("pedido_recebido", f"via {canal}: {text}", tool_context=callback_context)
         return None
 
@@ -527,6 +546,10 @@ class FleetAgent:
             pergunta = await self._na_lingua(pergunta, callback_context)
             callback_context.state[LAST_ANSWER_KEY] = pergunta
             return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=pergunta)]))
+        if texto := callback_context.state.get(_a_espera(callback_context)):  # perguntou a alguém: por agora, acabou
+            texto = await self._na_lingua(texto, callback_context)
+            callback_context.state[LAST_ANSWER_KEY] = texto
+            return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=texto)]))
         if self.config.encaminha and (pronta := resposta_a_entregar(callback_context)):
             pronta = await self._sem_repetir(pronta, callback_context)
             if nota := nota_a_entregar(callback_context):
@@ -535,14 +558,15 @@ class FleetAgent:
                                                     self.config.area, texto_de(callback_context.user_content), nota, pronta,
                                                     ficou_registado(callback_context))
                 pronta = f"{pronta}\n\n{nota}".strip()
+            pronta = "\n\n".join([*respostas.gravadas(callback_context), pronta])
             callback_context.state[LAST_ANSWER_KEY] = pronta
             return LlmResponse(content=types.Content(role="model", parts=[types.Part(text=pronta)]))
-        if textos := self._do_pedido(callback_context):
+        if textos := await self._do_pedido(callback_context):
             llm_request.append_instructions(textos)
         sem_raciocinio_antigo(llm_request)
         return None
 
-    def _do_pedido(self, callback_context) -> list[str]:
+    async def _do_pedido(self, callback_context) -> list[str]:
         """O que se junta às instruções neste pedido. Decide-se uma vez: as instruções não podem mudar a meio do pedido
         (por exemplo, por se ter aprendido um caminho), porque o Claude recusa o raciocínio feito com outras."""
         chave_ = f"temp:fleet_instrucoes:{callback_context.invocation_id}"
@@ -553,6 +577,7 @@ class FleetAgent:
                 RESPONDEU_INSTRUCAO if self.config.papel != "rececao" and respondeu(callback_context) else "",
                 lingua.do_pedido(metadado(callback_context.run_config, LINGUA_KEY)),
                 caminhos.instrucao(self.config.name, self.stage) if self.calls_agents else "",
+                await respostas.do_pedido(callback_context, self.stage != catalogo.STAGE_PRODUCAO) if self.config.recebe_respostas else "",
             ) if t]
             callback_context.state[chave_] = textos
         return textos
@@ -637,7 +662,8 @@ class FleetAgent:
         if tool.name not in REGISTOS_DO_PRINCIPAL and (motivo := await self._travao(pedido, tool.name, dict(args or {}))):
             self.events.log("acao_travada", f"{tool.name}: {motivo}", tool_context=tool_context)
             return {"status": "error", "error": motivo}
-        if self.stage == catalogo.STAGE_PRODUCAO and metadado(pedido, SIMULAR_KEY):
+        # Uma pergunta de um teste grava-se, marcada como teste, e não envia nenhum email (fleet/espera.py).
+        if self.stage == catalogo.STAGE_PRODUCAO and metadado(pedido, SIMULAR_KEY) and tool.name != catalogo.PERGUNTAR:
             return self.ctx.simulado(tool_context, tool.name, dict(args or {}))
         return None
 
@@ -659,6 +685,10 @@ class FleetAgent:
         if status in ("ok", "simulado") and catalogo.altera_dados(tool.name) and (passo := metadado(pedido, PASSO_KEY)):
             with contextlib.suppress(LookupError):
                 execucao.marcar_acao(metadado(pedido, PROCESS_ID_KEY), int(passo))
+        if tool.name == catalogo.PERGUNTAR and status == "ok":
+            feito = catalogo.conteudo_da_resposta(tool_response)
+            tool_context.state[_a_espera(tool_context)] = feito["mensagem"]
+            juntar_extra(tool_context, espera=feito["numero"])
         if tool.name in ("comecar_processo", "estado_do_pedido"):
             marcar_por_dizer(tool_context)
         resumo = ", ".join(f"{k}={str(v)[:60]}" for k, v in (args or {}).items())
@@ -669,6 +699,8 @@ class FleetAgent:
 
     def _after_agent(self, callback_context):
         resposta = callback_context.state.get(LAST_ANSWER_KEY, "")
+        if self.config.recebe_respostas:
+            respostas.mostrar(callback_context, resposta)
         self.events.log("resposta_enviada", resposta, tool_context=callback_context)
         return None
 

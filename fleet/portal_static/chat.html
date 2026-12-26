@@ -34,6 +34,10 @@
   .escrever textarea { resize: none; height: 48px; }
   .boas-vindas { margin: auto; max-width: 560px; text-align: center; color: var(--muted); }
   .boas-vindas h2 { color: var(--text); font-size: 20px; margin-bottom: 6px; }
+  .boas-vindas h3 { color: var(--text); font-size: 14px; margin: 24px 0 8px; }
+  .pergunta { display: block; width: 100%; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); margin-bottom: 8px; padding: 10px 14px; }
+  .pergunta .quando { color: var(--muted); font-size: 12px; }
+  .aviso { align-self: center; max-width: 80%; color: var(--erro); font-size: 13px; text-align: center; }
   .entrar { max-width: 380px; margin: 12vh auto; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 24px; }
   .entrar h2 { margin: 0 0 4px; font-size: 18px; }
   .entrar label { display: block; font-size: 13px; color: var(--muted); margin: 14px 0 4px; }
@@ -150,6 +154,23 @@ function boasVindas() {
   caixa.append(el("h2", null, `Hello, ${pessoa.nome.split(" ")[0]}`));
   caixa.append(el("div", null, "Ask a question or make a request. It goes to the area that handles it."));
   $("msgs").append(caixa);
+  perguntas(caixa);
+}
+
+// O que os agentes perguntaram a esta pessoa. Escolher uma escreve a referência, para se saber a qual responde.
+async function perguntas(caixa) {
+  let lista;
+  try { lista = (await api(`/api/chat/perguntas?pessoa=${encodeURIComponent(pessoa.email)}`)).perguntas; } catch (e) { return; }
+  if (!lista.length || !caixa.isConnected) return;
+  caixa.append(el("h3", null, "Questions waiting for you"));
+  for (const x of lista) {
+    const b = el("button", "pergunta");
+    b.append(el("b", null, x.referencia), el("div", null, x.pergunta));
+    if (x.sabe_se) b.append(el("div", "quando", x.sabe_se));
+    b.append(el("div", "quando", `Answer by ${x.limite}`));
+    b.addEventListener("click", () => { $("texto").value = `${x.referencia}: `; $("texto").focus(); });
+    caixa.append(b);
+  }
 }
 
 function desenhar(m) {
@@ -183,7 +204,8 @@ async function enviar() {
     carregarLista();
   } catch (e) {
     espera.remove();
-    desenhar({ de: "agente", texto: `Something went wrong: ${e.message}`, erro: true });
+    $("msgs").append(el("div", "aviso", e.message));  // um aviso, não uma resposta
+    $("msgs").scrollTop = $("msgs").scrollHeight;
     $("texto").value = texto;
   } finally { aEnviar = false; $("enviar").disabled = false; $("texto").focus(); }
 }

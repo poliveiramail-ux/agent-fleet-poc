@@ -94,6 +94,7 @@ No code is written: actions come from a **catalogue of ready-made tools**.
 | `email_ler` | reads emails from the HR inbox | no |
 | `email_responder` | replies to an email and marks it as read | yes |
 | `email_enviar` | sends a new email | yes |
+| `perguntar_esperar` | asks somebody for an authorisation, information or a task, and ends until the answer comes: see [requests that wait](pedidos-a-espera.md) | yes |
 | `data_hoje` | today's date and day of the week | no |
 | `dias_uteis` | working days between two dates, excluding weekends and public holidays | no |
 | `agentes_chamar` | looks up other agents and asks them for help (A2A) | no |

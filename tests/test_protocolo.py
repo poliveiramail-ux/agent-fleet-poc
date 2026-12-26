@@ -177,9 +177,9 @@ async def test_um_pedido_que_nao_foi_feito_e_uma_falha(de_fora, estado, diz):
 
 async def test_a_pergunta_e_a_resposta_so_no_estado_chegam(de_fora):
     card = cartao(de_fora[0], capabilities={})
-    assert await enviar(card, pedido_a2a("INPUT_REQUIRED", {})) == ("o motivo", "c1", "t1")
-    assert await enviar(card, pedido_a2a("COMPLETED", {})) == ("o motivo", "c1", "")
-    assert await enviar(card, pedido_a2a("COMPLETED|a resposta", {})) == ("a resposta", "c1", "")
+    assert (await enviar(card, pedido_a2a("INPUT_REQUIRED", {})))[:3] == ("o motivo", "c1", "t1")
+    assert (await enviar(card, pedido_a2a("COMPLETED", {})))[:3] == ("o motivo", "c1", "")
+    assert (await enviar(card, pedido_a2a("COMPLETED|a resposta", {})))[:3] == ("a resposta", "c1", "")
 
 
 async def test_os_dados_da_plataforma_so_seguem_para_quem_os_declara(de_fora):
