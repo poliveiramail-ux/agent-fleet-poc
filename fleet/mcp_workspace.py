@@ -41,14 +41,14 @@ from typing import Any
 
 from . import catalogo, chave, espera, permissoes
 from .fontes import carregar_fontes
-from .process import DO_PEDIDO, REGRAS_KEY
+from .process import DO_PEDIDO
 
 logger = logging.getLogger(__name__)
 
 NOME = "fleet-workspace"
 H_AGENTE, H_AREA, H_FASE = "x-fleet-agente", "x-fleet-area", "x-fleet-fase"
 H_PROCESSO, H_PRAZO = "x-fleet-processo", "x-fleet-prazo"
-H_DO_PEDIDO = {f"x-fleet-{k.replace('_', '-')}": k for k in (*DO_PEDIDO, REGRAS_KEY)}
+H_DO_PEDIDO = {f"x-fleet-{k.replace('_', '-')}": k for k in DO_PEDIDO}
 
 
 @dataclass

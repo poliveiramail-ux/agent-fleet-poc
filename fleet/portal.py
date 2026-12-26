@@ -205,16 +205,6 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
         return (STATIC / "index.html").read_text(encoding="utf-8")
 
     # --- chat dos colaboradores: só agentes em produção --------------------------
-    chat_estado: dict[str, Any] = {}
-
-    def chat() -> Any:
-        if "chat" not in chat_estado:
-            from .chat import NOME, Chat
-
-            fabrica = getattr(plataforma, "model_factory", None)
-            chat_estado["chat"] = Chat(fabrica(NOME, STAGE_PRODUCAO) if fabrica else None)
-        return chat_estado["chat"]
-
     @app.get("/chat", response_class=HTMLResponse)
     def pagina_chat() -> str:
         return (STATIC / "chat.html").read_text(encoding="utf-8")
@@ -242,10 +232,10 @@ def create_app(plataforma: Plataforma, criador_model: Any = None) -> FastAPI:
 
     @app.post("/api/chat/mensagem")
     async def chat_mensagem(m: MensagemChat) -> dict[str, Any]:
-        from .chat import SemResposta
+        from .chat import SemResposta, mensagem
 
         try:
-            return await chat().mensagem(m.pessoa, m.nome, m.texto, m.conversa)
+            return await mensagem(m.pessoa, m.nome, m.texto, m.conversa)
         except SemResposta as e:
             logger.warning("Chat: no answer: %s", e)
             raise HTTPException(502, "No agent answered, so there is no reply to show. If your message asked for something to be done, it may "

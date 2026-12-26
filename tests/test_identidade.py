@@ -105,7 +105,6 @@ async def test_cada_agente_recebe_da_plataforma_o_email_de_quem_pede(home, tmp_p
     d.mkdir()
     (d / "agent.yaml").write_text("name: saldos\ndescription: Saldos\ninstruction: Diz o saldo.\n", encoding="utf-8")
     agente = FleetAgent(d, model=AgenteFalso())
-    assert "NEVER by their name" in agente.agent.instruction
 
     async def instrucoes(pessoa):
         juntas: list[str] = []

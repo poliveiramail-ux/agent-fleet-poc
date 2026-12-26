@@ -259,10 +259,10 @@ def contexto(texto, pessoa=MARTA, estado=None):
 
 async def gravar(ctx, ref, decisao, palavras):
     g = respostas.ferramenta(False, SimpleNamespace(log=lambda *a, **k: None))
-    return await g(ref, decisao, palavras, "Gravado.", ctx)
+    return await g(ref, decisao, palavras, ctx)
 
 
-async def test_a_plataforma_confirma_a_referencia_as_palavras_e_a_condicao(casa):
+async def test_a_plataforma_confirma_a_referencia_e_as_palavras(casa):
     perguntar(AUTORIZAR, SALA)
     ctx = contexto("Autorizo as férias da Ana.")
     assert "FER-0001-1" in await respostas.do_pedido(ctx, False)
@@ -273,13 +273,10 @@ async def test_a_plataforma_confirma_a_referencia_as_palavras_e_a_condicao(casa)
     assert "copied exactly" in (await gravar(ctx, "FER-0001-1", "yes", "Autorizo tudo"))["error"]
     assert (await gravar(ctx, "FER-0001-1", "yes", "Sim, autorizo"))["status"] == "ok"
     ctx = contexto("FER-0001-2: o Rui, se puder")
-    assert (await gravar(ctx, "FER-0001-2", "", "o Rui, se puder"))["status"] == "ok"  # só uma autorização não leva condições
+    assert (await gravar(ctx, "FER-0001-2", "", "o Rui, se puder"))["status"] == "ok"
     assert [x["por_onde"] for x in espera.para_portal()] == ["chat", "chat"]
 
     perguntar(AUTORIZAR, processo="proc-2")
-    for sim in ("Autorizo se for na semana seguinte", "Yes, but only 3 days"):
-        ctx = contexto(f"FER-0002-1: {sim}")
-        assert "condition" in (await gravar(ctx, "FER-0002-1", "yes", sim))["error"]
     ctx = contexto("FER-0002-1: autorizo", pessoa=RUI)
     assert "is not a question" in await respostas.do_pedido(ctx, False)
     assert "another person" in (await gravar(ctx, "FER-0002-1", "yes", "autorizo"))["error"]
@@ -297,7 +294,7 @@ async def test_a_rececao_em_teste_nunca_grava_na_folha(casa):
     perguntar(AUTORIZAR)
     em_teste = respostas.ferramenta(True, SimpleNamespace(log=lambda *a, **k: None))
     for pessoa, esperado in ((RUI, "error"), (MARTA, "simulado")):
-        r = await em_teste("FER-0001-1", "yes", "autorizo", "Gravado.", contexto("FER-0001-1: autorizo", pessoa=pessoa))
+        r = await em_teste("FER-0001-1", "yes", "autorizo", contexto("FER-0001-1: autorizo", pessoa=pessoa))
         assert r["status"] == esperado
     assert espera.para_portal()[0]["estado"] == "à espera"
 
@@ -371,8 +368,6 @@ async def test_a_rececao_aprovada_atende_o_chat_e_as_duas_gravam(casa, monkeypat
     try:
         perguntar(AUTORIZAR)
         perguntar(AUTORIZAR, processo="proc-2")
-        # A peça interna já não atende ninguém.
-        monkeypatch.setattr(chat.Chat, "pedido", lambda *a: 1 / 0)
         async with httpx.AsyncClient(base_url=plat.portal_url, timeout=30) as api:
             marta = {"pessoa": MARTA, "nome": "Marta"}
             r = (await api.post("/api/chat/mensagem", json={**marta, "texto": "FER-0001-1: Autorizo. E qual é o meu saldo?"})).json()

@@ -3,7 +3,7 @@
     python scripts/passar_regras.py saldos_ferias duvidas_codigo_trabalho principal_ferias_e_ausencias
     python scripts/passar_regras.py --ver saldos_ferias          # only shows what would change
 
-Until an agent has that field, the platform adds the rules to its instructions and writes part of its answers, as before 2026-12-26.
+The platform adds no rules to an agent: one made before 2026-12-26 has none until this is run.
 Each agent stays as a NEW VERSION IN TESTING: production doesn't change until it passes its tests and the area approves it.
 A specialist keeps its own instructions, word for word. A main agent also gets the current template's (fleet/areas.py), because it
 now writes the final reply. The receptions get theirs by themselves, also in testing (areas.manter).

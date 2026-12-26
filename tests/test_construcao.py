@@ -168,7 +168,7 @@ def test_o_processo_inteiro_entra_em_teste_so_com_tudo_pronto(portal, modelo, mo
     # Os novos nascem com referências; o que já existia descobre-as em pedidos, como sempre.
     assert {r["agente"] for r in caminhos.referencias("contratos_trabalho", "teste")} == {"registo_salarial", "contas_acessos", "saldos_ferias"}
     assert caminhos.referencias("saldos_ferias", "teste") == [] and caminhos.referencias("contratos_trabalho", "producao") == []
-    assert "never to start their step" in caminhos.instrucao("contratos_trabalho", "teste")
+    assert "saldos_ferias" in caminhos.instrucao("contratos_trabalho", "teste")
     # Cada um continua sem poder ir sozinho para produção.
     for r in range(len(agente("contas_acessos").testes)):
         agente("contas_acessos").guardar_resposta(r, "ok")

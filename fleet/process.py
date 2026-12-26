@@ -9,7 +9,6 @@ mostra o percurso completo, em todos os agentes.
 
 from __future__ import annotations
 
-import re
 import uuid
 from typing import Any
 
@@ -30,22 +29,10 @@ PROCESS_ID_ATTRIBUTE = "fleet.process_id"
 SIMULAR_KEY, PASSO_KEY, CONSULTA_KEY = "simular", "passo", "consulta"
 # Quem fez o pedido ("Nome <email>") e por onde: postos pela receção, para um processo saber de quem é.
 PESSOA_KEY, CANAL_KEY = "pessoa", "canal"
-# A língua em que a pessoa escreveu (ex.: "Portuguese"). Quem a diz é o primeiro agente, que leu a pergunta original;
-# daí em diante não muda, mesmo que um agente traduza o pedido ao passá-lo (fleet/lingua.py).
+# A língua em que a pessoa escreveu (ex.: "Portuguese"), só para as datas que a plataforma escreve (fleet/lingua.py).
 LINGUA_KEY = "lingua"
-_LINGUA = re.compile(r"[^\W\d_][^\W\d_ ()-]*(?:[ (-]+[^\W\d_ ()-]+\)?){0,3}")
-# O pedido vem do principal de outra área, só com a parte desta: é ele que trata do resto.
-PARTE_KEY = "parte"
 # Os que cada agente guarda no estado da sessão, em cada pedido, para as ferramentas saberem o que podem fazer.
 DO_PEDIDO = (PASSO_KEY, CONSULTA_KEY, SIMULAR_KEY, PESSOA_KEY, CANAL_KEY, LINGUA_KEY)
-# Não vem no pedido: diz às ferramentas que o agente tem as regras na sua definição (config.regras).
-REGRAS_KEY = "regras_proprias"
-
-
-def orienta(estado: Any, texto: str) -> str:
-    """O que uma ferramenta manda o agente dizer ou fazer. Um agente com as regras na sua definição só recebe o que aconteceu."""
-    return "" if estado.get(REGRAS_KEY) else f" {texto}"
-
 
 def new_process_id() -> str:
     return f"proc-{uuid.uuid4().hex[:12]}"
@@ -81,12 +68,6 @@ def ensure_process_id(callback_context: Any) -> str:
 def metadado(run_config: Any, chave: str) -> str:
     """Um metadado da mensagem A2A recebida ("" se não veio)."""
     return str(_metadados(run_config).get(chave) or "")
-
-
-def lingua_valida(lingua: Any) -> str:
-    """O nome de uma língua, ou "": vai para as instruções de outro agente, por isso não pode ser texto livre."""
-    texto = str(lingua or "").strip()
-    return texto if len(texto) <= 40 and _LINGUA.fullmatch(texto) else ""
 
 
 def que_segue(run_config: Any, em_teste: bool, encaminha: bool) -> dict[str, str]:

@@ -20,7 +20,7 @@ audience:
    their own.
 2. Each message goes to the chat reception (`rececao_chat`), an agent like the others: it shows in the portal,
    has test questions and is approved. The portal finds it by its A2A card in the registry (label `fleet-chat`). Until
-   it is approved, an internal piece with the same instructions does the job. It answers nothing itself: it
+   it is approved, the chat only shows the error notice. It answers nothing itself: it
    looks at the areas that have a **main agent in production** and passes the request, over
    A2A, to the main agent of the area that owns it, with the person's name and email.
 3. That main agent routes it as usual: to the area's specialist, or to other areas' main

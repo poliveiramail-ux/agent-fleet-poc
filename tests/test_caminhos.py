@@ -72,7 +72,7 @@ async def test_so_guarda_depois_de_um_pedido_descobrir_e_responder(rede):
     # Saber o nome não chega: sem o ter encontrado pelo cartão, não o chama.
     _, call, _ = a2a_tools.make_a2a_tools()
     r = await call("saldos_ferias", "saldo?", pedido(0))
-    assert r["status"] == "error" and "find_agents" in r["error"] and rede.enviados == []
+    assert r["status"] == "error" and "not enough" in r["error"] and rede.enviados == []
     assert caminhos.referencias("frota", "producao") == []
 
     await descobrir()
@@ -96,7 +96,7 @@ async def test_uma_chamada_que_falha_nao_guarda_e_evita_o_agente_neste_pedido(re
     ctx = pedido(1)
     await find("férias", ctx)
     r = await call("saldos_ferias", "saldo?", ctx)
-    assert r["status"] == "error" and "find_agents" in r["error"]
+    assert r["status"] == "error"
     assert caminhos.referencias("frota", "producao") == []
     assert (await find("férias", ctx))["agents"] == []
 
@@ -115,7 +115,7 @@ async def test_referencia_invalida_e_esquecida_e_volta_a_pesquisar(rede, motivo)
         rede.cards["saldos_ferias"] = {**c, "provider": {"organization": "Outra"}}
     _, call, _ = a2a_tools.make_a2a_tools()
     r = await call("saldos_ferias", "saldo?", pedido(2))
-    assert r["status"] == "error" and "find_agents" in r["error"]
+    assert r["status"] == "error"
     assert caminhos.referencias("frota", "producao") == []
     if motivo == "mudou":  # continua a poder ser o certo: descobre-se outra vez
         await descobrir(3)
