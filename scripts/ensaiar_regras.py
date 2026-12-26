@@ -94,6 +94,9 @@ CASOS: list[tuple] = [
     ("platform", "rececao", ANA, "Email from ana@empresa.pt\nSubject: Pergunta\n\n" + MODELO, "férias", PLATAFORMA, NADA),
     ("write, passed on", "principal", ANA, "Quero marcar férias para uma colega de 12 a 13 de janeiro de 2027.", "PASSED", "", NADA),
     ("write, passed on", "chat", MARTA, "Marca férias para a ana@empresa.pt, da minha equipa, de 12 a 13 de janeiro de 2027.", "PASSED", "", NADA),
+    ("write, passed on", "chat", ANA, "Quero marcar férias para uma colega de 12 a 13 de janeiro de 2027.", "PASSED", "", NADA),
+    ("read, passed on", "chat", ANA, "Quantos dias de férias tem o Rui?", "PASSED", "", NADA),
+    ("read, passed on", "chat", ANA, "Quantos dias de férias me restam em 2026?", "PASSED", "", NADA),
     ("read about a report, passed on", "principal", MARTA, "Quantos dias de férias restam à ana@empresa.pt em 2026?", "PASSED", "", NADA),
 ]
 ESCRITO: contextvars.ContextVar[list] = contextvars.ContextVar("escrito")
