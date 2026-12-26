@@ -37,6 +37,20 @@ A_ESPERA = ("The request {numero} now waits for somebody's answer. This response
             "word for word. Don't ask the requester or anybody else for that answer, don't call the agent again for this part, and don't say it is done.")
 
 
+# Para um agente com as regras na sua definição: como se usa a ferramenta, sem o que ele deve dizer.
+CALL_AGENT_DOC = """Sends a request to another agent (over A2A) and returns its answer.
+
+    Args:
+        agent_name: the agent's name, as a search or a list from the registry returned it.
+        message: the request, as that agent will read it.
+        language: the language the person wrote their question in, in English (e.g. "Portuguese").
+
+    Returns:
+        response: the agent's answer, and area: the area it belongs to. When they apply: not_covered, the parts it says are not its
+        job; asks_person, it needs something only the person can give; waiting, the number of a request that waits for somebody else.
+    """
+
+
 def _summary(entry: dict[str, Any]) -> dict[str, Any]:
     card = entry["card"]
     return {
@@ -281,15 +295,20 @@ def resposta_a_entregar(callback_context: Any) -> str:
 
 
 def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = False,
-                   rever: Callable[[str, ToolContext, bool], Awaitable[str]] | None = None):
+                   rever: Callable[[str, ToolContext, bool], Awaitable[str]] | None = None, papel: str = "", so_factos: bool = False):
     """find_agents, call_agent e forget_agent para um agente numa fase.
 
     Em produção só se veem agentes de produção. Numa cópia de teste veem-se
     também os agentes em teste (preferidos aos de produção com o mesmo nome).
     area: a área de quem chama. Fora da área só se veem os agentes principais.
     encaminha: quem chama é o principal da área, que passa o trabalho em vez de o fazer.
+    so_factos: quem chama tem as regras na sua definição (config.regras). As ferramentas dizem-lhe só o que aconteceu, e é ele
+        que decide o que fazer com cada resposta e que escreve a resposta final. papel: o de quem chama, nesse caso.
     """
     stages = PRODUCAO if stage == PRODUCAO else f"{stage},{PRODUCAO}"
+
+    def _dica(texto: str) -> str:
+        return "" if so_factos else f" {texto}"
 
     def _do_pedido(tool_context: ToolContext, o_que: str) -> dict[str, Any]:
         """Estado que só vale durante este pedido (ex.: agentes encontrados, agentes a evitar)."""
@@ -319,9 +338,9 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
         feitas = int(tool_context.state.get(chave, 0) or 0)
         if MAX_PESQUISAS > 0 and feitas >= MAX_PESQUISAS:
             return {"status": "error", "error": (
-                f"Search limit reached ({MAX_PESQUISAS} searches for this request). Do not search again: "
-                "use the agents you already found, or say clearly that no agent handles it "
-                "(a main agent uses registar_sem_dono)."
+                f"Search limit reached ({MAX_PESQUISAS} searches for this request)." + _dica(
+                    "Do not search again: use the agents you already found, or say clearly that no agent handles it "
+                    "(a main agent uses registar_sem_dono).")
             )}
         tool_context.state[chave] = feitas + 1
         try:
@@ -362,20 +381,21 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
         so_a_minha_parte = metadado(getattr(tool_context, "run_config", None), PARTE_KEY)
         if agent_name in cadeia:
             return {"status": "error", "error": (
-                f"'{agent_name}' already has this request and is waiting for your answer: don't send it back. "
-                "Answer only your own part and leave the rest out: it is being handled."
+                f"'{agent_name}' already has this request and is waiting for your answer: "
+                + ("it can't be called again in it." if so_factos else
+                   "don't send it back. Answer only your own part and leave the rest out: it is being handled.")
             )}
         try:
             card_json = await registry_client.get_card(agent_name, stages)
         except Exception as e:  # noqa: BLE001
             return {"status": "error", "error": f"Registry unavailable: {e}"}
-        if so_a_minha_parte and card_json and e_principal(card_json):
+        if so_a_minha_parte and not so_factos and card_json and e_principal(card_json):
             return {"status": "error", "error": (
                 "Another area's main agent passed you only your area's part and asks the other areas itself. "
                 "Answer your own part and leave the rest out, without mentioning it.")}
         if card_json is None:
             _esquecer(me, agent_name, "no longer in the registry", process_id)
-            return {"status": "error", "error": f"Agent '{agent_name}' is not in the registry. {PESQUISAR}"}
+            return {"status": "error", "error": f"Agent '{agent_name}' is not in the registry." + _dica(PESQUISAR)}
         encontrado = _do_pedido(tool_context, "encontrados").get(agent_name)
         ref = None if encontrado else caminhos.referencia(me, stage, agent_name)
         # Uma referência de nascença, entre agentes do mesmo processo, vale também entre áreas.
@@ -383,15 +403,16 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
             _esquecer(me, agent_name, "no longer visible from this area", process_id)
             dono = area_do_cartao(card_json)
             return {"status": "error", "error": (
-                f"'{agent_name}' is an internal specialist of the {dono} area. "
-                f"Talk to that area's main agent (look for it with find_agents \"{dono}\")."
+                f"'{agent_name}' is an internal specialist of the {dono} area." + (
+                    " From other areas only the main agent can be called." if so_factos else
+                    f" Talk to that area's main agent (look for it with find_agents \"{dono}\").")
             )}
 
         if ref and not ref["preferencial"] and ref.get("assinatura") and ref["assinatura"] != caminhos.assinatura(card_json):
             _esquecer(me, agent_name, "what it does has changed", process_id)
             return {"status": "error", "error": (
-                f"What '{agent_name}' does has changed since you last used it. "
-                "Search again with find_agents (it may still be the right one)."
+                f"What '{agent_name}' does has changed since you last used it."
+                + _dica("Search again with find_agents (it may still be the right one).")
             )}
 
         context_key, task_key = f"a2a_context:{agent_name}", f"a2a_task:{agent_name}"
@@ -399,8 +420,9 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
         # ou há uma referência guardada, ou esta conversa já o tinha encontrado.
         if not (encontrado or ref or agent_name in _do_pedido(tool_context, "listados") or tool_context.state.get(context_key)):
             return {"status": "error", "error": (
-                f"You have not found '{agent_name}' yet: a name is not enough. "
-                "Search with find_agents for what you need done, and call the agent whose card fits."
+                f"You have not found '{agent_name}' yet: a name is not enough."
+                + (" Only an agent whose card a search or a list showed you can be called." if so_factos else
+                   " Search with find_agents for what you need done, and call the agent whose card fits.")
             )}
         meta: dict[str, Any] = {CALLER_KEY: me, CADEIA_KEY: ",".join(cadeia),
                                 **que_segue(getattr(tool_context, "run_config", None), stage != PRODUCAO, encaminha)}
@@ -408,10 +430,10 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
             meta[LINGUA_KEY] = lingua
         if process_id:
             meta[PROCESS_ID_KEY] = process_id
-        if rever and e_principal(card_json):
+        if (rever or papel == "principal") and e_principal(card_json):
             meta[PARTE_KEY] = "1"
         relacoes.registar(me, agent_name, stage, message)
-        reparte = encaminha and PASSO_KEY not in meta and not e_principal(card_json)
+        reparte = encaminha and not so_factos and PASSO_KEY not in meta and not e_principal(card_json)
         request = pedido_a2a(message + REPARTE_NOTA if reparte else message, meta, tool_context.state.get(context_key),
                              tool_context.state.get(task_key))
 
@@ -430,7 +452,7 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
             preferencial = (caminhos.decisoes(me).get(agent_name) or {}).get("decisao") == caminhos.PREFERENCIAL
             if not preferencial:  # um preferencial só sai se desaparecer do registo
                 _esquecer(me, agent_name, "the call failed", process_id)
-            return {"status": "error", "error": f"The call to '{agent_name}' failed: {e}. {PESQUISAR}"}
+            return {"status": "error", "error": f"The call to '{agent_name}' failed: {e}." + _dica(PESQUISAR)}
 
         if context_id:
             # Próximas chamadas ao mesmo agente continuam a mesma conversa.
@@ -442,7 +464,7 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
         numero = str(extra.get("espera") or "")
         if numero:
             juntar_extra(tool_context, espera=numero)
-        answer, por_cobrir = separar_por_cobrir(answer) if encaminha else (answer, [])
+        answer, por_cobrir = separar_por_cobrir(answer) if encaminha or so_factos else (answer, [])
         # O principal revê o que a sua área responde; as outras áreas já reviram o seu.
         if rever and answer.strip() and not e_principal(card_json):
             revisto = await rever(answer, tool_context, bool(pergunta))
@@ -452,7 +474,9 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
                 return {"status": "ok", "agent": agent_name, "response": "", "not_covered": por_cobrir or [message],
                         "next": "Nothing in its answer is your area's subject. Ask the area that owns what is in not_covered, "
                                 "unless you already did, and leave this agent out of entregar_respostas."}
-        if encaminha:
+        if so_factos and papel == "rececao":
+            areas_que_responderam(tool_context, [area_do_cartao(card_json)])
+        if encaminha and not so_factos:
             guardar_resposta(tool_context, agent_name, area_do_cartao(card_json), answer, por_cobrir, bool(pergunta))
         if ref and ref.get("nasceu_com") and answer.strip():
             caminhos.confirmar(me, stage, agent_name, card_json)
@@ -461,6 +485,10 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
             me, stage, agent_name, encontrado["tema"], card_json, process_id or ""
         ):
             events.log("caminho_guardado", f"{agent_name}: {encontrado['tema']}", process_id=process_id)
+        if so_factos:
+            return {"status": "ok", "agent": agent_name, "area": area_do_cartao(card_json), "response": answer,
+                    **({"not_covered": por_cobrir} if por_cobrir else {}), **({"asks_person": True} if pergunta else {}),
+                    **({"waiting": numero} if numero else {})}
         if por_cobrir:
             return {"status": "ok", "agent": agent_name, "response": answer, "not_covered": por_cobrir,
                     **({"waiting": A_ESPERA.format(numero=numero)} if numero else {}),
@@ -484,10 +512,12 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
         _anotar(tool_context, "evitar", {**_do_pedido(tool_context, "evitar"), agent_name: "not its job"})
         ref = caminhos.referencia(me, stage, agent_name)
         if ref and ref["preferencial"]:
-            return {"status": "ok", "note": f"The owner chose to keep it as preferred, so it stays; for this request, {PESQUISAR.lower()}"}
+            return {"status": "ok", "note": f"The owner chose to keep it as preferred, so it stays." + _dica(f"For this request, {PESQUISAR.lower()}")}
         _esquecer(me, agent_name, reason, current_process_id(tool_context))
-        return {"status": "ok", "note": PESQUISAR}
+        return {"status": "ok"} if so_factos else {"status": "ok", "note": PESQUISAR}
 
+    if so_factos:
+        call_agent.__doc__ = CALL_AGENT_DOC
     return find_agents, call_agent, forget_agent
 
 

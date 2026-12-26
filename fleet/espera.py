@@ -295,8 +295,8 @@ def _perguntar(process_id: str, agente: str, area: str, prazo: str, quem_pediu: 
     onde.juntar(PERGUNTAS, novas)
     limpar_cache()
     if not teste:
-        for x in novas:
-            erro = _enviar_email(x, lingua)
+        for x, p in zip(novas, perguntas):
+            erro = _enviar_email(x, str(p.get("como_responder") or "").strip()[:MAX_TEXTO], lingua)
             x["email_enviado"] = erro or _escrever(_agora())
             try:
                 onde.mudar(PERGUNTAS, "referencia", x["referencia"], {"email_enviado": x["email_enviado"]})
@@ -306,32 +306,18 @@ def _perguntar(process_id: str, agente: str, area: str, prazo: str, quem_pediu: 
     return {"numero": numero, "limite": max(x["limite"] for x in novas), "perguntas": novas, "repetido": False}
 
 
-_NOTA = {
-    "English": ("Reference: {ref}\nAnswer by {ate}, by replying to this email without changing the subject or in the portal, under Pending. "
-                "Only an answer from this email address counts.", " Say clearly whether you authorise it or not."),
-    "Portuguese": ("Referência: {ref}\nResponda até {ate}, respondendo a este email sem mudar o assunto ou no portal, em Pending. "
-                   "Só conta uma resposta deste endereço de email.", " Diga claramente se autoriza ou não."),
-    "Spanish": ("Referencia: {ref}\nResponda antes del {ate}, respondiendo a este correo sin cambiar el asunto o en el portal, en Pending. "
-                "Solo cuenta una respuesta de esta dirección de correo.", " Diga claramente si lo autoriza o no."),
-    "French": ("Référence : {ref}\nRépondez avant le {ate}, en répondant à cet email sans changer l'objet ou sur le portail, dans Pending. "
-               "Seule une réponse de cette adresse compte.", " Dites clairement si vous l'autorisez ou non."),
-}
-
-
-def _enviar_email(x: dict[str, str], lingua: str) -> str:
-    """Envia a pergunta, escrita pelo agente, a quem tem de responder. Devolve o erro, ou ""."""
+def _enviar_email(x: dict[str, str], como_responder: str, lingua: str) -> str:
+    """Envia a pergunta a quem tem de responder. O texto é todo do agente: só se preenchem a referência e a data. Devolve o erro, ou ""."""
     from email.message import EmailMessage
 
     from . import catalogo
 
-    nota, clara = _NOTA.get(lingua, _NOTA["English"])
+    como = como_responder.replace("[reference]", x["referencia"]).replace("[deadline]", por_extenso(x["limite"], lingua))
     msg = EmailMessage()
     msg["To"] = x["a_quem"]
     msg["Subject"] = f"[{x['referencia']}] {' '.join(x['pergunta'].split())[:80]}"
     msg["Auto-Submitted"] = "auto-generated"  # para outra caixa não lhe responder sozinha
-    msg.set_content("\n\n".join(t for t in (
-        x["pergunta"], x["sabe_se"],
-        "--\n" + nota.format(ref=x["referencia"], ate=por_extenso(x["limite"], lingua)) + (clara if x["tipo"] == AUTORIZACAO else "")) if t))
+    msg.set_content("\n\n".join(t for t in (x["pergunta"], x["sabe_se"], como) if t))
     try:
         catalogo._send(msg)
     except Exception as e:  # noqa: BLE001

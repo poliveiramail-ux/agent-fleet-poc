@@ -707,7 +707,7 @@ def test_principal_regista_sem_dono_e_triagem_e_pede_perguntas_entre_areas(home)
     assert {"especialistas_da_area", "registar_sem_dono", "enviar_para_triagem", "find_agents", "call_agent"} <= nomes
     tools = {x.__name__: x for x in teste.agent.tools if hasattr(x, "__name__")}
     ctx = SimpleNamespace(invocation_id="i", state={"process_id": "proc-1"})
-    assert asyncio.run(tools["registar_sem_dono"]("comprar um portátil", "nenhuma área de compras", ctx))["status"] == "simulado"
+    assert tools["registar_sem_dono"]("comprar um portátil", "nenhuma área de compras", ctx)["status"] == "simulado"
     assert pendentes.listar_locais() == []
     # Em produção fica registado, com o processo.
     import shutil
@@ -715,7 +715,7 @@ def test_principal_regista_sem_dono_e_triagem_e_pede_perguntas_entre_areas(home)
     shutil.copytree(p.dir, p.dir_publicado)
     prod = FleetAgent(p.dir_publicado, model=AgenteFalso())
     tools = {x.__name__: x for x in prod.agent.tools if hasattr(x, "__name__")}
-    registo = asyncio.run(tools["registar_sem_dono"]("comprar um portátil", "nenhuma área de compras", ctx))
+    registo = tools["registar_sem_dono"]("comprar um portátil", "nenhuma área de compras", ctx)
     assert registo["status"] == "ok"
     # O agente não sabe em que lista ou folha ficou, para não o dizer à pessoa.
     lido = " ".join([str(registo), tools["registar_sem_dono"].__doc__, areas.INSTRUCAO_PRINCIPAL]).lower()

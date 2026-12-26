@@ -33,6 +33,7 @@ from google.adk.sessions import InMemorySessionService
 from google.genai import types
 
 from . import ciclo, lingua, registry_client
+from .a2a_tools import separar_por_cobrir
 from .builder import FleetAgent
 from .catalogo import STAGE_PRODUCAO, STAGE_TESTE
 from .paths import published_dir, skills_dir
@@ -386,7 +387,8 @@ async def conversar(
     session = await service.get_session(app_name=runner.app_name, user_id=user_id, session_id=sessao)
     return {
         "sessao": sessao,
-        "resposta": "\n".join(textos).strip(),
+        # Aqui quem lê é uma pessoa: a linha NOT COVERED é uma mensagem para outro agente.
+        "resposta": separar_por_cobrir("\n".join(textos))[0],
         "ferramentas": ferramentas,
         "process_id": session.state.get("process_id") if session else None,
     }

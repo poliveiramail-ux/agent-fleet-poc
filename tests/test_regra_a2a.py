@@ -90,7 +90,7 @@ async def _pela_rececao_da_caixa(casa):
 async def _pela_rececao_do_chat(casa):
     comp = areas.criar_rececao(areas._rececao_do_chat("Receção", None))
     t = {f.__name__: f for f in FleetAgent(comp.dir, stage="producao").agent.tools}
-    return await t["areas_disponiveis"]()
+    return await t["areas_da_organizacao"](contexto())
 
 
 async def _pelo_criador(casa):

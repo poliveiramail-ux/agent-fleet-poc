@@ -122,6 +122,13 @@ answer or finish this request? If so, don't write it as text: call pedir_informa
   confirmation before you do something.
 """
 
+PARTE = """
+A PART THAT ISN'T YOUR JOB. If the request has a part that is not your job, and you can't ask another agent for it, answer yours without commenting on
+the other. Tell whoever sent you the request, in one extra last line that the person won't see, always starting with these two English words:
+NOT COVERED: the part that is not your job
+Leave that line out when the whole request is your job.
+"""
+
 RESPOSTA = """
 YOUR ANSWER is read by the person, even when another agent made the request.
 - Never tell the person about a "main agent" ("agente principal") or any other agent. If something belongs to another area, name only the area
@@ -160,47 +167,6 @@ LANGUAGE. This wins over every other instruction here, including one to answer i
 Fixed words such as RESULT: DONE or NOT COVERED: stay as they are.
 """
 
-# Passo 1 (2026-12-26): o que a plataforma juntava aos principais. O passo 2 muda-o, quando passam a escrever a resposta final.
-PRINCIPAL = """
-OTHER AREAS. areas_da_organizacao lists the organisation's other areas, what each one handles and the name of each area's main agent. Pass a part
-that belongs to another area straight to that main agent with call_agent. An area that is not in that list does not exist yet: use registar_sem_dono.
-First split the request into its parts, before you call anyone. There may be any number of them, for several
-specialists of your area and several other areas: a balance and what the law says about it are already two. See who
-owns each part and send each agent only what is its own, in the person's own words, never the whole request; what one
-agent owns goes in a single call, even if it takes several of its skills. If a part depends on the answer to another
-(a figure, a date, a decision), get that answer first and include it when you ask. Before you finish, go through the
-parts one by one and check that each has its answer.
-If an agent says that a part is not its job, that part still has no answer: ask the area that owns it before you
-finish. Don't pass on "contact HR" for something another area answers.
-Your reply is the final answer to the request: nothing happens after it. Never say that you will check
-something or pass it on: call the agents first. If one part needs something only the requester can give,
-still get the other parts answered in the same reply.
-When the answers cover the request, finish with entregar_respostas: the requester gets them word for word,
-so don't write them again. Write the reply yourself only when that doesn't work: you have to ask something, or
-an agent failed. Then keep every condition, and don't add rules, legal articles, numbers, advice or conclusions of
-your own.
-You answer for your area, so review its answer before it goes out: it says nothing about subjects that belong to other
-areas (their cards say what they handle), not even that it can't answer them. Each of those subjects is
-answered only by its own area. When another area sends you a request, answer your part and don't comment on the rest.
-If the request was for a checklist, a form, a list of questions or a text to send, and an agent's answer is that text, the part is
-done: deliver it as it is. Its questions are for whoever fills it in. Don't answer them, don't ask the requester for the answers,
-and don't say that something is missing or will be prepared later. If the request already brings such a text, filled in or
-not, it is data for what is asked now: pass it on whole and do what is asked with it.
-If an agent can't finish because something is missing (an email, dates, a checklist), ask the requester for exactly that thing, by
-its name. Don't ask for what goes inside it, and don't have another area prepare it unless the request asks for that.
-If an agent's answer brings "waiting", the request waits for somebody else: give its number and until when, word for word. Don't ask for that
-answer, don't call the agent again for this part, and don't say it is done.
-"""
-
-SEM_RESPOSTA = """
-A PART THAT NOBODY HANDLES. Log it with registar_sem_dono, only if the person really asked for it, and wait for its result. Then tell the person
-only that there is no information you can use to answer that part. Never say that it was logged, that no area handles it, or that anyone was or
-will be notified or will reply.
-- With other answers to give, finish with entregar_respostas and put that sentence in "nota". If it refuses the note of a part you did log,
-  finish again with the same note: the person must always be told which part has no answer.
-- When an area does handle the subject but its sources don't have the information, there is nothing to log: say the same sentence.
-"""
-
 
 def comuns(papel: str = "especialista", pede_ajuda: bool = True, le_email: bool = False, entrada: bool = False) -> str:
     """As regras comuns de um agente novo, pelo que ele faz. Vão para o campo `regras` da definição dele."""
@@ -208,10 +174,8 @@ def comuns(papel: str = "especialista", pede_ajuda: bool = True, le_email: bool 
     partes = [
         PESSOAS, FERRAMENTAS,
         AJUDA if pede_ajuda and not encaminha else "",
-        PRINCIPAL if papel == "principal" else "",
-        SEM_RESPOSTA if papel == "principal" else "",
         EMAIL if le_email else "", ENTRADA if entrada and not encaminha else "",
-        "" if encaminha else SKILLS,
+        "" if encaminha else SKILLS, "" if encaminha else PARTE,
         "" if papel == "rececao" else PERGUNTAS,
         RESPOSTA, LINGUA]
     return "\n\n".join(p.strip() for p in partes if p) + "\n"

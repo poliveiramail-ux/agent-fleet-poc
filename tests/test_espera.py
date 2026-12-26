@@ -21,7 +21,8 @@ from fleet.plataforma import Plataforma, _Server, conversar
 from fleet.process import CANAL_KEY, LINGUA_KEY, PESSOA_KEY, PROCESS_ID_KEY
 
 ANA, MARTA, PEDRO, RUI = "ana@x.pt", "marta@x.pt", "pedro@x.pt", "rui@x.pt"
-AUTORIZAR = {"tipo": "autorizacao", "a_quem": "manager", "pergunta": "Autoriza as férias da Ana de 2 a 6 de agosto?", "o_que_se_sabe": "São 5 dias."}
+AUTORIZAR = {"tipo": "autorizacao", "a_quem": "manager", "pergunta": "Autoriza as férias da Ana de 2 a 6 de agosto?", "o_que_se_sabe": "São 5 dias.",
+             "como_responder": "Responda a este email ([reference]) até [deadline]. Diga claramente se autoriza."}
 SALA = {"tipo": "informacao", "a_quem": "manager", "pergunta": "Quem substitui a Ana?"}
 
 
@@ -60,7 +61,9 @@ def test_cada_pergunta_tem_a_sua_referencia_e_segue_num_email(casa):
     assert r["numero"] == "FER-0001" and [x["referencia"] for x in r["perguntas"]] == ["FER-0001-1", "FER-0001-2"]
     assert [(m["To"], m["Subject"][:12]) for m in casa.emails] == [(MARTA, "[FER-0001-1]"), (MARTA, "[FER-0001-2]")]
     corpo = casa.emails[0].get_content()
-    assert "São 5 dias." in corpo and "Diga claramente se autoriza" in corpo and "Diga claramente" not in casa.emails[1].get_content()
+    limite = espera.por_extenso(r["perguntas"][0]["limite"], "Portuguese")
+    assert "São 5 dias." in corpo and f"Responda a este email (FER-0001-1) até {limite}. Diga claramente se autoriza." in corpo
+    assert casa.emails[1].get_content().strip() == "Quem substitui a Ana?"  # a plataforma não junta texto seu
     assert all(x["lembrete"] < x["limite"] for x in r["perguntas"])
     # O mesmo agente, outra vez, para o mesmo pedido: não repete a pergunta à pessoa.
     assert perguntar(AUTORIZAR)["repetido"] and len(casa.emails) == 2
@@ -229,10 +232,10 @@ async def test_o_agente_pergunta_termina_e_diz_o_numero_e_o_prazo(casa):
     sem = {k: v for k, v in meta.items() if k != LINGUA_KEY}
     r = await _agente(casa, Pergunta(mensagem="O seu pedido é o [number] e espera até ao dia [deadline]."), {**sem, PROCESS_ID_KEY: "p0"}, stage="teste")
     assert espera.por_extenso(x["limite"], "Portuguese") in r["resposta"]
-    # Sem o número e o prazo, nada se pergunta; em teste não se envia nada.
-    assert "Nothing was asked" in (await _agente(casa, Pergunta(mensagem="Já pedi."), {**meta, PROCESS_ID_KEY: "p2"}))["resposta"]
+    # O texto é do agente, mesmo que lhe falte o número; em teste não se envia nada.
+    assert (await _agente(casa, Pergunta(mensagem="Já pedi."), {**meta, PROCESS_ID_KEY: "p2"}))["resposta"] == "Já pedi."
     await _agente(casa, Pergunta(), {**meta, PROCESS_ID_KEY: "p3"}, stage="teste")
-    assert len(casa.emails) == 1 and [x["teste"] for x in espera.para_portal()] == ["", "sim", "sim"]
+    assert len(casa.emails) == 2 and [x["teste"] for x in espera.para_portal()] == ["", "sim", "", "sim"]
 
 
 async def test_o_criador_grava_o_prazo_e_recusa_um_que_nao_se_le(casa):
@@ -314,14 +317,17 @@ class RececaoDoChat(BaseLlm):
         texto = next(p.text for c in reversed(llm_request.contents) if c.role == "user" for p in c.parts if p.text)
         ditas = [p.function_response.name for p in llm_request.contents[-1].parts if p.function_response]
         ref = espera.REFERENCIA.search(texto)
-        areas_ = next((t for t in llm_request.tools_dict if t in ("areas_disponiveis", "areas_da_organizacao")), "")
+        areas_ = next((t for t in llm_request.tools_dict if t == "areas_da_organizacao"), "")
         if ref and not ditas:
             assert ref[0] in str(llm_request.config.system_instruction)  # a plataforma mostrou-lhe a pergunta
-            yield _call("gravar_resposta", {"referencia": ref[0], "decisao": "yes", "palavras": "Autorizo.", "confirmacao": f"Gravei a {ref[0]}."})
+            yield _call("gravar_resposta", {"referencia": ref[0], "decisao": "yes", "palavras": "Autorizo."})
         elif "saldo" in texto and (not ditas or ditas == ["gravar_resposta"]):
             yield _call(areas_, {})
-        elif ditas == ["areas_disponiveis"]:
-            yield _call("perguntar_area", {"area": "Férias", "pedido": "Qual é o meu saldo?"})
+        elif ditas == ["areas_da_organizacao"]:
+            yield _call("call_agent", {"agent_name": "principal_ferias", "message": "Qual é o meu saldo?"})
+        elif ditas == ["call_agent"]:  # é ela que escreve a resposta toda
+            veio = next(p.function_response.response for p in llm_request.contents[-1].parts if p.function_response)
+            yield _text((f"Gravei a {ref[0]}.\n\n" if ref else "") + veio["response"])
         else:
             yield _text(f"Gravei a {ref[0]}." if ref else "Olá.")
 

@@ -51,7 +51,7 @@ from .events import get_event_logger
 from .identidade import email_de
 from .paths import home
 from .process import (CANAL_KEY, LINGUA_KEY, PESSOA_KEY, PROCESS_ID_KEY, SIMULAR_KEY, cadeia_de_chamadas, current_process_id,
-                      ensure_process_id, lingua_valida, metadado, new_process_id, orienta)
+                      ensure_process_id, lingua_valida, metadado, new_process_id)
 from .protocolo import CALL_TIMEOUT, Desistiu, Resposta
 from .texto import normalize, texto_de
 
@@ -97,14 +97,6 @@ How you work:
 9. When you write the reference of a question, copy it character by character from the message or from the list of waiting questions. Never add or
    remove digits or zeros.
 """.strip() + "\n" + lingua.INSTRUCAO
-
-# A do agente que é a receção do chat. A de cima é a da receção interna, que serve até este ser aprovado.
-INSTRUCAO_DO_AGENTE = INSTRUCAO.removesuffix(lingua.INSTRUCAO).strip().replace(
-    """   b) only after it returns, write your reply: say plainly that no area handles it and that the request was logged, and list what the areas do
-      handle. Never say that a request was logged unless registar_sem_dono confirmed it for this message.
-""", """   b) only after it returns, write your reply: say only that there is no information you can use to answer it. Never say that it was logged, that
-      no area handles it, or what the areas do handle.
-""")
 
 
 # --- áreas em produção ---------------------------------------------------------------
@@ -330,18 +322,18 @@ def _ferramenta_sem_dono(events: Any, nome_rececao: str, stages: str):
         original = texto_de(getattr(tool_context, "user_content", None)) or pedido
         # A lista das áreas vem noutra língua, e o modelo às vezes seguia-a.
         na_lingua = lingua.da_pergunta(original) or lingua_valida(language) or "the language of their message"
-        seguinte = orienta(estado, f"Write your whole reply in {na_lingua}: the employee wrote \"{original}\". Say that no area handles "
-                    "this and that the request was logged, and what the areas do handle, translated if needed.").strip()
+        seguinte = (f"Write your whole reply in {na_lingua}: the employee wrote \"{original}\". Say that no area handles "
+                    "this and that the request was logged, and what the areas do handle, translated if needed.")
         chave = f"temp:fleet_sem_dono:{tool_context.invocation_id}"
         if not estado.get(chave):  # uma linha por mensagem
             estado[chave] = True
             detalhe, pid = pedido.strip(), current_process_id(tool_context) or ""
             events.log(pendentes.SEM_DONO, detalhe, tool_context=tool_context)
             if stages != STAGE_PRODUCAO:
-                return {"status": "simulado", "o_que_faria": "Log the request as one that no area handles", **({"next": seguinte} if seguinte else {})}
+                return {"status": "simulado", "o_que_faria": "Log the request as one that no area handles", "next": seguinte}
             # Sem área: nenhuma o recebeu. O número do processo leva a quem pediu, na Monitorização.
             await asyncio.to_thread(pendentes.registar, pendentes.SEM_DONO, "", nome_rececao, detalhe, pid)
-        return {"status": "ok", **({"next": seguinte} if seguinte else {})}
+        return {"status": "ok", "next": seguinte}
 
     return registar_sem_dono
 

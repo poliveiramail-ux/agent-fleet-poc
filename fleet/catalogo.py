@@ -673,6 +673,9 @@ def _build_perguntar(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[..., A
                 pergunta: the question, complete and polite, in the language of the request: the person sees nothing else of it.
                 o_que_se_sabe: only what that person needs to decide, such as the dates and whether the balance is enough. No
                     other personal data. It is sent to them.
+                como_responder: the last lines of the email to that person, in the same language: that they answer by replying to it
+                    without changing the subject, or in the portal under Pending, only from this email address, and until when. For an
+                    "autorizacao", ask for a clear yes or no. Write [reference] where the reference goes and [deadline] where the date goes.
                 ponto: what waits for this answer, in a few words, e.g. "before booking the holidays".
             pedido: what the requester asked, in their own words.
             mensagem: your whole reply to the requester, in their language: everything you can already answer, what was asked to
@@ -690,8 +693,6 @@ def _build_perguntar(cfg: dict[str, Any], ctx: Contexto) -> list[Callable[..., A
         if estado.get(PASSO_KEY):
             return {"status": "erro", "erro": "This is a step of a process: the platform asks people in the steps meant for that."
                     + orienta(estado, "Say in your answer what is missing.")}
-        if falta := [m for m in ("[number]", "[deadline]") if m not in mensagem]:
-            return {"status": "erro", "erro": f"Nothing was asked: mensagem has to say {' and '.join(falta)}, written exactly like that."}
         lingua = str(estado.get(LINGUA_KEY) or "") or da_pergunta(pedido) or da_pergunta(mensagem)
         try:
             r = espera.pedir(
