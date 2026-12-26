@@ -124,3 +124,10 @@ def test_passar_as_regras_a_um_agente_que_ja_existe_nao_muda_as_instrucoes_dele(
     p = nova_definicao({**d, "papel": "principal", "instruction": "As de antes."})
     assert p["instruction"] == areas.definicao_principal("Férias")["instruction"] and p["testes"] == d["testes"]
     assert "NOT COVERED line" not in p["regras"] and nova_definicao(p) == p
+
+
+def test_um_agente_visto_numa_mensagem_pode_chamar_se_noutra_da_mesma_conversa():
+    estado = {}
+    a2a_tools.anotar_listados(SimpleNamespace(state=estado, invocation_id="i1"), ["principal_a"])
+    a2a_tools.anotar_listados(SimpleNamespace(state=estado, invocation_id="i2"), ["principal_b"])
+    assert set(estado[a2a_tools.LISTADOS_KEY]) == {"principal_a", "principal_b"}

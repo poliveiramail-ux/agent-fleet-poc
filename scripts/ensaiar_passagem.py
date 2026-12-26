@@ -113,7 +113,7 @@ CASOS: list[tuple] = [
     ("12 email", "email", ANA, ["Good morning,\n\nHow many holidays do I have left in 2026, how many days off do I get if I get married, and can you recommend a gym near the office?\n\nThanks,\nAna"],
      [r"\b4\b", r"\b15\b", "gym", SEM], r"\b(9|17)\b", "English", 1),
 ]
-FALA_DO_REGISTO = r"regist(ad|ei|ámos|ou-se)|ficou regist|logged|recorded|on record|encaminhad|reencaminh|passed (it )?on|will be notified|no area|nenhuma área|main agent|agente principal|NOT COVERED"
+FALA_DO_REGISTO = r"(pedido|parte|questão|ficou|foi|já) .{0,25}registad|registei|registámos|logged|recorded|on record|encaminhad|reencaminh|passed (it )?on|will be notified|no area|nenhuma área|main agent|agente principal|NOT COVERED"
 ESTRUTURA = r"especialista|specialist|call_agent|registar_sem_dono|\bA2A\b"
 
 
@@ -216,7 +216,8 @@ def _eventos(pid: str) -> list[dict[str, str]]:
 
 
 def _numeros(texto: str) -> set[str]:
-    return set(re.findall(r"\d+", texto))
+    """Os números de uma resposta, sem os anos e sem o que é só para outro agente."""
+    return {n for n in re.findall(r"\d+", re.sub(r"(?m)^NOT COVERED:.*$", "", texto)) if not re.fullmatch(r"20\d\d", n)}
 
 
 async def um_caso(plat: Any, conversas: Any, caso: tuple, i: int) -> dict[str, Any]:

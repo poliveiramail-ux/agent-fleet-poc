@@ -41,7 +41,7 @@ A_ESPERA = ("The request {numero} now waits for somebody's answer. This response
 CALL_AGENT_DOC = """Sends a request to another agent (over A2A) and returns its answer.
 
     Args:
-        agent_name: the agent's name, as a search or a list from the registry returned it.
+        agent_name: the agent's name, copied from what a search or a list from the registry returned. It isn't the name of its area.
         message: the request, as that agent will read it.
 
     Returns:
@@ -77,10 +77,12 @@ def visivel(card: dict[str, Any], area: str) -> bool:
     return bool(area.strip()) and normalize(area_do_cartao(card)).strip() == normalize(area).strip()
 
 
+LISTADOS_KEY = "fleet_listados"  # vale para a conversa toda: o agente que se viu numa mensagem pode chamar-se noutra (CLAUDE.md)
+
+
 def anotar_listados(tool_context: ToolContext, nomes: list[str]) -> None:
-    """Agentes que uma lista feita a partir do registo mostrou neste pedido: podem ser chamados."""
-    chave = f"temp:fleet_listados:{tool_context.invocation_id}"
-    tool_context.state[chave] = {**dict(tool_context.state.get(chave) or {}), **dict.fromkeys(nomes, True)}
+    """Agentes que uma lista feita a partir do registo mostrou nesta conversa: podem ser chamados."""
+    tool_context.state[LISTADOS_KEY] = {**dict(tool_context.state.get(LISTADOS_KEY) or {}), **dict.fromkeys(nomes, True)}
 
 
 def _chave_entrega(contexto: Any) -> str:
@@ -417,7 +419,7 @@ def make_a2a_tools(stage: str = PRODUCAO, area: str = "", encaminha: bool = Fals
         context_key, task_key = f"a2a_context:{agent_name}", f"a2a_task:{agent_name}"
         # Um agente não se chama por se saber o nome: ou foi encontrado pelo cartão neste pedido,
         # ou há uma referência guardada, ou esta conversa já o tinha encontrado.
-        if not (encontrado or ref or agent_name in _do_pedido(tool_context, "listados") or tool_context.state.get(context_key)):
+        if not (encontrado or ref or agent_name in (tool_context.state.get(LISTADOS_KEY) or {}) or tool_context.state.get(context_key)):
             return {"status": "error", "error": (
                 f"You have not found '{agent_name}' yet: a name is not enough."
                 + (" Only an agent whose card a search or a list showed you can be called." if so_factos else
